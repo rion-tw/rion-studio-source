@@ -140,7 +140,8 @@ describe("diagnostic export log cleanup", () => {
     expect(screen.getByRole("button", { name: "Export diagnostics" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Measure presentation FPS" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Cancel measurement" })).toBeNull();
-    expect(screen.getByText("Active: DEBUG · Debug 1 · Info 1 · Warn 0 · Error 0"))
+    // The status call settles before React renders its counts; await the text.
+    expect(await screen.findByText("Active: DEBUG · Debug 1 · Info 1 · Warn 0 · Error 0"))
       .toBeTruthy();
   });
 

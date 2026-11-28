@@ -1,6 +1,6 @@
 import { verifyTemporaryWindowTitle } from "../support/temporary-window-title";
 import { assertNoExtensionMainProcessException, extensionTerminalIds, expectExtensionPassedClassification, verifyExtensionPermissionsAfterRestart } from "../support/extensions-permissions";
-import { revealStoreSearch, storeDetailLinkSelector, verifyBusterStoreNavigation } from "../support/extensions-store-navigation";
+import { awaitStoreSearchResult, revealStoreSearch, verifyBusterStoreNavigation } from "../support/extensions-store-navigation";
 import { join } from "node:path";
 import type { ExtensionRoleRecord } from "../../../src/shared/generated";
 import { $, browser, expect } from "@wdio/globals";
@@ -92,7 +92,7 @@ describe("Extensions store and per-role configuration", () => {
       await search.click();
       await search.setValue("AdBlock");
       await browser.keys("Enter");
-      const result = await $(storeDetailLinkSelector(EXTENSION_ID));
+      const result = await awaitStoreSearchResult(EXTENSION_ID, main);
       await result.waitForClickable({ timeout: 30_000 });
       await result.click();
       await browser.waitUntil(async () => new URL(await browser.getUrl()).pathname.endsWith(`/${EXTENSION_ID}`), { timeout: 30_000 });

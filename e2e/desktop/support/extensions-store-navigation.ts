@@ -67,7 +67,7 @@ async function verifyNavigation(processId: number, mainHandle: string, storeId: 
       await browser.waitUntil(async () => new URL(await browser.getUrl()).pathname.startsWith("/search/"), {
         timeout: 30_000, timeoutMsg: "The visible search did not commit its results document"
       });
-      await awaitBusterResults(storeId, mainHandle, storeHandle);
+      await awaitStoreResult(ID, storeId, mainHandle, storeHandle);
       const result = await $(storeDetailLinkSelector(ID));
       await result.waitForClickable({ timeout: 30_000 });
       source = await storeState(storeId);
@@ -155,7 +155,7 @@ async function verifyNavigation(processId: number, mainHandle: string, storeId: 
     if (mode === "result") {
       // Windows uses pageLoadStrategy:none. A committed history URL alone
       // does not prove that the restored search document is ready to leave.
-      await awaitBusterResults(storeId, mainHandle, storeHandle);
+      await awaitStoreResult(ID, storeId, mainHandle, storeHandle);
       await browser.switchToWindow(mainHandle);
       await clickStoreToolbar("Forward", storeId);
       await browser.switchToWindow(storeHandle);
@@ -167,10 +167,10 @@ async function verifyNavigation(processId: number, mainHandle: string, storeId: 
       await clickStoreToolbar("Back", storeId);
       await browser.switchToWindow(storeHandle);
       await waitForStoreDocument(storeId, source);
-      await awaitBusterResults(storeId, mainHandle, storeHandle);
+      await awaitStoreResult(ID, storeId, mainHandle, storeHandle);
     }
     if (mode === "result") {
-      await awaitBusterResults(storeId, mainHandle, storeHandle);
+      await awaitStoreResult(ID, storeId, mainHandle, storeHandle);
     } else {
       expect(new URL(await browser.getUrl()).pathname).toBe("/category/extensions");
     }
@@ -193,20 +193,32 @@ async function verifyNavigation(processId: number, mainHandle: string, storeId: 
   }
 }
 
+/** A visible store query's result link, tolerating a transient empty answer. */
+export async function awaitStoreSearchResult(extensionId: string, mainHandle: string): Promise<WebdriverIO.Element> {
+  await browser.waitUntil(async () => new URL(await browser.getUrl()).pathname.startsWith("/search/"), {
+    timeout: 30_000, timeoutMsg: "The visible search did not commit its results document"
+  });
+  await awaitStoreResult(extensionId, await observeStore(), mainHandle, await browser.getWindowHandle());
+  return $(storeDetailLinkSelector(extensionId)).getElement();
+}
+
 /**
- * The live store can answer the exact Buster query with an empty "No search
- * results" document, both on submit and when Back restores the results entry
- * (seen 2026-11-28 on macOS CI). Reload that same entry through the visible
- * toolbar, which adds no history entry, at most twice before requiring Buster.
+ * The live store can answer an exact query with an empty "No search results"
+ * document, both on submit and when Back restores the results entry (seen
+ * 2026-11-28 on macOS CI for Buster and AdBlock). Reload that same entry
+ * through the visible toolbar, which adds no history entry, at most twice
+ * before requiring the result.
  */
-async function awaitBusterResults(storeId: number, mainHandle: string, storeHandle: string): Promise<void> {
+async function awaitStoreResult(
+  extensionId: string, storeId: number, mainHandle: string, storeHandle: string
+): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     let empty = false;
     await browser.waitUntil(async () => {
-      if (await $(storeDetailLinkSelector(ID)).isDisplayed()) return true;
+      if (await $(storeDetailLinkSelector(extensionId)).isDisplayed()) return true;
       empty = await $(NO_SEARCH_RESULTS).isDisplayed();
       return empty;
-    }, { timeout: 30_000, timeoutMsg: "The store results showed neither Buster nor an empty result" });
+    }, { timeout: 30_000, timeoutMsg: "The store results showed neither the extension nor an empty result" });
     if (!empty || attempt === 3) break;
     const emptyDocument = await browser.execute(() => performance.timeOrigin);
     await browser.switchToWindow(mainHandle);
@@ -217,7 +229,7 @@ async function awaitBusterResults(storeId: number, mainHandle: string, storeHand
     });
     await waitForStoreDocument(storeId);
   }
-  await $(storeDetailLinkSelector(ID)).waitForDisplayed({ timeout: 30_000 });
+  await $(storeDetailLinkSelector(extensionId)).waitForDisplayed({ timeout: 30_000 });
 }
 
 async function waitForStoreDocument(id: number, target?: { url: string; index: number }): Promise<void> {

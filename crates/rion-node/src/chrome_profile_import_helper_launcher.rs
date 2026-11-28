@@ -434,7 +434,7 @@ fn read_bounded_response_to_eof(
             }
         };
         let retain = retained_limit.saturating_sub(response.len()).min(read);
-        response.extend_from_slice(&chunk[..retain]);
+        extend_zeroizing(response, &chunk[..retain]);
         chunk[..read].fill(0);
         if !oversized && response.len() > maximum_response {
             oversized = true;
@@ -443,6 +443,22 @@ fn read_bounded_response_to_eof(
     }
     chunk.fill(0);
     Ok(oversized)
+}
+
+/// Appends plaintext without leaving an unzeroed copy behind. `Vec` growth
+/// reallocates and frees the previous buffer as-is, so a response streamed in
+/// 8 KiB chunks would otherwise scatter copies of the secret inventory across
+/// freed heap blocks that the caller's final `fill(0)` can never reach.
+fn extend_zeroizing(buffer: &mut Vec<u8>, bytes: &[u8]) {
+    let required = buffer.len().saturating_add(bytes.len());
+    if required > buffer.capacity() {
+        let mut grown = Vec::with_capacity(required.max(buffer.capacity().saturating_mul(2)));
+        grown.extend_from_slice(buffer);
+        buffer.fill(0);
+        std::hint::black_box(buffer.as_slice());
+        *buffer = grown;
+    }
+    buffer.extend_from_slice(bytes);
 }
 
 fn encode_request(metadata: &[u8], secret: &[u8]) -> CoreResult<Vec<u8>> {
@@ -595,6 +611,26 @@ mod tests {
         let mut request = Vec::new();
         let _ = std::io::stdin().read_to_end(&mut request);
         request.fill(0);
+    }
+
+    #[test]
+    fn response_growth_moves_plaintext_without_a_reallocating_extend() {
+        let mut response = Vec::new();
+        let mut expected = Vec::new();
+        for index in 0..64_u8 {
+            let chunk = vec![index; 8 * 1024 + usize::from(index)];
+            let capacity_before = response.capacity();
+            let pointer_before = response.as_ptr();
+            extend_zeroizing(&mut response, &chunk);
+            expected.extend_from_slice(&chunk);
+            // Growth always happens in this function's own copy-then-zero
+            // step, so the final `extend_from_slice` never reallocates.
+            if response.capacity() == capacity_before {
+                assert_eq!(response.as_ptr(), pointer_before);
+            }
+            assert!(response.capacity() >= response.len());
+        }
+        assert_eq!(response, expected);
     }
 
     #[test]

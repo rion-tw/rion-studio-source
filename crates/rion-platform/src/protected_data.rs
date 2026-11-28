@@ -156,10 +156,38 @@ fn strip_v2_envelope_prefix(envelope: &[u8]) -> Result<&[u8], PlatformError> {
     Ok(payload)
 }
 
+/// `security` exits with `errSecItemNotFound` (44) only when no item exists.
+#[cfg(any(target_os = "macos", test))]
+const MAC_SECURITY_ITEM_NOT_FOUND_EXIT: i32 = 44;
+
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug, PartialEq, Eq)]
+enum MacKeychainLookup {
+    Found(String),
+    Missing,
+}
+
+/// Only an exact item-not-found result may mint a new key. Any other failure
+/// (a locked keychain, a denied access prompt, an interrupted tool) leaves the
+/// existing key in place; replacing it would orphan every envelope it sealed.
+#[cfg(any(target_os = "macos", test))]
+fn classify_mac_keychain_lookup(
+    exit_code: Option<i32>,
+    stdout: Vec<u8>,
+) -> Result<MacKeychainLookup, PlatformError> {
+    match exit_code {
+        Some(0) => String::from_utf8(stdout)
+            .map(|encoded| MacKeychainLookup::Found(encoded.trim().to_owned()))
+            .map_err(|error| PlatformError::Operation(error.to_string())),
+        Some(MAC_SECURITY_ITEM_NOT_FOUND_EXIT) => Ok(MacKeychainLookup::Missing),
+        _ => Err(PlatformError::Operation(
+            "The macOS session-transfer key could not be read from Keychain".to_owned(),
+        )),
+    }
+}
+
 #[cfg(target_os = "macos")]
-fn mac_keychain_key() -> Result<[u8; 32], PlatformError> {
-    use aes_gcm::{Aes256Gcm, Key, aead::Generate};
-    use base64::{Engine as _, engine::general_purpose::STANDARD};
+fn find_mac_keychain_key() -> Result<MacKeychainLookup, PlatformError> {
     let existing = crate::background_command("/usr/bin/security")
         .args([
             "find-generic-password",
@@ -171,33 +199,51 @@ fn mac_keychain_key() -> Result<[u8; 32], PlatformError> {
         ])
         .output()
         .map_err(|error| PlatformError::Operation(error.to_string()))?;
-    let encoded = if existing.status.success() {
-        String::from_utf8(existing.stdout)
-            .map_err(|error| PlatformError::Operation(error.to_string()))?
-            .trim()
-            .to_owned()
-    } else {
-        let key = Key::<Aes256Gcm>::generate();
-        let encoded = STANDARD.encode(key);
-        let added = crate::background_command("/usr/bin/security")
-            .args([
-                "add-generic-password",
-                "-U",
-                "-a",
-                MAC_KEYCHAIN_ACCOUNT,
-                "-s",
-                MAC_KEYCHAIN_SERVICE,
-                "-w",
-                &encoded,
-            ])
-            .output()
-            .map_err(|error| PlatformError::Operation(error.to_string()))?;
-        if !added.status.success() {
-            return Err(PlatformError::Operation(
-                "Could not protect the Chrome import key in macOS Keychain".to_owned(),
-            ));
+    classify_mac_keychain_lookup(existing.status.code(), existing.stdout)
+}
+
+#[cfg(target_os = "macos")]
+fn mac_keychain_key() -> Result<[u8; 32], PlatformError> {
+    use aes_gcm::{Aes256Gcm, Key, aead::Generate};
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use std::sync::Mutex;
+
+    // Serializes this process's find-or-create so two first-use callers can
+    // never each mint a key and seal data under the one that is replaced.
+    static KEY_CREATION: Mutex<()> = Mutex::new(());
+    let _creation = KEY_CREATION
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let encoded = match find_mac_keychain_key()? {
+        MacKeychainLookup::Found(encoded) => encoded,
+        MacKeychainLookup::Missing => {
+            let key = Key::<Aes256Gcm>::generate();
+            let encoded = STANDARD.encode(key);
+            // No `-U`: creation must never overwrite a key another process
+            // committed after this process observed the item as missing.
+            let added = crate::background_command("/usr/bin/security")
+                .args([
+                    "add-generic-password",
+                    "-a",
+                    MAC_KEYCHAIN_ACCOUNT,
+                    "-s",
+                    MAC_KEYCHAIN_SERVICE,
+                    "-w",
+                    &encoded,
+                ])
+                .output()
+                .map_err(|error| PlatformError::Operation(error.to_string()))?;
+            if added.status.success() {
+                encoded
+            } else if let Ok(MacKeychainLookup::Found(committed)) = find_mac_keychain_key() {
+                // Another process committed its key first; adopt that key.
+                committed
+            } else {
+                return Err(PlatformError::Operation(
+                    "Could not protect the Chrome import key in macOS Keychain".to_owned(),
+                ));
+            }
         }
-        encoded
     };
     let decoded = STANDARD
         .decode(encoded)
@@ -625,6 +671,24 @@ mod tests {
             matches!(error, PlatformError::Operation(message) if message == expected),
             "expected operation error: {expected}",
         );
+    }
+
+    #[test]
+    fn mac_keychain_lookup_mints_a_key_only_when_the_item_is_absent() {
+        assert_eq!(
+            classify_mac_keychain_lookup(Some(0), b"c2VjcmV0\n".to_vec()).unwrap(),
+            MacKeychainLookup::Found("c2VjcmV0".to_owned()),
+        );
+        assert_eq!(
+            classify_mac_keychain_lookup(Some(MAC_SECURITY_ITEM_NOT_FOUND_EXIT), Vec::new())
+                .unwrap(),
+            MacKeychainLookup::Missing,
+        );
+        // A locked keychain (36), a denied prompt (51/128), or a signal-killed
+        // tool must fail closed instead of replacing the existing key.
+        for exit_code in [Some(1), Some(36), Some(51), Some(128), None] {
+            assert!(classify_mac_keychain_lookup(exit_code, Vec::new()).is_err());
+        }
     }
 
     #[test]

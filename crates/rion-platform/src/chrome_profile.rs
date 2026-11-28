@@ -57,10 +57,70 @@ fn default_chrome_user_data_directory_from(
 }
 
 pub fn chrome_user_data_in_use(source: &Path) -> bool {
+    singleton_markers_in_use(source) || windows_lock_file_held(source)
+}
+
+/// POSIX Chrome's `SingletonLock` is a symlink to `<hostname>-<pid>` that a
+/// crash, force quit, or power loss leaves behind with its sibling markers.
+/// Chrome itself treats a lock naming this host and a dead process as stale,
+/// so a leftover lock must not report Chrome running forever. A lock that
+/// names another host, a live process, or cannot be parsed stays in use.
+#[cfg(unix)]
+fn singleton_markers_in_use(source: &Path) -> bool {
+    match fs::read_link(source.join("SingletonLock")) {
+        Ok(target) => {
+            return singleton_lock_target_in_use(
+                &target,
+                sysinfo::System::host_name().as_deref(),
+                process_is_running,
+            );
+        }
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return true,
+        Err(_) => {}
+    }
     LOCK_FILES
         .iter()
         .any(|name| fs::symlink_metadata(source.join(name)).is_ok())
-        || windows_lock_file_held(source)
+}
+
+#[cfg(not(unix))]
+fn singleton_markers_in_use(source: &Path) -> bool {
+    LOCK_FILES
+        .iter()
+        .any(|name| fs::symlink_metadata(source.join(name)).is_ok())
+}
+
+#[cfg(any(unix, test))]
+fn singleton_lock_target_in_use(
+    target: &Path,
+    local_host: Option<&str>,
+    running: impl FnOnce(u32) -> bool,
+) -> bool {
+    let Some((host, process_id)) = target.to_str().and_then(|target| target.rsplit_once('-'))
+    else {
+        return true;
+    };
+    let Ok(process_id) = process_id.parse::<u32>() else {
+        return true;
+    };
+    if host.is_empty() || process_id == 0 || local_host != Some(host) {
+        return true;
+    }
+    running(process_id)
+}
+
+#[cfg(unix)]
+fn process_is_running(process_id: u32) -> bool {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+
+    let pid = Pid::from_u32(process_id);
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing(),
+    );
+    system.process(pid).is_some()
 }
 
 /// Probes whether a live process holds Chrome's Windows `lockfile`. A
@@ -340,6 +400,74 @@ mod tests {
         assert!(chrome_profile_source_fingerprint(source.path(), "../Default").is_err());
         assert!(!chrome_user_data_in_use(source.path()));
         fs::write(source.path().join("SingletonLock"), b"locked").unwrap();
+        assert!(chrome_user_data_in_use(source.path()));
+    }
+
+    #[test]
+    fn singleton_lock_is_stale_only_for_a_dead_process_on_this_host() {
+        let live = |_| true;
+        let dead = |_| false;
+        let lock = Path::new("studio-mac.local-4242");
+        assert!(singleton_lock_target_in_use(
+            lock,
+            Some("studio-mac.local"),
+            live
+        ));
+        assert!(!singleton_lock_target_in_use(
+            lock,
+            Some("studio-mac.local"),
+            dead
+        ));
+        // Another host, an unknown local host, or an unparseable target stays
+        // in use exactly as Chrome refuses to take over such a profile.
+        assert!(singleton_lock_target_in_use(lock, Some("other-mac"), dead));
+        assert!(singleton_lock_target_in_use(lock, None, dead));
+        for target in [
+            "studio-mac.local",
+            "studio-mac.local-",
+            "-4242",
+            "host-0",
+            "host-x1",
+        ] {
+            assert!(singleton_lock_target_in_use(
+                Path::new(target),
+                Some("host"),
+                dead
+            ));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_crashed_chrome_singleton_lock_does_not_report_the_source_in_use() {
+        use std::os::unix::fs::symlink;
+
+        let Some(host) = sysinfo::System::host_name() else {
+            return;
+        };
+        let source = tempdir().unwrap();
+        let mut exited = crate::background_command("/usr/bin/true").spawn().unwrap();
+        let exited_id = exited.id();
+        exited.wait().unwrap();
+        symlink(
+            format!("{host}-{exited_id}"),
+            source.path().join("SingletonLock"),
+        )
+        .unwrap();
+        symlink(
+            "/nonexistent/SingletonSocket",
+            source.path().join("SingletonSocket"),
+        )
+        .unwrap();
+        symlink("4242424242", source.path().join("SingletonCookie")).unwrap();
+        assert!(!chrome_user_data_in_use(source.path()));
+
+        fs::remove_file(source.path().join("SingletonLock")).unwrap();
+        symlink(
+            format!("{host}-{}", std::process::id()),
+            source.path().join("SingletonLock"),
+        )
+        .unwrap();
         assert!(chrome_user_data_in_use(source.path()));
     }
 

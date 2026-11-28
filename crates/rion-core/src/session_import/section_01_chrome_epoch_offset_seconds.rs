@@ -173,6 +173,9 @@ fn read_cookie_rows(
             })
         })
         .map_err(|error| CoreError::Platform(format!("Chrome Cookies query: {error}")))?;
+    // A builder error means the Safe Storage key is unavailable and is cached so
+    // the Keychain is consulted once per import; a corrupt sample row does not
+    // fail the builder, so later rows still decrypt and report per row.
     let mut decryptor: Option<Result<rion_platform::CookieDecryptor, String>> = None;
     let now = chrono::Utc::now().timestamp();
     let mut result = Vec::new();

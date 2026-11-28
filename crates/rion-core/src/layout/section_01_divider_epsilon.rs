@@ -439,6 +439,18 @@ pub fn resize_divider(input: &WorkspaceDividerResizeInput) -> Option<WorkspaceDi
             role.rect.height
         }
     };
+    // Divider geometry is normalized. Reject non-finite or out-of-range spans
+    // before snapping so malformed input cannot drive an unbounded step scan.
+    let span_is_normalized = |role: &&LayoutRoleInput| {
+        let (start, end) = (start(role), start(role) + size(role));
+        start.is_finite()
+            && end.is_finite()
+            && start >= -RECT_EDGE_TOLERANCE
+            && end <= 1.0 + RECT_EDGE_TOLERANCE
+    };
+    if !before.iter().chain(&after).all(span_is_normalized) {
+        return None;
+    }
     let min = before
         .iter()
         .map(|role| start(role) + MIN_WORKSPACE_SLOT_SIZE)

@@ -133,8 +133,6 @@ fn reject_app_bound_cookie(encrypted_value: &[u8]) -> Result<(), PlatformError> 
 
 #[cfg(target_os = "macos")]
 fn cached_mac_cookie_keys(encrypted_sample: &[u8]) -> Result<Vec<[u8; 16]>, PlatformError> {
-    use pbkdf2::pbkdf2_hmac;
-    use sha1::Sha1;
     use std::sync::{Mutex, OnceLock};
 
     type MacCookieKeyCache = OnceLock<Mutex<Vec<[u8; 16]>>>;
@@ -145,37 +143,67 @@ fn cached_mac_cookie_keys(encrypted_sample: &[u8]) -> Result<Vec<[u8; 16]>, Plat
         .lock()
         .map_err(|_| PlatformError::Operation("Cookie key cache is unavailable".to_owned()))?
         .clone();
-    for key in known {
-        if decrypt_mac_cookie_payload(encrypted_sample, &key).is_ok() {
-            return Ok(vec![key]);
-        }
-    }
-
-    for service in ["Chrome Safe Storage"] {
+    let resolved = resolve_mac_cookie_key(&known, encrypted_sample, || {
         let result = crate::background_command("/usr/bin/security")
-            .args(["find-generic-password", "-w", "-s", service])
+            .args(["find-generic-password", "-w", "-s", "Chrome Safe Storage"])
             .output()
             .map_err(|error| PlatformError::Operation(error.to_string()))?;
         if !result.status.success() {
-            continue;
+            return Ok(None);
         }
-        let password = String::from_utf8(result.stdout)
-            .map_err(|error| PlatformError::Operation(error.to_string()))?;
-        let mut key = [0_u8; 16];
-        pbkdf2_hmac::<Sha1>(password.trim().as_bytes(), b"saltysalt", 1003, &mut key);
-        if decrypt_mac_cookie_payload(encrypted_sample, &key).is_ok() {
-            let mut known = cache.lock().map_err(|_| {
-                PlatformError::Operation("Cookie key cache is unavailable".to_owned())
-            })?;
-            if !known.contains(&key) {
-                known.push(key);
-            }
-            return Ok(vec![key]);
+        String::from_utf8(result.stdout)
+            .map(Some)
+            .map_err(|error| PlatformError::Operation(error.to_string()))
+    })?;
+    if resolved.sample_verified {
+        let mut known = cache
+            .lock()
+            .map_err(|_| PlatformError::Operation("Cookie key cache is unavailable".to_owned()))?;
+        if !known.contains(&resolved.key) {
+            known.push(resolved.key);
         }
     }
-    Err(PlatformError::Operation(
-        "Browser Safe Storage key is unavailable or did not decrypt this cookie".to_owned(),
-    ))
+    Ok(vec![resolved.key])
+}
+
+#[cfg(target_os = "macos")]
+struct ResolvedMacCookieKey {
+    key: [u8; 16],
+    sample_verified: bool,
+}
+
+/// Resolves the Chrome Safe Storage key for one import. A builder failure means
+/// the key itself is unavailable, which callers cache so the Keychain is not
+/// prompted again. A Keychain key that does not decrypt the sample is still
+/// returned: the sample row may be corrupt, and each row then reports its own
+/// decryption outcome. Only sample-verified keys enter the process cache.
+#[cfg(target_os = "macos")]
+fn resolve_mac_cookie_key(
+    known: &[[u8; 16]],
+    encrypted_sample: &[u8],
+    keychain_password: impl FnOnce() -> Result<Option<String>, PlatformError>,
+) -> Result<ResolvedMacCookieKey, PlatformError> {
+    use pbkdf2::pbkdf2_hmac;
+    use sha1::Sha1;
+
+    if let Some(key) = known
+        .iter()
+        .find(|key| decrypt_mac_cookie_payload(encrypted_sample, key.as_slice()).is_ok())
+    {
+        return Ok(ResolvedMacCookieKey {
+            key: *key,
+            sample_verified: true,
+        });
+    }
+    let password = keychain_password()?.ok_or_else(|| {
+        PlatformError::Operation("Browser Safe Storage key is unavailable".to_owned())
+    })?;
+    let mut key = [0_u8; 16];
+    pbkdf2_hmac::<Sha1>(password.trim().as_bytes(), b"saltysalt", 1003, &mut key);
+    Ok(ResolvedMacCookieKey {
+        key,
+        sample_verified: decrypt_mac_cookie_payload(encrypted_sample, &key).is_ok(),
+    })
 }
 
 #[cfg(target_os = "macos")]
@@ -357,6 +385,43 @@ mod tests {
             decrypt_windows_aes_gcm_payload(&encrypted, &key).unwrap(),
             b"cookie"
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn corrupt_mac_sample_keeps_the_keychain_key_for_later_cookies() {
+        use pbkdf2::pbkdf2_hmac;
+        use sha1::Sha1;
+
+        let mut key = [0_u8; 16];
+        pbkdf2_hmac::<Sha1>(b"safe-storage", b"saltysalt", 1003, &mut key);
+        let encryptor = cbc::Encryptor::<aes::Aes128>::new_from_slices(&key, &[0x20; 16]).unwrap();
+        let mut valid = b"v10".to_vec();
+        valid.extend(encryptor.encrypt_padded_vec::<Pkcs7>(b"cookie-value"));
+        let corrupt = b"v10corrupt-row".to_vec();
+
+        let mut lookups = 0;
+        let resolved = resolve_mac_cookie_key(&[], &corrupt, || {
+            lookups += 1;
+            Ok(Some("safe-storage\n".to_owned()))
+        })
+        .unwrap();
+        assert_eq!(lookups, 1);
+        assert!(!resolved.sample_verified);
+        let decryptor = CookieDecryptor {
+            platform: Platform::Macos,
+            mac_keys: vec![resolved.key],
+        };
+        assert!(decryptor.decrypt(&corrupt).is_err());
+        assert_eq!(decryptor.decrypt(&valid).unwrap(), b"cookie-value");
+
+        let verified =
+            resolve_mac_cookie_key(&[], &valid, || Ok(Some("safe-storage".to_owned()))).unwrap();
+        assert!(verified.sample_verified);
+        let cached =
+            resolve_mac_cookie_key(&[key], &valid, || panic!("keychain re-prompted")).unwrap();
+        assert!(cached.sample_verified);
+        assert!(resolve_mac_cookie_key(&[], &valid, || Ok(None)).is_err());
     }
 
     #[test]

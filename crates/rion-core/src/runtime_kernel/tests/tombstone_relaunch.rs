@@ -81,6 +81,67 @@ fn browser_create_keeps_nonterminal_close_tombstone() {
     assert!(kernel.snapshot().unwrap().tombstones.contains_key(TAB_ID));
 }
 
+#[test]
+fn terminal_operation_records_are_bounded_without_dropping_live_fences() {
+    let kernel = terminally_closed_tab();
+    let mut pending = operation("pending-keep", "attempt-pending", "unused");
+    pending.attempt_id = None;
+    pending.tab_id = None;
+    kernel
+        .apply(RuntimeIntent::BeginOperation(pending))
+        .unwrap();
+    for index in 0..700 {
+        let mut churn = operation(&format!("churn-{index}"), "attempt-churn", "unused");
+        churn.attempt_id = None;
+        churn.tab_id = None;
+        kernel.apply(RuntimeIntent::BeginOperation(churn)).unwrap();
+        kernel
+            .apply(RuntimeIntent::TerminalizeOperation {
+                operation_id: id::<OperationId>(&format!("churn-{index}")),
+                phase: RuntimeOperationPhase::Completed,
+                terminal_code: None,
+            })
+            .unwrap();
+    }
+
+    let snapshot = kernel.snapshot().unwrap();
+    assert!(
+        snapshot.operations.len() <= 512,
+        "{}",
+        snapshot.operations.len()
+    );
+    assert!(snapshot.operations.contains_key("churn-699"));
+    assert!(!snapshot.operations.contains_key("churn-0"));
+    assert!(!snapshot.operations.contains_key("launch-old"));
+    assert_eq!(
+        snapshot.operations["pending-keep"].phase,
+        RuntimeOperationPhase::Pending
+    );
+    assert_eq!(
+        snapshot.operations["close-old"].phase,
+        RuntimeOperationPhase::Completed
+    );
+    assert!(snapshot.tombstones.contains_key(TAB_ID));
+    assert_eq!(kernel.audit().unwrap().pending_operation_count, 1);
+
+    let late_evicted = kernel
+        .apply(RuntimeIntent::NativeEvent(native_event(
+            "launch-old",
+            "attempt-old",
+            TAB_ID,
+            "ready",
+        )))
+        .unwrap();
+    assert_eq!(late_evicted.status, RuntimeCommitStatus::Superseded);
+    let created = kernel
+        .apply(RuntimeIntent::BrowserRuntime(create_tab(
+            "attempt-new",
+            "window-a",
+        )))
+        .unwrap();
+    assert_eq!(created.status, RuntimeCommitStatus::Applied);
+}
+
 fn terminally_closed_tab() -> RuntimeKernel {
     let kernel = closing_tab();
     kernel

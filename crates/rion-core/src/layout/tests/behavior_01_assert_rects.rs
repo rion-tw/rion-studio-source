@@ -345,6 +345,44 @@ use super::*;
     }
 
     #[test]
+    fn rejects_divider_resize_with_out_of_range_geometry_instead_of_scanning_steps() {
+        for width in [1_000.0, 1.0e300, f64::MAX] {
+            let roles = vec![
+                LayoutRoleInput {
+                    role_id: "a".to_owned(),
+                    rect: LayoutRect {
+                        x: 0.0,
+                        y: 0.0,
+                        width: 0.5,
+                        height: 1.0,
+                    },
+                },
+                LayoutRoleInput {
+                    role_id: "b".to_owned(),
+                    rect: LayoutRect {
+                        x: 0.5,
+                        y: 0.0,
+                        width,
+                        height: 1.0,
+                    },
+                },
+            ];
+            let dividers = create_dividers(&roles);
+            assert_eq!(dividers.len(), 1);
+            assert!(
+                resize_divider(&WorkspaceDividerResizeInput {
+                    roles,
+                    dividers,
+                    divider_index: 0,
+                    requested_position: 0.574,
+                    previous_position: None,
+                })
+                .is_none()
+            );
+        }
+    }
+
+    #[test]
     fn creates_and_resizes_workspace_dividers() {
         let roles = vec![
             LayoutRoleInput {

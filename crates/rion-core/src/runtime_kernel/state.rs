@@ -17,6 +17,14 @@ use super::types::{
 
 const RETAINED_OPERATION_IDS: usize = 4_096;
 const RETAINED_OPERATION_TRACES: usize = 512;
+/// Upper bound on retained operation records once older records are terminal and
+/// no longer referenced by a tombstone, logical surface, or tab activation.
+/// Active and referenced records are never evicted, so the map may exceed this
+/// bound only by live state. A late native event or terminal outcome for an
+/// evicted record deterministically resolves as `Superseded` (the unknown
+/// operation path), never as a fresh application; duplicate intents are still
+/// fenced by the larger `RETAINED_OPERATION_IDS` idempotency window.
+const RETAINED_OPERATION_RECORDS: usize = 512;
 
 #[derive(Clone, Default)]
 struct RuntimeKernelState {
@@ -24,6 +32,8 @@ struct RuntimeKernelState {
     applied_operation_ids: HashSet<String>,
     operation_order: VecDeque<String>,
     operations: HashMap<String, RuntimeOperationRecord>,
+    /// Insertion order of `operations` keys; each key appears exactly once.
+    operation_record_order: VecDeque<String>,
     ownership: RoleOwnershipRuntime,
     revision: u64,
     tab_activations: HashMap<String, RuntimeTabActivationRecord>,
@@ -149,6 +159,7 @@ fn apply_to_state(
 ) -> CoreResult<RuntimeCommit> {
     let mut candidate = state.clone();
     let commit = apply_to_candidate(&mut candidate, intent)?;
+    prune_terminal_operations(&mut candidate);
     validate_state(&candidate)?;
     *state = candidate;
     Ok(commit)
@@ -707,6 +718,7 @@ fn retire_terminal_close_tombstone_for_create(
 }
 
 include!("state/trace.rs");
+include!("state/operation_retention.rs");
 include!("state/window_presentation.rs");
 
 include!("state/tab_activation.rs");
@@ -783,7 +795,7 @@ fn begin_operation(
             activation.phase = RuntimeTabActivationPhaseRecord::Attaching;
         }
     }
-    state.operations.insert(operation_id.clone(), operation);
+    insert_operation(state, operation_id.clone(), operation);
     let revision = next_revision(state);
     Ok(RuntimeCommit {
         desired_effects: Vec::new(),
@@ -882,9 +894,7 @@ fn close_tab(
         window_generation,
         window_id: Some(window_id.clone()),
     };
-    state
-        .operations
-        .insert(operation_id.as_str().to_owned(), operation);
+    insert_operation(state, operation_id.as_str().to_owned(), operation);
     if !dormant_without_surface {
         state.tombstones.insert(
             tab_id.as_str().to_owned(),

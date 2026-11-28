@@ -264,6 +264,22 @@ impl ChromiumUpdateManager {
         {
             match restore_pending_update(&config) {
                 Ok(pending) => pending,
+                Err(UpdateManagerError::Stable(PENDING_VERSION_NOT_NEWER)) => {
+                    // The running build already reached or passed the staged
+                    // target (for example after a manual install). That
+                    // evidence is obsolete, not an error, and keeping it would
+                    // report the same failure on every boot and retain the
+                    // whole artifact until some newer release is staged.
+                    if let Err(error) =
+                        discard_superseded_pending_update(&config.user_data_dir, &mut preferences)
+                    {
+                        let code = error.code();
+                        status.state = "error".to_owned();
+                        status.error = Some(code.to_owned());
+                        status.error_code = Some(code.to_owned());
+                    }
+                    None
+                }
                 Err(error) => {
                     let code = error.code();
                     status.state = "error".to_owned();
@@ -533,6 +549,20 @@ fn validate_config(config: &ChromiumUpdateManagerConfig) -> Result<(), UpdateMan
     Ok(())
 }
 
+const PENDING_VERSION_NOT_NEWER: &str = "UPDATE_PENDING_VERSION_NOT_NEWER";
+
+fn discard_superseded_pending_update(
+    user_data_dir: &std::path::Path,
+    preferences: &mut UpdatePreferences,
+) -> Result<(), UpdateManagerError> {
+    clear_pending_update(user_data_dir).map_err(UpdateManagerError::Persistence)?;
+    if preferences.pending_version.take().is_some() {
+        write_preferences(&user_data_dir.join(UPDATE_PREFERENCES_FILE), preferences)
+            .map_err(UpdateManagerError::Persistence)?;
+    }
+    Ok(())
+}
+
 fn restore_pending_update(
     config: &ChromiumUpdateManagerConfig,
 ) -> Result<Option<PendingUpdate>, UpdateManagerError> {
@@ -565,9 +595,7 @@ fn restore_pending_update(
         config.platform,
     )
     .map_err(UpdateManagerError::Manifest)?
-    .ok_or(UpdateManagerError::Stable(
-        "UPDATE_PENDING_VERSION_NOT_NEWER",
-    ))?;
+    .ok_or(UpdateManagerError::Stable(PENDING_VERSION_NOT_NEWER))?;
     let artifact_path = staging.join(&receipt.artifact_file_name);
     let verified = crate::verify_update_artifact(
         &artifact_path,

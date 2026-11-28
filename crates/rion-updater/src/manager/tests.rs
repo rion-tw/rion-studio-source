@@ -152,6 +152,68 @@ fn check_streams_verifies_persists_and_orders_revision_fenced_statuses() {
     ));
 }
 
+struct ChunkedProgressTransport {
+    manifest: Vec<u8>,
+    artifact: Vec<u8>,
+}
+
+impl UpdateTransport for ChunkedProgressTransport {
+    fn fetch_manifest(&self, _endpoint: &Url) -> Result<Vec<u8>, UpdateTransportError> {
+        Ok(self.manifest.clone())
+    }
+
+    fn download_artifact(
+        &self,
+        _url: &Url,
+        destination: &Path,
+        progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> Result<u64, UpdateTransportError> {
+        // A 64 MiB stream reports 1024 buffered 64 KiB chunks.
+        const CHUNK: u64 = 64 * 1024;
+        const CHUNKS: u64 = 1024;
+        for chunk in 1..=CHUNKS {
+            progress(chunk * CHUNK, Some(CHUNKS * CHUNK));
+        }
+        fs::write(destination, &self.artifact).map_err(UpdateTransportError::Io)?;
+        Ok(self.artifact.len() as u64)
+    }
+}
+
+#[test]
+fn download_progress_publishes_only_when_the_presented_percentage_changes() {
+    let directory = tempfile::tempdir().unwrap();
+    let manager = ChromiumUpdateManager::new(
+        ChromiumUpdateManagerConfig {
+            user_data_dir: directory.path().to_path_buf(),
+            current_version: semver::Version::new(1, 0, 0),
+            platform: UpdatePlatform::MacosAarch64,
+            packaged: true,
+            endpoint: Url::parse("https://updates.example.test/latest.json").unwrap(),
+            public_key_base64: PUBLIC_KEY.to_owned(),
+        },
+        Arc::new(ChunkedProgressTransport {
+            manifest: manifest(b"test"),
+            artifact: b"test".to_vec(),
+        }),
+        Arc::new(FakeInstaller::default()),
+    )
+    .unwrap();
+    let events = manager.subscribe().unwrap();
+    assert_eq!(
+        manager.check_for_updates().unwrap().status.state,
+        "downloaded"
+    );
+    let progress = events
+        .try_iter()
+        .filter(|event| event.status.state == "downloading")
+        .map(|event| event.status.download_progress.unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(progress.first(), Some(&0));
+    assert_eq!(progress.last(), Some(&99));
+    assert!(progress.windows(2).all(|pair| pair[0] < pair[1]));
+    assert_eq!(progress.len(), 100);
+}
+
 #[test]
 fn automatic_checks_run_only_when_enabled_and_due() {
     let disabled = manager_fixture(b"test", b"test", None);
@@ -979,6 +1041,42 @@ fn construction_reclaims_abandoned_downloads_and_keeps_the_verified_pending_upda
     assert!(state.pending.is_some());
     assert_eq!(state.status.state, "downloaded");
     assert_eq!(state.status.available_version.as_deref(), Some("2.0.0"));
+}
+
+#[test]
+fn a_pending_update_superseded_by_the_running_version_is_discarded_not_reported() {
+    let fixture = manager_fixture(b"test", b"test", None);
+    fixture.manager.check_for_updates().unwrap();
+    let staging = crate::persistence::staging_directory(fixture.directory.path());
+    assert!(staging.join(PENDING_UPDATE_RECEIPT_FILE).is_file());
+
+    // The user installed 2.0.0 (or newer) outside the updater.
+    for running in [semver::Version::new(2, 0, 0), semver::Version::new(3, 0, 0)] {
+        let manager = ChromiumUpdateManager::new(
+            ChromiumUpdateManagerConfig {
+                user_data_dir: fixture.directory.path().to_path_buf(),
+                current_version: running.clone(),
+                platform: UpdatePlatform::MacosAarch64,
+                packaged: true,
+                endpoint: Url::parse("https://updates.example.test/latest.json").unwrap(),
+                public_key_base64: PUBLIC_KEY.to_owned(),
+            },
+            fixture.transport.clone(),
+            Arc::new(FakeInstaller::default()),
+        )
+        .unwrap();
+        let state = manager.state.lock().unwrap();
+        assert!(state.pending.is_none(), "{running}");
+        assert_eq!(state.status.state, "idle", "{running}");
+        assert!(state.status.error_code.is_none(), "{running}");
+        assert!(state.preferences.pending_version.is_none(), "{running}");
+        assert!(!staging.exists(), "{running}");
+    }
+    assert!(
+        load_preferences(&fixture.directory.path().join(UPDATE_PREFERENCES_FILE))
+            .pending_version
+            .is_none()
+    );
 }
 
 #[cfg(unix)]

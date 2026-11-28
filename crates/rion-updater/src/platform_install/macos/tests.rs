@@ -900,3 +900,36 @@ fn previous_probe_versions(target_version: &str) -> Vec<String> {
     );
     values
 }
+
+extern "C" fn ignore_wait_interruption_signal(_signal: libc::c_int) {}
+
+#[test]
+fn parent_exit_wait_survives_signal_interruption() {
+    // A handler without SA_RESTART makes kevent return EINTR mid-wait.
+    let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+    action.sa_sigaction = ignore_wait_interruption_signal as extern "C" fn(libc::c_int) as usize;
+    action.sa_flags = 0;
+    assert_eq!(
+        unsafe { libc::sigaction(libc::SIGUSR2, &raw const action, std::ptr::null_mut()) },
+        0
+    );
+    let mut parent = Command::new("/bin/sleep").arg("1").spawn().unwrap();
+    let parent_id = parent.id();
+    let (thread_sender, thread_receiver) = std::sync::mpsc::channel();
+    let waiter = std::thread::spawn(move || {
+        thread_sender
+            .send(unsafe { libc::pthread_self() } as usize)
+            .unwrap();
+        wait_for_process_exit(parent_id)
+    });
+    let waiter_thread = thread_receiver.recv().unwrap() as libc::pthread_t;
+    for _ in 0..4 {
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(
+            unsafe { libc::pthread_kill(waiter_thread, libc::SIGUSR2) },
+            0
+        );
+    }
+    assert!(waiter.join().unwrap().is_ok());
+    assert!(parent.wait().unwrap().success());
+}

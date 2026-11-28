@@ -124,7 +124,9 @@ pub fn select_update_candidate(
     let signature = validate_signature(artifact.signature)?;
     let signature_sha256 = hex_lower(Sha256::digest(signature.as_bytes()).as_slice());
     let artifact_sha256 = parse_sha256(&artifact.sha256)?;
-    if version <= current {
+    // SemVer precedence ignores build metadata; `Version`'s total order does
+    // not, so `2.3.4+ci.7` would otherwise reinstall a running `2.3.4`.
+    if version.cmp_precedence(&current) != std::cmp::Ordering::Greater {
         return Ok(None);
     }
     Ok(Some(UpdateCandidate {
@@ -253,6 +255,24 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn build_metadata_never_makes_the_running_version_look_outdated() {
+        let rebuilt = VALID.replace("\"version\":\"2.3.4\"", "\"version\":\"2.3.4+ci.7\"");
+        for current in ["2.3.4", "2.3.4+ci.1", "2.3.4+zzz"] {
+            assert!(
+                select_update_candidate(rebuilt.as_bytes(), current, UpdatePlatform::MacosAarch64)
+                    .unwrap()
+                    .is_none(),
+                "{current}"
+            );
+        }
+        let candidate =
+            select_update_candidate(VALID.as_bytes(), "2.3.3+zzz", UpdatePlatform::MacosAarch64)
+                .unwrap()
+                .unwrap();
+        assert_eq!(candidate.version, Version::new(2, 3, 4));
     }
 
     #[test]

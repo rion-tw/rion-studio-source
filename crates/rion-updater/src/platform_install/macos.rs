@@ -755,15 +755,25 @@ fn wait_for_process_exit(process_id: u32) -> Result<(), UpdatePlatformInstallErr
         }
         return Err(UpdatePlatformInstallError::HelperParentWaitFailed);
     }
-    let observed = unsafe {
-        libc::kevent(
-            descriptor,
-            std::ptr::null(),
-            0,
-            &raw mut event,
-            1,
-            std::ptr::null(),
-        )
+    // The only completion is the parent's NOTE_EXIT. A signal delivered to
+    // this thread interrupts the wait (EINTR) without consuming the oneshot
+    // registration, so the same event-bound wait resumes; it is not evidence
+    // that the parent exited or that waiting failed.
+    let observed = loop {
+        let observed = unsafe {
+            libc::kevent(
+                descriptor,
+                std::ptr::null(),
+                0,
+                &raw mut event,
+                1,
+                std::ptr::null(),
+            )
+        };
+        if observed < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
+            continue;
+        }
+        break observed;
     };
     unsafe { libc::close(descriptor) };
     if observed == 1 && event.fflags & libc::NOTE_EXIT != 0 {

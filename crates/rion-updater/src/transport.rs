@@ -78,11 +78,10 @@ impl ReqwestUpdateTransport {
 impl UpdateTransport for ReqwestUpdateTransport {
     fn fetch_manifest(&self, endpoint: &Url) -> Result<Vec<u8>, UpdateTransportError> {
         let response = self.get(endpoint, UPDATE_MANIFEST_NETWORK_TIMEOUT)?;
-        if response
-            .content_length()
-            .is_some_and(|length| length == 0 || length > MAX_UPDATE_MANIFEST_BYTES as u64)
-        {
-            return Err(UpdateTransportError::ManifestTooLarge);
+        match declared_length(response.content_length(), MAX_UPDATE_MANIFEST_BYTES as u64) {
+            DeclaredLength::Empty => return Err(UpdateTransportError::ManifestEmpty),
+            DeclaredLength::TooLarge => return Err(UpdateTransportError::ManifestTooLarge),
+            DeclaredLength::Admissible => {}
         }
         read_bounded(response, MAX_UPDATE_MANIFEST_BYTES as u64).map_err(|error| match error {
             BoundedReadError::Io(error) => UpdateTransportError::Io(error),
@@ -99,8 +98,10 @@ impl UpdateTransport for ReqwestUpdateTransport {
     ) -> Result<u64, UpdateTransportError> {
         let mut response = self.get(url, UPDATE_ARTIFACT_NETWORK_TIMEOUT)?;
         let expected = response.content_length();
-        if expected.is_some_and(|length| length == 0 || length > MAX_UPDATE_ARTIFACT_BYTES) {
-            return Err(UpdateTransportError::ArtifactTooLarge);
+        match declared_length(expected, MAX_UPDATE_ARTIFACT_BYTES) {
+            DeclaredLength::Empty => return Err(UpdateTransportError::ArtifactEmpty),
+            DeclaredLength::TooLarge => return Err(UpdateTransportError::ArtifactTooLarge),
+            DeclaredLength::Admissible => {}
         }
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
@@ -176,6 +177,23 @@ impl UpdateTransportError {
     }
 }
 
+#[derive(Debug, Eq, PartialEq)]
+enum DeclaredLength {
+    Admissible,
+    Empty,
+    TooLarge,
+}
+
+/// Classifies a declared `Content-Length` exactly as the streamed body would
+/// be: a declared empty body is empty, not oversized.
+fn declared_length(length: Option<u64>, maximum: u64) -> DeclaredLength {
+    match length {
+        Some(0) => DeclaredLength::Empty,
+        Some(length) if length > maximum => DeclaredLength::TooLarge,
+        _ => DeclaredLength::Admissible,
+    }
+}
+
 #[derive(Debug)]
 enum BoundedReadError {
     Io(std::io::Error),
@@ -216,6 +234,14 @@ mod tests {
             read_bounded(Cursor::new(b"large"), 4),
             Err(BoundedReadError::TooLarge)
         ));
+    }
+
+    #[test]
+    fn declared_content_length_classifies_empty_separately_from_oversized() {
+        assert_eq!(declared_length(None, 4), DeclaredLength::Admissible);
+        assert_eq!(declared_length(Some(4), 4), DeclaredLength::Admissible);
+        assert_eq!(declared_length(Some(0), 4), DeclaredLength::Empty);
+        assert_eq!(declared_length(Some(5), 4), DeclaredLength::TooLarge);
     }
 
     #[test]

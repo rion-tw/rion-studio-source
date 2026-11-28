@@ -186,6 +186,10 @@ impl ChromiumUpdateManager {
         let temporary = download_temporary_path(&staging, self.config.platform);
         let final_artifact = staging.join(self.config.platform.staged_file_name());
         let mut progress_failure = None;
+        // The transport reports every buffered chunk; a revision is minted
+        // only when the presented percentage changes, so a large artifact
+        // streams at most one event per percent instead of one per 64 KiB.
+        let mut published_progress = 0_u8;
         let download_result = self.transport.download_artifact(
             &candidate.url,
             &temporary,
@@ -197,6 +201,10 @@ impl ChromiumUpdateManager {
                     .filter(|expected| *expected > 0)
                     .map(|expected| ((downloaded.saturating_mul(100) / expected).min(99)) as u8)
                     .unwrap_or(0);
+                if progress == published_progress {
+                    return;
+                }
+                published_progress = progress;
                 if let Err(error) = self.publish_check_progress(
                     operation_id,
                     "downloading",

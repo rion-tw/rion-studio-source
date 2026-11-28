@@ -67,26 +67,7 @@ async function verifyNavigation(processId: number, mainHandle: string, storeId: 
       await browser.waitUntil(async () => new URL(await browser.getUrl()).pathname.startsWith("/search/"), {
         timeout: 30_000, timeoutMsg: "The visible search did not commit its results document"
       });
-      // The live store can answer a committed query with an empty "No search
-      // results" document (seen 2026-11-28 on macOS CI). Reload that exact
-      // results entry through the visible toolbar; it adds no history entry.
-      for (let attempt = 1; ; attempt++) {
-        let empty = false;
-        await browser.waitUntil(async () => {
-          if (await $(storeDetailLinkSelector(ID)).isClickable()) return true;
-          empty = await $(NO_SEARCH_RESULTS).isDisplayed();
-          return empty;
-        }, { timeout: 30_000, timeoutMsg: "The visible search showed neither Buster nor an empty result" });
-        if (!empty || attempt === 3) break;
-        const emptyDocument = await browser.execute(() => performance.timeOrigin);
-        await browser.switchToWindow(mainHandle);
-        await clickStoreToolbar("Reload", storeId);
-        await browser.switchToWindow(storeHandle);
-        await browser.waitUntil(async () => (await browser.execute(() => performance.timeOrigin)) !== emptyDocument, {
-          timeout: 30_000, timeoutMsg: "Store Reload did not replace the empty results document"
-        });
-        await waitForStoreDocument(storeId);
-      }
+      await awaitBusterResults(storeId, mainHandle, storeHandle);
       const result = await $(storeDetailLinkSelector(ID));
       await result.waitForClickable({ timeout: 30_000 });
       source = await storeState(storeId);
@@ -174,7 +155,7 @@ async function verifyNavigation(processId: number, mainHandle: string, storeId: 
     if (mode === "result") {
       // Windows uses pageLoadStrategy:none. A committed history URL alone
       // does not prove that the restored search document is ready to leave.
-      await $(storeDetailLinkSelector(ID)).waitForDisplayed({ timeout: 30_000 });
+      await awaitBusterResults(storeId, mainHandle, storeHandle);
       await browser.switchToWindow(mainHandle);
       await clickStoreToolbar("Forward", storeId);
       await browser.switchToWindow(storeHandle);
@@ -186,10 +167,10 @@ async function verifyNavigation(processId: number, mainHandle: string, storeId: 
       await clickStoreToolbar("Back", storeId);
       await browser.switchToWindow(storeHandle);
       await waitForStoreDocument(storeId, source);
-      await $(storeDetailLinkSelector(ID)).waitForDisplayed({ timeout: 30_000 });
+      await awaitBusterResults(storeId, mainHandle, storeHandle);
     }
     if (mode === "result") {
-      await $(storeDetailLinkSelector(ID)).waitForDisplayed({ timeout: 30_000 });
+      await awaitBusterResults(storeId, mainHandle, storeHandle);
     } else {
       expect(new URL(await browser.getUrl()).pathname).toBe("/category/extensions");
     }
@@ -210,6 +191,33 @@ async function verifyNavigation(processId: number, mainHandle: string, storeId: 
       await waitForStoreDocument(storeId, { url: category.url, index: source.index - 1 });
     }
   }
+}
+
+/**
+ * The live store can answer the exact Buster query with an empty "No search
+ * results" document, both on submit and when Back restores the results entry
+ * (seen 2026-11-28 on macOS CI). Reload that same entry through the visible
+ * toolbar, which adds no history entry, at most twice before requiring Buster.
+ */
+async function awaitBusterResults(storeId: number, mainHandle: string, storeHandle: string): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    let empty = false;
+    await browser.waitUntil(async () => {
+      if (await $(storeDetailLinkSelector(ID)).isDisplayed()) return true;
+      empty = await $(NO_SEARCH_RESULTS).isDisplayed();
+      return empty;
+    }, { timeout: 30_000, timeoutMsg: "The store results showed neither Buster nor an empty result" });
+    if (!empty || attempt === 3) break;
+    const emptyDocument = await browser.execute(() => performance.timeOrigin);
+    await browser.switchToWindow(mainHandle);
+    await clickStoreToolbar("Reload", storeId);
+    await browser.switchToWindow(storeHandle);
+    await browser.waitUntil(async () => (await browser.execute(() => performance.timeOrigin)) !== emptyDocument, {
+      timeout: 30_000, timeoutMsg: "Store Reload did not replace the empty results document"
+    });
+    await waitForStoreDocument(storeId);
+  }
+  await $(storeDetailLinkSelector(ID)).waitForDisplayed({ timeout: 30_000 });
 }
 
 async function waitForStoreDocument(id: number, target?: { url: string; index: number }): Promise<void> {

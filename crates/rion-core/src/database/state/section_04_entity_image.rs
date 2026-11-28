@@ -77,10 +77,13 @@ fn insert_entity_images(
     Ok(())
 }
 
+/// Restores image data URLs into `values`. `record_id` scopes the read to one
+/// entity so a single-record read never loads every image blob in the table.
 fn restore_entity_images(
     connection: &Connection,
     table: &str,
     values: &mut [Value],
+    record_id: Option<&str>,
 ) -> CoreResult<()> {
     let (image_table, id_column) = match table {
         "games" => ("game_images", "game_id"),
@@ -93,14 +96,20 @@ fn restore_entity_images(
             by_id.insert(id.to_owned(), index);
         }
     }
+    let filter = if record_id.is_some() {
+        format!(" WHERE {id_column}=?1")
+    } else {
+        String::new()
+    };
     let sql = format!(
-        "SELECT {id_column}, field, mime, data FROM {image_table} ORDER BY {id_column}, field"
+        "SELECT {id_column}, field, mime, data FROM {image_table}{filter} ORDER BY {id_column}, field"
     );
     let mut statement = connection
         .prepare(&sql)
         .map_err(|error| CoreError::StateDatabase(error.to_string()))?;
+    let parameters = record_id.into_iter().collect::<Vec<_>>();
     let rows = statement
-        .query_map([], |row| {
+        .query_map(rusqlite::params_from_iter(parameters), |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
@@ -396,19 +405,28 @@ fn upsert_macro(transaction: &Transaction<'_>, value: &Value, ordinal: usize) ->
     Ok(())
 }
 
-fn sync_workspaces(
+/// Rewrites only the Workspaces at `ordinals` (their positions in the
+/// ordinal-ordered collection); unchanged rows and their slots stay untouched.
+fn sync_workspaces_at(
     transaction: &Transaction<'_>,
     workspaces: &[crate::model::StateLaunchWorkspaceRecord],
+    ordinals: impl IntoIterator<Item = usize>,
 ) -> CoreResult<()> {
-    for (ordinal, workspace) in workspaces.iter().enumerate() {
-        upsert_workspace(transaction, &json_value(workspace)?, ordinal)?;
+    for ordinal in ordinals {
+        upsert_workspace(transaction, &json_value(&workspaces[ordinal])?, ordinal)?;
     }
     Ok(())
 }
 
-fn sync_macros(transaction: &Transaction<'_>, macros: &[StateMacroRecord]) -> CoreResult<()> {
-    for (ordinal, macro_record) in macros.iter().enumerate() {
-        upsert_macro(transaction, &json_value(macro_record)?, ordinal)?;
+/// Rewrites only the Macros at `ordinals` (their positions in the
+/// ordinal-ordered collection); unchanged rows, roles, and steps stay untouched.
+fn sync_macros_at(
+    transaction: &Transaction<'_>,
+    macros: &[StateMacroRecord],
+    ordinals: impl IntoIterator<Item = usize>,
+) -> CoreResult<()> {
+    for ordinal in ordinals {
+        upsert_macro(transaction, &json_value(&macros[ordinal])?, ordinal)?;
     }
     Ok(())
 }

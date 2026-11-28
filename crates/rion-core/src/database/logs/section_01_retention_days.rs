@@ -529,6 +529,12 @@ fn query_entries(connection: &Connection, query: &LogQuery) -> CoreResult<LogPag
         .parse::<u64>()
         .map_err(|_| CoreError::InvalidInput("invalid log cursor".to_owned()))?;
     let limit = query.limit.unwrap_or(100).clamp(1, 200) as u64;
+    // SQLite binds OFFSET as i64 and the next cursor adds the page size; a
+    // cursor beyond that range would wrap to a negative OFFSET (the first page
+    // again) and overflow while computing the next cursor.
+    if offset > i64::MAX as u64 - (limit + 1) {
+        return Err(CoreError::InvalidInput("invalid log cursor".to_owned()));
+    }
     let mut conditions = Vec::<String>::new();
     let mut values = Vec::<SqlValue>::new();
     let levels = query.levels.as_deref().unwrap_or_default();

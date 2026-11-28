@@ -91,10 +91,17 @@ impl Drop for MonotonicScheduler {
     }
 }
 
+type Deadlines = BinaryHeap<Reverse<(Instant, u64, String)>>;
+type PendingWaits = HashMap<String, (u64, WaitResponse)>;
+
+/// Stale heap entries left by cancelled or replaced waits are tolerated up to
+/// this many beyond twice the live waits before the heap is rebuilt.
+const STALE_DEADLINE_ALLOWANCE: usize = 64;
+
 fn run_scheduler(receiver: Receiver<Request>) {
     let mut generation = 0_u64;
-    let mut deadlines = BinaryHeap::<Reverse<(Instant, u64, String)>>::new();
-    let mut pending = HashMap::<String, (u64, WaitResponse)>::new();
+    let mut deadlines = Deadlines::new();
+    let mut pending = PendingWaits::new();
     loop {
         resolve_expired(&mut deadlines, &mut pending);
         let timeout = deadlines
@@ -108,18 +115,16 @@ fn run_scheduler(receiver: Receiver<Request>) {
                 response,
             }) => {
                 generation = generation.wrapping_add(1);
-                if let Some((_, previous)) = pending.remove(&id) {
-                    let _ = previous.send(Err(CoreError::WaitCancelled));
-                }
-                let deadline = Instant::now() + duration;
-                deadlines.push(Reverse((deadline, generation, id.clone())));
-                pending.insert(id, (generation, response));
+                schedule_wait(
+                    &mut deadlines,
+                    &mut pending,
+                    generation,
+                    Instant::now() + duration,
+                    id,
+                    response,
+                );
             }
-            Ok(Request::Cancel(id)) => {
-                if let Some((_, response)) = pending.remove(&id) {
-                    let _ = response.send(Err(CoreError::WaitCancelled));
-                }
-            }
+            Ok(Request::Cancel(id)) => cancel_wait(&mut deadlines, &mut pending, &id),
             Ok(Request::Shutdown(response)) => {
                 for (_, (_, wait)) in pending.drain() {
                     let _ = wait.send(Err(CoreError::ShuttingDown));
@@ -133,10 +138,45 @@ fn run_scheduler(receiver: Receiver<Request>) {
     }
 }
 
-fn resolve_expired(
-    deadlines: &mut BinaryHeap<Reverse<(Instant, u64, String)>>,
-    pending: &mut HashMap<String, (u64, WaitResponse)>,
+fn schedule_wait(
+    deadlines: &mut Deadlines,
+    pending: &mut PendingWaits,
+    generation: u64,
+    deadline: Instant,
+    id: String,
+    response: WaitResponse,
 ) {
+    if let Some((_, previous)) = pending.remove(&id) {
+        let _ = previous.send(Err(CoreError::WaitCancelled));
+    }
+    deadlines.push(Reverse((deadline, generation, id.clone())));
+    pending.insert(id, (generation, response));
+    discard_stale_deadlines(deadlines, pending);
+}
+
+fn cancel_wait(deadlines: &mut Deadlines, pending: &mut PendingWaits, id: &str) {
+    if let Some((_, response)) = pending.remove(id) {
+        let _ = response.send(Err(CoreError::WaitCancelled));
+    }
+    discard_stale_deadlines(deadlines, pending);
+}
+
+/// A cancelled or replaced wait keeps its heap entry until its deadline, which
+/// can be up to `MAX_WAIT` away; repeated schedule/cancel cycles would grow the
+/// heap without bound. Rebuild it from the live waits once stale entries
+/// dominate, which keeps the amortized cost per request constant.
+fn discard_stale_deadlines(deadlines: &mut Deadlines, pending: &PendingWaits) {
+    if deadlines.len() <= pending.len().saturating_mul(2) + STALE_DEADLINE_ALLOWANCE {
+        return;
+    }
+    deadlines.retain(|Reverse((_, generation, id))| {
+        pending
+            .get(id)
+            .is_some_and(|(current, _)| current == generation)
+    });
+}
+
+fn resolve_expired(deadlines: &mut Deadlines, pending: &mut PendingWaits) {
     let now = Instant::now();
     while deadlines
         .peek()
@@ -178,6 +218,53 @@ mod tests {
                 ));
                 scheduler.shutdown();
             });
+    }
+
+    #[test]
+    fn cancelled_and_replaced_waits_do_not_accumulate_heap_entries() {
+        let mut deadlines = Deadlines::new();
+        let mut pending = PendingWaits::new();
+        let far = Instant::now() + MAX_WAIT;
+        let mut receivers = Vec::new();
+        let mut generation = 0_u64;
+        for index in 0..1_000 {
+            let (response, receiver) = oneshot::channel();
+            receivers.push(receiver);
+            generation += 1;
+            let id = format!("wait-{index}");
+            schedule_wait(
+                &mut deadlines,
+                &mut pending,
+                generation,
+                far,
+                id.clone(),
+                response,
+            );
+            if index % 2 == 0 {
+                cancel_wait(&mut deadlines, &mut pending, &id);
+            } else {
+                let (response, receiver) = oneshot::channel();
+                receivers.push(receiver);
+                generation += 1;
+                schedule_wait(&mut deadlines, &mut pending, generation, far, id, response);
+            }
+        }
+        assert_eq!(pending.len(), 500);
+        assert!(deadlines.len() <= pending.len() * 2 + STALE_DEADLINE_ALLOWANCE);
+
+        let (response, _receiver) = oneshot::channel();
+        generation += 1;
+        schedule_wait(
+            &mut deadlines,
+            &mut pending,
+            generation,
+            Instant::now(),
+            "due".to_owned(),
+            response,
+        );
+        resolve_expired(&mut deadlines, &mut pending);
+        assert!(!pending.contains_key("due"));
+        assert_eq!(pending.len(), 500);
     }
 
     #[test]

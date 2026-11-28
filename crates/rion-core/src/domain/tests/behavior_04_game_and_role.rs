@@ -77,6 +77,24 @@
         };
 
         {
+            // A reset must store the same normalized URL the seed and every
+            // update path produce, so reset games still match seeded ones.
+            let mut games = vec![game_record(json!({
+                "id":"builtin-feifei-infinite-universe","source":"builtin",
+                "builtinKey":"feifei-infinite-universe","name":"飞飞：无限宇宙",
+                "defaultLaunchUrl":"https://override.test/play",
+                "browserLaunchMode":"inherit",
+                "createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"
+            }))];
+            let reset = reset_builtin_game(&mut games, "builtin-feifei-infinite-universe").unwrap();
+            assert_eq!(reset.default_launch_url, "https://ffcli.ruiwoo.cn/");
+            assert_eq!(
+                normalize_http_url(&reset.default_launch_url, "GAME_URL_INVALID").unwrap(),
+                reset.default_launch_url
+            );
+        };
+
+        {
             let game = game_record(json!({
                 "id":"g1","source":"custom","name":"Game",
                 "defaultLaunchUrl":"https://example.test/play","browserLaunchMode":"inherit",
@@ -472,4 +490,43 @@
             assert!(legacy.cover_image_data_url.is_some());
             assert!(legacy.cover_image_dominant_color.is_none());
         };
+    }
+
+    #[test]
+    fn image_data_urls_outside_the_stored_mime_types_fail_with_the_domain_code() {
+        let game_with_icon = |icon: &str| GameCreateInputRecord {
+            name: "Icon".to_owned(),
+            default_launch_url: "https://example.test/play".to_owned(),
+            icon_image_data_url: Some(icon.to_owned()),
+            cover_image_data_url: None,
+        };
+        for icon in [
+            "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+            "data:image/png;charset=utf-8;base64,AQ==",
+            "data:image/PNG;base64,AQ==",
+            "data:image/png,AQ==;base64,AQ==",
+        ] {
+            assert_eq!(
+                create_game(&mut Vec::new(), game_with_icon(icon))
+                    .unwrap_err()
+                    .code(),
+                "GAME_ICON_INVALID",
+                "{icon}"
+            );
+        }
+        for icon in [
+            "data:image/png;base64,AQ==",
+            "data:image/jpeg;base64,AQ==",
+            "data:image/jpg;base64,AQ==",
+            "data:image/webp;base64,AQ==",
+            "data:image/gif;base64,AQ==",
+        ] {
+            assert_eq!(
+                create_game(&mut Vec::new(), game_with_icon(icon))
+                    .unwrap()
+                    .icon_image_data_url
+                    .as_deref(),
+                Some(icon)
+            );
+        }
     }

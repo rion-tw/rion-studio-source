@@ -591,3 +591,55 @@ fn workspace_start_page_is_normalized_and_never_changes_existing_urls() {
         .is_err()
     );
 }
+
+#[test]
+fn workspace_slot_ids_stay_unique_for_stored_record_validation() {
+    let mut workspaces = Vec::new();
+    // An explicit id that matches a later slot's generated fallback must not
+    // produce two `slot-2` slots, which the stored-record validator rejects.
+    let mixed = create_workspace(
+        &mut workspaces,
+        workspace_input(json!({
+            "name": "Mixed", "slots": [{"id": "slot-2", "roleId": "r1"}, {"roleId": "r2"}]
+        })),
+    )
+    .unwrap();
+    assert_eq!(
+        mixed.slots.iter().map(|slot| slot.id.as_str()).collect::<Vec<_>>(),
+        ["slot-2", "slot-3"]
+    );
+    validate_collection_record(
+        StateCollection::LaunchWorkspaces,
+        &serde_json::to_value(&mixed).unwrap(),
+    )
+    .unwrap();
+
+    let duplicate = create_workspace(
+        &mut workspaces,
+        workspace_input(json!({
+            "name": "Duplicate", "slots": [{"id": "same", "roleId": "r1"}, {"id": " same "}]
+        })),
+    )
+    .unwrap_err();
+    assert!(matches!(
+        duplicate,
+        CoreError::Domain { code: "WORKSPACE_SLOT_ID_DUPLICATE", .. }
+    ));
+}
+
+#[test]
+fn clearing_a_role_reports_only_the_workspaces_it_changed() {
+    let mut workspaces = Vec::new();
+    for (name, role_id) in [("First", "r1"), ("Second", "r2"), ("Third", "r1")] {
+        create_workspace(
+            &mut workspaces,
+            workspace_input(json!({"name": name, "slots": [{"roleId": role_id}]})),
+        )
+        .unwrap();
+    }
+    let untouched = workspaces[1].updated_at.clone();
+
+    assert_eq!(clear_workspace_role(&mut workspaces, "r1"), [0, 2]);
+    assert_eq!(workspaces[1].updated_at, untouched);
+    assert!(clear_workspace_role(&mut workspaces, "r1").is_empty());
+}

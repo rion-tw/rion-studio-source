@@ -56,10 +56,46 @@ fn normalize_workspace_slots(
         ));
     }
     let defaults = default_workspace_rects(template);
+    // Slot ids are the stable identity that saved layouts, Web navigation, and
+    // the stored-record validator key on, so they must be unique. Explicit ids
+    // may not repeat; a generated fallback skips ids that are already claimed.
+    let mut slot_ids = HashSet::new();
+    let explicit_ids = input
+        .iter()
+        .take(count)
+        .map(|slot| {
+            slot.id
+                .as_deref()
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned)
+        })
+        .collect::<Vec<_>>();
+    for id in explicit_ids.iter().flatten() {
+        if !slot_ids.insert(id.clone()) {
+            return Err(domain(
+                "WORKSPACE_SLOT_ID_DUPLICATE",
+                "Launch workspace slot ids must be unique.",
+            ));
+        }
+    }
     let mut roles = HashSet::new();
     let mut slots = (0..count)
         .map(|index| {
             let source = input.get(index).cloned().unwrap_or_default();
+            let id = explicit_ids
+                .get(index)
+                .cloned()
+                .flatten()
+                .unwrap_or_else(|| {
+                    let mut ordinal = index + 1;
+                    while slot_ids.contains(&format!("slot-{ordinal}")) {
+                        ordinal += 1;
+                    }
+                    let id = format!("slot-{ordinal}");
+                    slot_ids.insert(id.clone());
+                    id
+                });
             let role_id = source.role_id.and_then(|role_id| {
                 let role_id = role_id.trim().to_owned();
                 (!role_id.is_empty()).then_some(role_id)
@@ -88,11 +124,7 @@ fn normalize_workspace_slots(
                 None
             };
             Ok(StateWorkspaceSlotRecord {
-                id: source
-                    .id
-                    .map(|id| id.trim().to_owned())
-                    .filter(|id| !id.is_empty())
-                    .unwrap_or_else(|| format!("slot-{}", index + 1)),
+                id,
                 role_id,
                 web,
                 browser_zoom_percent,

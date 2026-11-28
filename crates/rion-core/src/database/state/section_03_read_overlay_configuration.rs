@@ -573,7 +573,7 @@ fn read_record(connection: &Connection, collection: &str, id: &str) -> CoreResul
     };
     let mut value = parse_payload(&payload)?;
     if matches!(table, "games" | "roles") {
-        restore_entity_images(connection, table, std::slice::from_mut(&mut value))?;
+        restore_entity_images(connection, table, std::slice::from_mut(&mut value), Some(id))?;
     }
     Ok(Some(value))
 }
@@ -593,7 +593,7 @@ fn read_payloads(connection: &Connection, table: &str) -> CoreResult<Value> {
         })
         .collect::<CoreResult<Vec<_>>>()?;
     if matches!(table, "games" | "roles") {
-        restore_entity_images(connection, table, &mut values)?;
+        restore_entity_images(connection, table, &mut values, None)?;
     }
     Ok(Value::Array(values))
 }

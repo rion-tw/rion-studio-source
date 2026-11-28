@@ -479,9 +479,15 @@ fn normalize_game_window_placement(
     Ok(placement)
 }
 
-pub fn clear_workspace_role(workspaces: &mut [StateLaunchWorkspaceRecord], role_id: &str) {
+/// Clears `role_id` from every Workspace slot and returns the indexes of the
+/// Workspaces that changed, so persistence rewrites only those records.
+pub fn clear_workspace_role(
+    workspaces: &mut [StateLaunchWorkspaceRecord],
+    role_id: &str,
+) -> Vec<usize> {
     let now = chrono::Utc::now().to_rfc3339();
-    for workspace in workspaces {
+    let mut changed_indexes = Vec::new();
+    for (index, workspace) in workspaces.iter_mut().enumerate() {
         let mut changed = false;
         for slot in &mut workspace.slots {
             if slot.role_id.as_deref() == Some(role_id) {
@@ -494,8 +500,10 @@ pub fn clear_workspace_role(workspaces: &mut [StateLaunchWorkspaceRecord], role_
         }
         if changed {
             workspace.updated_at = now.clone();
+            changed_indexes.push(index);
         }
     }
+    changed_indexes
 }
 
 /// Removes saved Game Window content whose Role or Workspace source was deleted
@@ -883,10 +891,16 @@ pub fn delete_macros(macros: &mut Vec<StateMacroRecord>, ids: &[String]) -> Macr
     (deleted, skipped)
 }
 
-pub fn clear_macro_role(macros: &mut [StateMacroRecord], role_id: &str) {
+/// Clears `role_id` from every Macro assignment and shortcut source and returns
+/// the indexes of the Macros that changed, so persistence rewrites only those.
+pub fn clear_macro_role(macros: &mut [StateMacroRecord], role_id: &str) -> Vec<usize> {
     let now = chrono::Utc::now().to_rfc3339();
-    for macro_record in macros {
-        let before = macro_record.clone();
+    let mut changed_indexes = Vec::new();
+    for (index, macro_record) in macros.iter_mut().enumerate() {
+        let before_role_ids = macro_record.role_ids.clone();
+        let before_scope = macro_record.shortcut_source_scope.clone();
+        let before_trigger = macro_record.trigger.clone();
+        let before_activation_mode = macro_record.activation_mode;
         macro_record.role_ids.retain(|id| id != role_id);
         let removed_last_selected_source = if let MacroShortcutSourceScope::SelectedRoles {
             role_ids,
@@ -905,14 +919,16 @@ pub fn clear_macro_role(macros: &mut [StateMacroRecord], role_id: &str) {
                 macro_record.activation_mode = Some(MacroActivationMode::Press);
             }
         }
-        if macro_record.role_ids != before.role_ids
-            || macro_record.shortcut_source_scope != before.shortcut_source_scope
-            || macro_record.trigger != before.trigger
-            || macro_record.activation_mode != before.activation_mode
+        if macro_record.role_ids != before_role_ids
+            || macro_record.shortcut_source_scope != before_scope
+            || macro_record.trigger != before_trigger
+            || macro_record.activation_mode != before_activation_mode
         {
             macro_record.updated_at = now.clone();
+            changed_indexes.push(index);
         }
     }
+    changed_indexes
 }
 
 fn normalize_workspace_template(value: Option<&str>) -> CoreResult<String> {

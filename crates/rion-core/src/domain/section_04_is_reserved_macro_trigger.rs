@@ -85,15 +85,20 @@ fn normalize_image(
     if value.is_empty() {
         return Ok(None);
     }
-    if value.len() > max_len
-        || !value.starts_with("data:image/")
-        || !value.contains(";base64,")
-        || base64::Engine::decode(
-            &base64::engine::general_purpose::STANDARD,
-            value.split_once(',').map_or("", |(_, body)| body),
-        )
-        .is_err()
-    {
+    // Mirror the image MIME types the state database stores as blobs, so an
+    // unsupported data URL fails here with the caller's domain code instead of
+    // later as a generic persistence error.
+    let supported = value.split_once(";base64,").is_some_and(|(header, body)| {
+        matches!(
+            header,
+            "data:image/png"
+                | "data:image/jpeg"
+                | "data:image/jpg"
+                | "data:image/webp"
+                | "data:image/gif"
+        ) && base64::Engine::decode(&base64::engine::general_purpose::STANDARD, body).is_ok()
+    });
+    if value.len() > max_len || !supported {
         return Err(domain(code, "Image must be a valid supported data URL."));
     }
     Ok(Some(value.to_owned()))
@@ -185,7 +190,7 @@ fn builtin_definition(id: &str) -> Option<BuiltinGameDefinition> {
         "builtin-feifei-infinite-universe" => Some(BuiltinGameDefinition {
             key: "feifei-infinite-universe",
             name: "飞飞：无限宇宙",
-            default_launch_url: "https://ffcli.ruiwoo.cn",
+            default_launch_url: "https://ffcli.ruiwoo.cn/",
         }),
         _ => None,
     }

@@ -37,6 +37,39 @@ use serde_json::json;
         }
     }
 
+    #[test]
+    fn log_cursors_outside_the_sqlite_offset_range_are_rejected() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        create_schema(&connection, false).unwrap();
+        append_entries(&mut connection, &[entry("only", "only entry")]).unwrap();
+        // u64::MAX would bind as OFFSET -1 (the first page again) and overflow
+        // while computing the next cursor.
+        for cursor in [u64::MAX.to_string(), (i64::MAX as u64).to_string()] {
+            let error = query_entries(
+                &connection,
+                &LogQuery {
+                    cursor: Some(cursor),
+                    limit: Some(1),
+                    ..LogQuery::default()
+                },
+            )
+            .unwrap_err();
+            assert!(error.to_string().contains("invalid log cursor"));
+        }
+        let largest = (i64::MAX as u64 - 2).to_string();
+        let page = query_entries(
+            &connection,
+            &LogQuery {
+                cursor: Some(largest),
+                limit: Some(1),
+                ..LogQuery::default()
+            },
+        )
+        .unwrap();
+        assert!(page.entries.is_empty());
+        assert!(page.next_cursor.is_none());
+    }
+
     fn entry_at(id: &str, message: &str, timestamp: chrono::DateTime<Utc>) -> LogEntry {
         let mut value = entry(id, message);
         value.timestamp = timestamp.to_rfc3339();

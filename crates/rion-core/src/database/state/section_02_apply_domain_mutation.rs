@@ -243,14 +243,14 @@ fn apply_domain_mutation(
                 &transaction,
                 "launchWorkspaces",
             )?;
-            clear_workspace_role(&mut workspaces, &id);
+            let changed_workspaces = clear_workspace_role(&mut workspaces, &id);
             let mut macros = read_typed_collection::<StateMacroRecord>(&transaction, "macros")?;
-            clear_macro_role(&mut macros, &id);
+            let changed_macros = clear_macro_role(&mut macros, &id);
             transaction
                 .execute("DELETE FROM roles WHERE id=?1", params![id])
                 .map_err(|error| CoreError::StateDatabase(error.to_string()))?;
-            sync_workspaces(&transaction, &workspaces)?;
-            sync_macros(&transaction, &macros)?;
+            sync_workspaces_at(&transaction, &workspaces, changed_workspaces)?;
+            sync_macros_at(&transaction, &macros, changed_macros)?;
             prune_deleted_game_window_sources(
                 &transaction,
                 std::slice::from_ref(&id),
@@ -285,9 +285,11 @@ fn apply_domain_mutation(
                 "launchWorkspaces",
             )?;
             let mut macros = read_typed_collection::<StateMacroRecord>(&transaction, "macros")?;
+            let mut changed_workspaces = std::collections::BTreeSet::new();
+            let mut changed_macros = std::collections::BTreeSet::new();
             for role_id in &deleted_ids {
-                clear_workspace_role(&mut workspaces, role_id);
-                clear_macro_role(&mut macros, role_id);
+                changed_workspaces.extend(clear_workspace_role(&mut workspaces, role_id));
+                changed_macros.extend(clear_macro_role(&mut macros, role_id));
             }
             for id in &deleted_ids {
                 transaction
@@ -297,8 +299,8 @@ fn apply_domain_mutation(
                     set_operation_journal_phase(&transaction, operation_id, "committed")?;
                 }
             }
-            sync_workspaces(&transaction, &workspaces)?;
-            sync_macros(&transaction, &macros)?;
+            sync_workspaces_at(&transaction, &workspaces, changed_workspaces)?;
+            sync_macros_at(&transaction, &macros, changed_macros)?;
             prune_deleted_game_window_sources(&transaction, &deleted_ids, &[], &workspaces)?;
             prune_quick_access_items(&transaction, "role", &deleted_ids)?;
             Ok(json!({ "deletedIds": deleted_ids, "skipped": skipped }))
@@ -341,8 +343,16 @@ fn apply_domain_mutation(
             let games = read_typed_collection::<StateGameRecord>(&transaction, "games")?;
             let mut roles = read_typed_collection::<StateRoleRecord>(&transaction, "roles")?;
             assign_role_game_ids(&games, &mut roles, &assignments)?;
+            // Only assigned Roles change; rewriting every Role would re-decode
+            // and re-insert every unrelated cover image in the transaction.
+            let assigned_ids = assignments
+                .iter()
+                .map(|assignment| assignment.role_id.as_str())
+                .collect::<std::collections::HashSet<_>>();
             for (ordinal, role) in roles.iter().enumerate() {
-                upsert_entity(&transaction, "roles", &json_value(role)?, ordinal)?;
+                if assigned_ids.contains(role.id.as_str()) {
+                    upsert_entity(&transaction, "roles", &json_value(role)?, ordinal)?;
+                }
             }
             serde_json::to_value(&roles)
         }
@@ -430,8 +440,8 @@ fn apply_domain_mutation(
                 &transaction,
                 "launchWorkspaces",
             )?;
-            clear_workspace_role(&mut workspaces, &role_id);
-            sync_workspaces(&transaction, &workspaces)?;
+            let changed = clear_workspace_role(&mut workspaces, &role_id);
+            sync_workspaces_at(&transaction, &workspaces, changed)?;
             Ok(json!({ "cleared": true }))
         }
         StateMutation::WorkspaceSetRoleBrowserZoom {
@@ -714,8 +724,8 @@ fn apply_domain_mutation(
         }
         StateMutation::MacrosClearRole { role_id } => {
             let mut macros = read_typed_collection::<StateMacroRecord>(&transaction, "macros")?;
-            clear_macro_role(&mut macros, &role_id);
-            sync_macros(&transaction, &macros)?;
+            let changed = clear_macro_role(&mut macros, &role_id);
+            sync_macros_at(&transaction, &macros, changed)?;
             Ok(json!({ "cleared": true }))
         }
         StateMutation::QuickAccessPinSet { item, pinned } => {

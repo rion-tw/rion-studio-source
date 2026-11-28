@@ -174,10 +174,17 @@ async function verifyNavigation(processId: number, mainHandle: string, storeId: 
     if (mode === "result") {
       // Suggestions belong to the category search field. A restored results
       // document can retain query text without reopening its suggestion menu.
+      // Google's bar can load its promotion callout before the query commits
+      // (seen 2026-11-28), pushing same-document category entries after the
+      // initial one. Back then returns to the entry directly before the
+      // results, which must still be the category document.
+      expect(source.index).toBeGreaterThan(category.index);
+      expect(detail.history.slice(category.index, source.index))
+        .toEqual(Array(source.index - category.index).fill(category.url));
       await browser.switchToWindow(mainHandle);
       await clickStoreToolbar("Back", storeId);
       await browser.switchToWindow(storeHandle);
-      await waitForStoreDocument(storeId, category);
+      await waitForStoreDocument(storeId, { url: category.url, index: source.index - 1 });
     }
   }
 }

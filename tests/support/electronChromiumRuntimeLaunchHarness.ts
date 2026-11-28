@@ -18,6 +18,7 @@ export interface HarnessOptions {
   readonly waitForRuntimeProjection?: (afterSequence: number) => Promise<number>;
   readonly beginSavedWindowRestore?: (windowId: string, foreground?: boolean) => void;
   readonly finishSavedWindowRestore?: (windowId: string) => void | Promise<void>;
+  readonly abortSavedWindowRestore?: (windowId: string) => void;
   readonly activateRestoredTab?: (
     windowId: string, tabId: string, harness: LaunchHarness
   ) => Promise<void>;
@@ -392,6 +393,9 @@ export function launchHarness(options: HarnessOptions = {}) {
           finishSavedWindowRestore: (windowId: string) =>
             options.finishSavedWindowRestore!(windowId)
         }),
+    ...(options.abortSavedWindowRestore === undefined
+      ? {}
+      : { abortSavedWindowRestore: options.abortSavedWindowRestore }),
     ...(options.activateRestoredTab === undefined
       ? {}
       : {

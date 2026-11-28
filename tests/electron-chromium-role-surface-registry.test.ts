@@ -673,6 +673,52 @@ describe("Electron Chromium role-surface registry", () => {
     await rejection;
   });
 
+  it("fails an initial load that Chromium stops without a finish or failure", async () => {
+    const subject = harness();
+    const creation = subject.registry.create(subject.input());
+    const contents = subject.views[0].webContents;
+    let settled = false;
+    void creation.catch(() => { settled = true; });
+    await Promise.resolve();
+
+    // A refused redirect cancels the launch navigation: Electron reports only
+    // ERR_ABORTED provisionally (ignored while opening), then stops loading.
+    contents.emit("did-start-navigation", {
+      isMainFrame: true,
+      isSameDocument: false,
+      url: "https://game.test/launch"
+    });
+    const cancellation = preventableEvent();
+    contents.emit("will-redirect", cancellation, "file:///tmp/escape", false, true, 1, 1);
+    expect(cancellation.preventDefault).toHaveBeenCalledOnce();
+    contents.emit("did-fail-provisional-load", {}, -3, "aborted", "https://game.test/launch", true, 1, 1);
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
+    const rejection = expect(creation).rejects.toMatchObject({
+      code: "ELECTRON_ROLE_SURFACE_LOAD_FAILED"
+    });
+    contents.emit("did-stop-loading");
+    await rejection;
+    // A late finish cannot resurrect the failed opening generation.
+    contents.finish("https://game.test/launch");
+    expect(subject.registry.resolveInputSurface("role-1")).toBeNull();
+  });
+
+  it("settles from did-finish-load before the trailing did-stop-loading", async () => {
+    const subject = harness();
+    const creation = subject.registry.create(subject.input());
+    const contents = subject.views[0].webContents;
+    await Promise.resolve();
+
+    contents.finish("https://game.test/launch");
+    contents.emit("did-stop-loading");
+    await expect(creation).resolves.toMatchObject({
+      roleId: "role-1",
+      url: "https://game.test/launch"
+    });
+  });
+
   it("reports one active main-frame failure per navigation after initial load", async () => {
     const report = vi.fn();
     const subject = harness(undefined, undefined, null, null, { report });

@@ -75,6 +75,7 @@ export interface MacosAppKitRendererActionPort {
   ) => AppKitWorkspaceAppearanceObservationReceiptRecord;
   beginSavedWindowRestore: (windowId: string) => void;
   finishSavedWindowRestore: (windowId: string) => Promise<void>;
+  abortSavedWindowRestore: (windowId: string) => void;
   settleCurrentEvents: () => Promise<number>;
   settleWindowEvents: (windowId: string) => Promise<boolean>;
   observeWindowEvents: (windowId: string) => RuntimeWindowProjectionProgress;
@@ -578,16 +579,7 @@ implements MacosAppKitRendererActionPort {
         this.#deferredLayouts.set(key, Object.freeze({ hosts }));
         return;
       }
-      void this.#submitLayoutObservation(key, event.identity, hosts).catch(
-        (error: unknown) => {
-          const normalized = normalizeRionBridgeError(
-            error,
-            "ELECTRON_MACOS_APPKIT_EVENT_FAILED"
-          );
-          if (normalized.code === "ELECTRON_MACOS_APPKIT_OBSERVATION_STALE") return;
-          this.#input.onError(normalized);
-        }
-      );
+      this.#dispatchLayoutObservation(key, event.identity, hosts);
     } catch (error) {
       this.#input.onError(normalizeRionBridgeError(
         error,
@@ -669,6 +661,48 @@ implements MacosAppKitRendererActionPort {
       for (const [key] of deferredFor()) this.#deferredLayouts.delete(key);
       this.#deferredLayoutWindowIds.delete(exactWindowId);
     }
+  }
+
+  /**
+   * Terminal edge for a restore that failed before its committed topology.
+   * The failure ends the ownership/ordering hazard the fence protected, so the
+   * latest deferred exact observation is released as if it arrived now, just
+   * like the success path; leaving it would hide the live host's geometry from
+   * Core until an unrelated native layout callback. Never throws, so it cannot
+   * replace the restore's original failure.
+   */
+  abortSavedWindowRestore(windowId: string): void {
+    if (!this.#deferredLayoutWindowIds.delete(windowId)) return;
+    const deferred = [...this.#deferredLayouts.entries()].filter(
+      ([, observation]) =>
+        observation.hosts[0]?.identity.logicalWindowId === windowId
+    );
+    for (const [key] of deferred) this.#deferredLayouts.delete(key);
+    if (this.#state !== "open") return;
+    for (const [key, observation] of deferred) {
+      this.#dispatchLayoutObservation(
+        key,
+        observation.hosts[0]!.identity,
+        observation.hosts
+      );
+    }
+  }
+
+  #dispatchLayoutObservation(
+    key: string,
+    identity: AppKitRuntimeHostIdentity,
+    hosts: readonly AppKitRuntimeHostObservationRecord[]
+  ): void {
+    void this.#submitLayoutObservation(key, identity, hosts).catch(
+      (error: unknown) => {
+        const normalized = normalizeRionBridgeError(
+          error,
+          "ELECTRON_MACOS_APPKIT_EVENT_FAILED"
+        );
+        if (normalized.code === "ELECTRON_MACOS_APPKIT_OBSERVATION_STALE") return;
+        this.#input.onError(normalized);
+      }
+    );
   }
 
   receiveCloseRequested(

@@ -11,9 +11,10 @@ async function source(path: string): Promise<string> {
 
 describe("Chromium Quick Access exact replacement source", () => {
   it("owns the managed-page shortcut before game delivery on both native targets", async () => {
-    const [shortcut, registry, bootstrap, main, macosMenu] = await Promise.all([
+    const [shortcut, registry, surfaceListeners, bootstrap, main, macosMenu] = await Promise.all([
       source("src/electron/main/chromiumRoleQuickAccessShortcut.ts"),
       source("src/electron/main/chromiumRoleSurfaceRegistry.ts"),
+      source("src/electron/main/chromiumRoleSurfaceListeners.ts"),
       source("src/electron/main/chromiumRuntimeBootstrap.ts"),
       source("src/electron/main/index.ts"),
       source("src/electron/main/macosApplicationMenu.ts")
@@ -25,8 +26,10 @@ describe("Chromium Quick Access exact replacement source", () => {
     expect(shortcut).toContain("input.inputEvent.isAutoRepeat");
     expect(shortcut).not.toContain("setTimeout");
     expect(shortcut).not.toContain("setInterval");
-    expect(registry).toContain('contents.on("before-input-event"');
-    expect(registry).toContain('contents.removeListener("before-input-event"');
+    expect(registry).toContain("installChromiumRoleSurfaceListeners(");
+    expect(registry).toContain("removeChromiumRoleSurfaceListeners(");
+    expect(surfaceListeners).toContain('contents.on("before-input-event"');
+    expect(surfaceListeners).toContain('contents.removeListener("before-input-event"');
     expect(bootstrap).toContain("input.onRuntimeTabQuickAccess");
     expect(main).toContain("beginRuntimeTabQuickAccess");
     expect(main).toContain("runtimeActionServices.beginRuntimeTabQuickAccess(tabId)");

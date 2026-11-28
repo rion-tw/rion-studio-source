@@ -13,6 +13,7 @@ import type { MacosAppKitRuntimeHostFactoryPort } from
 
 type RestorePresentationCallbacks = Pick<
   ChromiumRuntimeLaunchCoordinatorInput,
+  | "abortSavedWindowRestore"
   | "activateRestoredTab"
   | "beginSavedWindowRestore"
   | "finishSavedWindowRestore"
@@ -92,6 +93,11 @@ export function createChromiumSavedWindowRestorePresentation(
       await input.appKit?.events.finishSavedWindowRestore(windowId);
       await input.runtime.finishSavedWindowRestore(windowId);
       await input.appKit?.events.settleCurrentEvents();
+    },
+    // The failed restore keeps its current host visibility; only the AppKit
+    // layout fence needs an explicit terminal edge.
+    abortSavedWindowRestore: (windowId: string) => {
+      input.appKit?.events.abortSavedWindowRestore(windowId);
     },
     activateRestoredTab: async (windowId: string, tabId: string) => {
       const logical = await logicalWindow(windowId);

@@ -38,3 +38,24 @@ export function chromiumPathSegmentEquals(
 ): boolean {
   return chromiumPathKey(actual, platform) === chromiumPathKey(expected, platform);
 }
+
+const SESSION_ATTEMPT_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+/**
+ * Rust (`role_browser_data::chromium_directory`) resolves a role's Chromium
+ * store to the historical `browser/chromium` path or, after a fresh-session
+ * continuation, to `browser/sessions/<attempt>/chromium`. Both are exact
+ * Rust-owned stores within the same role tree.
+ */
+export function isRoleChromiumStorePath(
+  browserRoot: string,
+  chromiumPath: string,
+  platform: SupportedPlatform
+): boolean {
+  const paths = chromiumPathApi(platform);
+  if (paths.join(browserRoot, "chromium") === chromiumPath) return true;
+  const attempt = paths.basename(paths.dirname(chromiumPath));
+  return SESSION_ATTEMPT_ID.test(attempt) &&
+    paths.join(browserRoot, "sessions", attempt, "chromium") === chromiumPath;
+}

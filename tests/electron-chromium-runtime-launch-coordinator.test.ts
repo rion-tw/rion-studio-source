@@ -4,6 +4,7 @@ import { type ChromiumRuntimeExistingTabActivationFence } from "../src/electron/
 
 import type { ChromiumRuntimeExecutorSnapshot } from "../src/electron/main/chromiumRuntimeEffectExecutor";
 
+import { RionBridgeError } from "../src/electron/ipc/errors";
 import type { StateGameWindowRecord } from "../src/shared/generated";
 import { ATTEMPT_ID, closeRuntimeTab, configureWorkspaceWebLaunch, dualDisplayTopology, OPERATION_ID, RECT, ROLE_ID, TAB_ID, topology, WEB_SLOT_ID, WEB_SURFACE_ID, WINDOW_ID, WORKSPACE_ID, WORKSPACE_OPERATION_ID, WORKSPACE_TAB_ID } from "./support/electronChromiumRuntimeLaunchFixtures";
 
@@ -915,6 +916,34 @@ describe("Electron Chromium runtime launch coordinator", () => {
     expect(beginRestore).toHaveBeenCalledExactlyOnceWith(WINDOW_ID, false);
     expect(activateRestoredTab).not.toHaveBeenCalled();
     expect(finishRestore).toHaveBeenCalledExactlyOnceWith(WINDOW_ID);
+  });
+
+  it("terminalizes the restore presentation fence when hydration fails", async () => {
+    const beginRestore = vi.fn();
+    const finishRestore = vi.fn();
+    const abortRestore = vi.fn();
+    const { coordinator, state } = launchHarness({
+      activateRestoredTab: async () => undefined,
+      abortSavedWindowRestore: abortRestore,
+      beginSavedWindowRestore: beginRestore,
+      completeRestores: true,
+      finishSavedWindowRestore: finishRestore,
+      onLaunch: () => {
+        throw new RionBridgeError({
+          code: "ELECTRON_TEST_RESTORE_LAUNCH_FAILED",
+          message: "injected restore launch failure"
+        });
+      }
+    });
+    const saved = nonemptySavedWindow();
+    state.coreSnapshot.state.gameWindows.push(saved);
+
+    await expect(coordinator.restoreSavedGameWindow(saved)).rejects.toMatchObject({
+      code: "ELECTRON_TEST_RESTORE_LAUNCH_FAILED"
+    });
+    expect(beginRestore).toHaveBeenCalledExactlyOnceWith(WINDOW_ID, false);
+    expect(abortRestore).toHaveBeenCalledExactlyOnceWith(WINDOW_ID);
+    expect(finishRestore).not.toHaveBeenCalled();
   });
 
   it("restores a saved external-display window on the current primary display", async () => {

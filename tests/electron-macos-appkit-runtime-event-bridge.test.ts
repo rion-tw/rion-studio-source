@@ -926,6 +926,53 @@ describe("macOS AppKit privileged runtime event bridge", () => {
       .rejects.toThrow("no longer current");
   });
 
+  it("releases the restore layout fence and its latest layout when the restore aborts", async () => {
+    const commands: Extract<CoreCommand, {
+      type: "browserAppKitRuntimeEvent";
+    }>[] = [];
+    const onError = vi.fn();
+    const bridge = new MacosAppKitRuntimeEventBridge({
+      core: {
+        invoke: async (command) => {
+          const eventCommand = command as Extract<CoreCommand, {
+            type: "browserAppKitRuntimeEvent";
+          }>;
+          commands.push(eventCommand);
+          return receipt(eventCommand) as never;
+        },
+        subscribeCoreEvents: () => () => undefined
+      },
+      onError
+    });
+    const deferredHosts = [{
+      ...primaryObservation(),
+      contentBounds: { x: 0, y: 12, width: 900, height: 588 }
+    }];
+    const laterHosts = [{
+      ...primaryObservation(),
+      contentBounds: { x: 0, y: 12, width: 960, height: 600 }
+    }];
+
+    bridge.beginSavedWindowRestore("window-1");
+    bridge.receiveLayout({ identity, hosts: [primaryObservation()] });
+    bridge.receiveLayout({ identity, hosts: deferredHosts });
+    await Promise.resolve();
+    expect(commands).toHaveLength(0);
+
+    bridge.abortSavedWindowRestore("window-1");
+    // A repeated or unmatched abort is a no-op terminal edge.
+    bridge.abortSavedWindowRestore("window-1");
+    bridge.receiveLayout({ identity, hosts: laterHosts });
+    await bridge.dispose();
+    expect(onError).not.toHaveBeenCalled();
+    expect(commands.map(({ event }) => event)).toMatchObject([
+      { action: { type: "layout", layoutSequence: 1 }, hosts: deferredHosts },
+      { action: { type: "layout", layoutSequence: 2 }, hosts: laterHosts }
+    ]);
+    await expect(bridge.finishSavedWindowRestore("window-1"))
+      .rejects.toThrow("no longer current");
+  });
+
   it("allows an identical native layout observation to retry after failure", async () => {
     const commands: Extract<CoreCommand, {
       type: "browserAppKitRuntimeEvent";

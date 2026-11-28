@@ -75,6 +75,11 @@ import type {
 } from "./chromiumRoleSurfaceRegistryTypes";
 import type { ChromiumCdpInputBinding } from "./chromiumCdpInputTransport";
 import { sameChromiumZoomFactor } from "./chromiumZoomFactor";
+import {
+  installChromiumRoleSurfaceListeners,
+  removeChromiumRoleSurfaceListeners,
+  removeChromiumRoleSurfaceLoadListeners
+} from "./chromiumRoleSurfaceListeners";
 export type {
   ChromiumRoleOverlayFrameIdentity,
   ChromiumRoleOverlayLifecycleEvent,
@@ -1237,6 +1242,14 @@ export class ChromiumRoleSurfaceRegistry {
       // EventBound: a reload or start that never commits ends here (see
       // ChromiumRoleNavigationLifecycleOwner.loadingStopped).
       didStopLoading: () => {
+        if (record.state === "opening") {
+          // EventBound: a main-frame load that reaches a document terminal emits
+          // did-finish-load or did-fail-load before did-stop-loading. A cancelled
+          // initial load (refused redirect, 204/205, download; ERR_ABORTED is
+          // ignored above) stops with neither, so this is its exact terminal.
+          this.#failInitialLoad(record);
+          return;
+        }
         if (this.#isActive(record)) record.navigation.loadingStopped();
       },
       didFailProvisionalLoad: (event, code, text, url, isMainFrame, ...frameIds) => {
@@ -1276,20 +1289,7 @@ export class ChromiumRoleSurfaceRegistry {
       }
       return { action: "deny" };
     });
-    contents.on("before-input-event", record.listeners.beforeInputEvent);
-    contents.on("did-create-window", record.listeners.didCreateWindow);
-    contents.on("did-start-navigation", record.listeners.didStartNavigation);
-    contents.on("did-navigate", record.listeners.didNavigate);
-    contents.on("will-attach-webview", record.listeners.willAttachWebview);
-    contents.on("will-navigate", record.listeners.willNavigate);
-    contents.on("will-redirect", record.listeners.willRedirect);
-    contents.on("did-finish-load", record.listeners.didFinishLoad);
-    contents.on("did-stop-loading", record.listeners.didStopLoading);
-    // Native WebContents events observe failures without replacing Chromium's
-    // extension network delegate (any session.webRequest listener bypasses DNR).
-    contents.on("did-fail-provisional-load", record.listeners.didFailProvisionalLoad);
-    contents.on("did-fail-load", record.listeners.didFailLoad);
-    contents.on("destroyed", record.listeners.destroyed);
+    installChromiumRoleSurfaceListeners(contents, record.listeners);
   }
 
   #isActive(record: SurfaceRecord): boolean {
@@ -1806,23 +1806,10 @@ export class ChromiumRoleSurfaceRegistry {
   }
 
   #removeLoadListeners(record: SurfaceRecord): void {
-    const contents = record.contents;
-    contents.removeListener("did-finish-load", record.listeners.didFinishLoad);
-    contents.removeListener("did-navigate", record.listeners.didNavigate);
-    contents.removeListener("did-stop-loading", record.listeners.didStopLoading);
-    contents.removeListener("did-fail-provisional-load", record.listeners.didFailProvisionalLoad);
-    contents.removeListener("did-fail-load", record.listeners.didFailLoad);
+    removeChromiumRoleSurfaceLoadListeners(record.contents, record.listeners);
   }
 
   #removeAllListeners(record: SurfaceRecord): void {
-    this.#removeLoadListeners(record);
-    const contents = record.contents;
-    contents.removeListener("before-input-event", record.listeners.beforeInputEvent);
-    contents.removeListener("did-create-window", record.listeners.didCreateWindow);
-    contents.removeListener("did-start-navigation", record.listeners.didStartNavigation);
-    contents.removeListener("will-attach-webview", record.listeners.willAttachWebview);
-    contents.removeListener("will-navigate", record.listeners.willNavigate);
-    contents.removeListener("will-redirect", record.listeners.willRedirect);
-    contents.removeListener("destroyed", record.listeners.destroyed);
+    removeChromiumRoleSurfaceListeners(record.contents, record.listeners);
   }
 }

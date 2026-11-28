@@ -1,7 +1,8 @@
 import {
   chromiumPathApi as pathApi,
   chromiumPathKey as ownershipKey,
-  canonicalChromiumPath as canonicalPath
+  canonicalChromiumPath as canonicalPath,
+  isRoleChromiumStorePath
 } from "./chromiumSessionPath";
 
 import type { RolePathsRecord } from "../../shared/generated";
@@ -199,7 +200,7 @@ function preflight(
     paths.basename(browserRoot) !== "browser" ||
     paths.basename(roleDirectory) !== input.roleId ||
     paths.basename(paths.dirname(roleDirectory)) !== "roles" ||
-    paths.join(browserRoot, "chromium") !== chromiumPath
+    !isRoleChromiumStorePath(browserRoot, chromiumPath, platform)
   ) {
     return Object.freeze({
       ok: false,

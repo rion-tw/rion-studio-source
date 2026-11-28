@@ -74,6 +74,8 @@ export interface ChromiumRuntimeLaunchCoordinatorInput {
   readonly finishSavedWindowRestore?: (
     windowId: string
   ) => MaybePromise<void>;
+  /** Terminal edge for a restore that failed before `finishSavedWindowRestore`. */
+  readonly abortSavedWindowRestore?: (windowId: string) => void;
   readonly activateRestoredTab?: (
     windowId: string,
     tabId: string
@@ -437,97 +439,106 @@ export class ChromiumRuntimeLaunchCoordinator implements ElectronRuntimeLaunchPo
       // Commit the saved active tab once the complete cohort is hydrated.
       const launchOrder = window.tabs;
       beginRestore(windowId, foreground);
-      for (const tab of launchOrder) {
-        const sourceType = tab.tabType;
-        const result = await this.#launch(
-          requireCanonicalId(tab.sourceId, `restore ${sourceType}`),
-          sourceType,
-          { kind: "game-window", windowId },
-          { tabId: tab.id, roleSlots: tab.roleSlots }, requestId
-        );
-        // An explicit Show claims foreground at admission, never after navigation.
-        if (foreground && tab === launchOrder[0]) {
-          await this.#readCoherentSnapshot();
-          await this.#input.core.invoke({ type: "embeddedWindowsShow", windowId });
-        }
-        if (result.admission.completion === "pendingNativeCompletion") {
-          const completions = this.#input.launchCompletions;
-          if (!completions) {
-            throw launchError(
-              "ELECTRON_CHROMIUM_RESTORE_COMPLETION_STREAM_UNAVAILABLE",
-              "The saved-window restore lost its authoritative launch completion stream."
-            );
-          }
-          const completed = await completions.awaitExact({
-            operationId: result.admission.operationId,
-            tabId: result.admission.tabId,
-            sourceId: tab.sourceId,
-            sourceType
-          });
-          if (
-            completed.operationId !== result.admission.operationId ||
-            completed.tabId !== result.admission.tabId ||
-            completed.sourceId !== tab.sourceId ||
-            completed.sourceType !== sourceType || !completed.ok
-          ) {
-            throw launchError(
-              completed.errorCode ?? "ELECTRON_CHROMIUM_RESTORE_NATIVE_FAILED",
-              "A saved Game Window tab did not reach its exact native launch completion."
-            );
-          }
-        }
-        await this.#readCoherentSnapshot();
-      }
-      if (reorderRestoredTab) {
-        for (let index = tabIds.length - 1; index >= 0; index -= 1) {
-          const beforeMove = await this.#readCoherentSnapshot();
-          const current = beforeMove.core.logicalWindows.find(
-            (candidate) => candidate.windowId === windowId
+      try {
+        for (const tab of launchOrder) {
+          const sourceType = tab.tabType;
+          const result = await this.#launch(
+            requireCanonicalId(tab.sourceId, `restore ${sourceType}`),
+            sourceType,
+            { kind: "game-window", windowId },
+            { tabId: tab.id, roleSlots: tab.roleSlots }, requestId
           );
-          const currentIds = current?.tabs.map((tab) => tab.id) ?? [];
-          const tabIndex = currentIds.indexOf(tabIds[index]!);
-          const beforeTabId = tabIds[index + 1];
-          const alreadyPlaced = beforeTabId === undefined
-            ? tabIndex === currentIds.length - 1
-            : tabIndex >= 0 && tabIndex + 1 === currentIds.indexOf(beforeTabId);
-          if (alreadyPlaced) continue;
-          await reorderRestoredTab(
-            windowId,
-            tabIds[index]!,
-            beforeTabId
-          );
+          // An explicit Show claims foreground at admission, never after navigation.
+          if (foreground && tab === launchOrder[0]) {
+            await this.#readCoherentSnapshot();
+            await this.#input.core.invoke({ type: "embeddedWindowsShow", windowId });
+          }
+          if (result.admission.completion === "pendingNativeCompletion") {
+            const completions = this.#input.launchCompletions;
+            if (!completions) {
+              throw launchError(
+                "ELECTRON_CHROMIUM_RESTORE_COMPLETION_STREAM_UNAVAILABLE",
+                "The saved-window restore lost its authoritative launch completion stream."
+              );
+            }
+            const completed = await completions.awaitExact({
+              operationId: result.admission.operationId,
+              tabId: result.admission.tabId,
+              sourceId: tab.sourceId,
+              sourceType
+            });
+            if (
+              completed.operationId !== result.admission.operationId ||
+              completed.tabId !== result.admission.tabId ||
+              completed.sourceId !== tab.sourceId ||
+              completed.sourceType !== sourceType || !completed.ok
+            ) {
+              throw launchError(
+                completed.errorCode ?? "ELECTRON_CHROMIUM_RESTORE_NATIVE_FAILED",
+                "A saved Game Window tab did not reach its exact native launch completion."
+              );
+            }
+          }
           await this.#readCoherentSnapshot();
         }
-      }
-      const beforeActivation = await this.#readCoherentSnapshot();
-      const currentActiveTabId = beforeActivation.core.logicalWindows.find(
-        (candidate) => candidate.windowId === windowId
-      )?.activeTabId;
-      if (currentActiveTabId !== activeTabId) {
-        await activateRestoredTab(windowId, activeTabId);
-        await this.#readCoherentSnapshot();
-      }
-      await this.#claimRestoredActiveRoleSlots(window, activeTabId);
-      const final = await this.#readCoherentSnapshot();
-      const logical = final.core.logicalWindows.find(
-        (candidate) => candidate.windowId === windowId
-      );
-      const native = final.native.windows?.find(
-        (candidate) => candidate.windowId === windowId
-      );
-      if (
-        !logical || !native ||
-        !sameOrderedIds(logical.tabs.map((tab) => tab.id), tabIds) ||
-        !sameOrderedIds(native.tabIds, tabIds) ||
-        logical.activeTabId !== activeTabId ||
-        native.activeTabId !== activeTabId ||
-        logical.windowGeneration !== native.windowGeneration ||
-        logical.revision !== native.topologyRevision
-      ) {
-        throw launchError(
-          "ELECTRON_CHROMIUM_RESTORE_RECEIPT_STALE",
-          "The saved Game Window restore did not reach one exact Core/native topology."
+        if (reorderRestoredTab) {
+          for (let index = tabIds.length - 1; index >= 0; index -= 1) {
+            const beforeMove = await this.#readCoherentSnapshot();
+            const current = beforeMove.core.logicalWindows.find(
+              (candidate) => candidate.windowId === windowId
+            );
+            const currentIds = current?.tabs.map((tab) => tab.id) ?? [];
+            const tabIndex = currentIds.indexOf(tabIds[index]!);
+            const beforeTabId = tabIds[index + 1];
+            const alreadyPlaced = beforeTabId === undefined
+              ? tabIndex === currentIds.length - 1
+              : tabIndex >= 0 && tabIndex + 1 === currentIds.indexOf(beforeTabId);
+            if (alreadyPlaced) continue;
+            await reorderRestoredTab(
+              windowId,
+              tabIds[index]!,
+              beforeTabId
+            );
+            await this.#readCoherentSnapshot();
+          }
+        }
+        const beforeActivation = await this.#readCoherentSnapshot();
+        const currentActiveTabId = beforeActivation.core.logicalWindows.find(
+          (candidate) => candidate.windowId === windowId
+        )?.activeTabId;
+        if (currentActiveTabId !== activeTabId) {
+          await activateRestoredTab(windowId, activeTabId);
+          await this.#readCoherentSnapshot();
+        }
+        await this.#claimRestoredActiveRoleSlots(window, activeTabId);
+        const final = await this.#readCoherentSnapshot();
+        const logical = final.core.logicalWindows.find(
+          (candidate) => candidate.windowId === windowId
         );
+        const native = final.native.windows?.find(
+          (candidate) => candidate.windowId === windowId
+        );
+        if (
+          !logical || !native ||
+          !sameOrderedIds(logical.tabs.map((tab) => tab.id), tabIds) ||
+          !sameOrderedIds(native.tabIds, tabIds) ||
+          logical.activeTabId !== activeTabId ||
+          native.activeTabId !== activeTabId ||
+          logical.windowGeneration !== native.windowGeneration ||
+          logical.revision !== native.topologyRevision
+        ) {
+          throw launchError(
+            "ELECTRON_CHROMIUM_RESTORE_RECEIPT_STALE",
+            "The saved Game Window restore did not reach one exact Core/native topology."
+          );
+        }
+      } catch (error) {
+        // Terminal edge for a restore that failed before its committed
+        // topology: release presentation fences opened by beginRestore so
+        // later native events for a partially live window are not deferred
+        // forever. Visibility is left exactly as the failure path found it.
+        this.#input.abortSavedWindowRestore?.(windowId);
+        throw error;
       }
       await finishRestore(windowId);
       // Revealing the host can admit a native placement event that advances

@@ -292,6 +292,53 @@ describe("ChromiumRoleBrowserDataClearCoordinator", () => {
     expect(subject.reserve).not.toHaveBeenCalled();
   });
 
+  it.each(["darwin" as const, "win32" as const])(
+    "clears a Rust-owned fresh-session continuation store on %s",
+    async (platform) => {
+      // A Windows lock-deferred clear leaves the role tree and its session
+      // choice in place, so Rust resolves the continuation store path.
+      const paths = platform === "win32" ? win32 : posix;
+      const subject = harness(platform);
+      const input = clearInput(platform);
+      input.rolePaths.chromiumUserDataDir = paths.join(
+        input.rolePaths.browserUserDataDir,
+        "sessions",
+        "33333333-3333-4333-8333-333333333333",
+        "chromium"
+      );
+
+      await expect(subject.coordinator.clear(input)).resolves.toMatchObject({
+        status: "applied"
+      });
+      expect(subject.reserve).toHaveBeenCalledWith(input);
+      expect(subject.requests).toEqual([expect.objectContaining({
+        rolePaths: input.rolePaths
+      })]);
+      expect(subject.acquireRetained).toHaveBeenCalledWith(expect.objectContaining({
+        rolePaths: input.rolePaths
+      }));
+    }
+  );
+
+  it.each([
+    ["sessions", "not-a-uuid", "chromium"],
+    ["sessions", "33333333-3333-4333-8333-333333333333", "other"],
+    ["other", "33333333-3333-4333-8333-333333333333", "chromium"],
+    ["sessions", "33333333-3333-4333-8333-333333333333"]
+  ])("rejects a non-continuation store path %#", async (...segments) => {
+    const subject = harness("darwin");
+    const input = clearInput("darwin");
+    input.rolePaths.chromiumUserDataDir = posix.join(
+      input.rolePaths.browserUserDataDir,
+      ...segments
+    );
+    await expect(subject.coordinator.clear(input)).resolves.toMatchObject({
+      status: "failed",
+      stableErrorCode: "CHROMIUM_ROLE_BROWSER_DATA_CLEAR_PATH_MISMATCH"
+    });
+    expect(subject.reserve).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["active-surface", "CHROMIUM_ROLE_BROWSER_DATA_CLEAR_SESSION_ACTIVE"],
     ["active-migration", "CHROMIUM_ROLE_BROWSER_DATA_CLEAR_MIGRATION_ACTIVE"],

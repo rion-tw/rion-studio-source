@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import {
   chromiumPathApi as pathsFor,
-  canonicalChromiumPath
+  canonicalChromiumPath,
+  isRoleChromiumStorePath
 } from "./chromiumSessionPath";
 
 import type { RolePathsRecord } from "../../shared/generated";
@@ -96,7 +97,7 @@ function validateRolePaths(
     paths.basename(browserRoot) !== "browser" ||
     paths.basename(roleDirectory) !== roleId ||
     paths.basename(paths.dirname(roleDirectory)) !== "roles" ||
-    paths.join(browserRoot, "chromium") !== chromiumPath
+    !isRoleChromiumStorePath(browserRoot, chromiumPath, platform)
   ) {
     throw metadataError();
   }

@@ -9,6 +9,7 @@ import { setInputValue } from "./ui";
 const BUSTER = "Buster: Captcha Solver for Humans";
 const ID = "mpbjkejclgfgadiemmefgebjfooflfhl";
 const SEARCH = 'input[type="search"],input[aria-label*="Search"],input[placeholder*="Search"]';
+const NO_SEARCH_RESULTS = '//*[normalize-space(text())="No search results"]';
 
 /**
  * The store header collapses its search field behind a Search button at
@@ -66,6 +67,26 @@ async function verifyNavigation(processId: number, mainHandle: string, storeId: 
       await browser.waitUntil(async () => new URL(await browser.getUrl()).pathname.startsWith("/search/"), {
         timeout: 30_000, timeoutMsg: "The visible search did not commit its results document"
       });
+      // The live store can answer a committed query with an empty "No search
+      // results" document (seen 2026-11-28 on macOS CI). Reload that exact
+      // results entry through the visible toolbar; it adds no history entry.
+      for (let attempt = 1; ; attempt++) {
+        let empty = false;
+        await browser.waitUntil(async () => {
+          if (await $(storeDetailLinkSelector(ID)).isClickable()) return true;
+          empty = await $(NO_SEARCH_RESULTS).isDisplayed();
+          return empty;
+        }, { timeout: 30_000, timeoutMsg: "The visible search showed neither Buster nor an empty result" });
+        if (!empty || attempt === 3) break;
+        const emptyDocument = await browser.execute(() => performance.timeOrigin);
+        await browser.switchToWindow(mainHandle);
+        await clickStoreToolbar("Reload", storeId);
+        await browser.switchToWindow(storeHandle);
+        await browser.waitUntil(async () => (await browser.execute(() => performance.timeOrigin)) !== emptyDocument, {
+          timeout: 30_000, timeoutMsg: "Store Reload did not replace the empty results document"
+        });
+        await waitForStoreDocument(storeId);
+      }
       const result = await $(storeDetailLinkSelector(ID));
       await result.waitForClickable({ timeout: 30_000 });
       source = await storeState(storeId);
@@ -119,12 +140,14 @@ async function verifyNavigation(processId: number, mainHandle: string, storeId: 
     const detail = await storeState(storeId);
     if (mode !== "result") {
       // A narrow store header opens its search field by pushing a
-      // same-document entry for the category URL. A suggestion navigation
-      // either replaces that entry or pushes after it, so the detail entry
-      // directly follows a category entry one or two steps after the page.
-      expect([page.index + 1, page.index + 2]).toContain(detail.index);
+      // same-document entry for the category URL, and Google's bar callout
+      // can push more (four were seen on Windows CI, 2026-11-28). A
+      // suggestion navigation replaces the last one or pushes after it, so
+      // every entry from the page to the detail is the category document.
+      expect(detail.index).toBeGreaterThan(page.index);
+      expect(detail.history.slice(page.index, detail.index))
+        .toEqual(Array(detail.index - page.index).fill(page.url));
       source = { url: detail.history[detail.index - 1]!, index: detail.index - 1 };
-      expect(source.url).toBe(page.url);
     }
     expect(detail.index).toBe(source.index + 1);
     await recordStoreEvidence(storeId, `${mode}-detail`);

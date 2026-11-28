@@ -27,6 +27,7 @@ import {
   electronDesktopE2eRoleCreationFailureConsumed,
   failNextElectronDesktopE2eRoleCreation
 } from "../support/electron-driver";
+import { readGameWindowFencePair } from "../support/game-window-fence";
 import {
   clickVisibleElectronRolePageButton
 } from "../support/electron-role-surface";
@@ -672,21 +673,9 @@ async function recordTopology(input: Readonly<{
   const windows = await Promise.all(tracked.map(async (window) => {
     const logical = runtime.windows.find((candidate) => candidate.id === window.id);
     const tabs = runtime.tabs.filter((candidate) => candidate.windowId === window.id);
-    // Owner and native are read separately, so a topology update landing
-    // between the reads tears the pair (Windows CI, 2026-11-28: owner 28,
-    // native 30). Re-read until both report one fence; a divergence that
-    // persists is still recorded and rejected by the evidence verifier.
-    let owner: Awaited<ReturnType<typeof electronDesktopE2eGameWindowRuntime>>["currentRuntime"] | null = null;
-    let native: Awaited<ReturnType<typeof electronDesktopE2eFullscreenToolbarRuntime>> | null = null;
-    const readFence = async () => {
-      owner = logical ? (await electronDesktopE2eGameWindowRuntime(window.id)).currentRuntime : null;
-      native = logical && tabs.length > 0 ? await electronDesktopE2eFullscreenToolbarRuntime(window.id) : null;
-      return !owner || !native || (
-        owner.windowGeneration === native.windowGeneration &&
-        owner.topologyRevision === native.topologyRevision
-      );
-    };
-    await browser.waitUntil(readFence, { interval: 100, timeout: 10_000 }).catch(() => undefined);
+    const { owner, native } = await readGameWindowFencePair(window.id, {
+      logical: Boolean(logical), hasTabs: tabs.length > 0
+    });
     return {
       id: window.id,
       logical: logical ?? null,

@@ -339,3 +339,40 @@ use super::*;
         assert_eq!(payload.faces[0].catalog_id, catalog_id);
         assert_eq!(payload.faces[0].family, family);
     }
+
+    #[test]
+    fn identical_assets_from_distinct_urls_stage_once_and_validate() {
+        let directory = tempdir().unwrap();
+        let pack = pack_path(directory.path(), "inter");
+        fs::create_dir_all(&pack).unwrap();
+        let bytes = b"wOF2shared-subset";
+        let mut staged = StagedAssets::default();
+        let mut assets = Vec::new();
+        for range in ["U+0000-00FF", "U+0100-024F"] {
+            let (file, sha256) = staged.stage(&pack, bytes).unwrap();
+            assets.push(CachedAsset {
+                file,
+                sha256,
+                style: "normal".to_owned(),
+                weight: "400".to_owned(),
+                unicode_range: range.to_owned(),
+            });
+        }
+        assert_eq!(staged.total_bytes, bytes.len());
+        assert!(staged.stage(&pack, b"not-woff2").is_err());
+        let manifest = CachedManifest {
+            version: CACHE_SCHEMA_VERSION,
+            catalog_id: "inter".to_owned(),
+            family: "Inter".to_owned(),
+            css_url: "https://fonts.googleapis.com/css2?family=Inter".to_owned(),
+            assets,
+            cached_bytes: staged.total_bytes as u64,
+        };
+        fs::write(
+            pack.join(MANIFEST_FILE),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+        let loaded = read_manifest(directory.path(), "inter").unwrap();
+        assert!(read_validated_cached_assets(directory.path(), "inter", &loaded).is_ok());
+    }

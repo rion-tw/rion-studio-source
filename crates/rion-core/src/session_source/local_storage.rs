@@ -235,6 +235,10 @@ pub(crate) fn read_snapshot(root: &Path) -> Result<(Vec<Origin>, Vec<String>)> {
             })
         })();
         match result {
+            // A cleared origin keeps a schema-valid database with no rows. It
+            // holds nothing to migrate, and the canonical envelope rejects an
+            // origin without entries, which would fail every other origin too.
+            Ok(origin) if origin.entries.is_empty() => {}
             Ok(origin) => {
                 if origins.insert(origin.origin.clone(), origin).is_some() {
                     return Err("WEBKIT_DUPLICATE_ORIGIN");

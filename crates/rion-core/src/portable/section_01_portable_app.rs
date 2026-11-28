@@ -58,7 +58,9 @@ const BUILTIN_GAMES: &[BuiltinGame] = &[
         id: "builtin-feifei-infinite-universe",
         key: "feifei-infinite-universe",
         name: "飞飞：无限宇宙",
-        launch_url: "https://ffcli.ruiwoo.cn",
+        // Stored in `normalize_url` form: role launch URLs are compared after
+        // that normalization, which adds the root path's trailing slash.
+        launch_url: "https://ffcli.ruiwoo.cn/",
     },
 ];
 
@@ -181,7 +183,9 @@ fn normalize_game(value: &Value, _portable_schema: u64) -> CoreResult<Value> {
     let mut game = Map::new();
     game.insert("id".to_owned(), json!(id));
     game.insert("source".to_owned(), json!(kind));
-    if let Some(key) = &builtin_key {
+    // A built-in key identifies built-in games only. Carrying it on a custom
+    // game would let apply recreate the fixed built-in id beside an existing one.
+    if let Some(key) = builtin_key.as_ref().filter(|_| kind == "builtin") {
         game.insert("builtinKey".to_owned(), json!(key));
     }
     game.insert(
@@ -288,10 +292,13 @@ fn normalize_game_window(value: &Value, schema: u64, workspaces: &[Value]) -> Co
             let Some(role_id) = slot.role_id.as_deref() else {
                 continue;
             };
+            // An exact slot match wins over a role match; one combined search
+            // lets an earlier role match claim another slot's saved rect.
             if let Some(saved) = tab
                 .role_slots
                 .iter()
-                .find(|saved| saved.slot_id == slot.id || saved.role_id == role_id)
+                .find(|saved| saved.slot_id == slot.id)
+                .or_else(|| tab.role_slots.iter().find(|saved| saved.role_id == role_id))
             {
                 slot.rect = saved.rect.clone();
                 slot.browser_zoom_percent = saved.browser_zoom_percent;

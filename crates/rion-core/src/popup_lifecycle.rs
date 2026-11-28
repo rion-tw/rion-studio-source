@@ -14,6 +14,7 @@ use crate::{
 const MAX_ACTIVE_POPUPS: usize = 64;
 const MAX_RETAINED_REQUESTS: usize = 128;
 const MAX_RETAINED_EVENTS: usize = 256;
+const MAX_RETAINED_TERMINAL_POPUPS: usize = 128;
 
 #[derive(Debug, Clone)]
 struct PopupRecord {
@@ -73,6 +74,10 @@ pub(crate) struct ChromiumPopupLifecycleRuntime {
     requests: HashMap<String, RequestEntry>,
     event_order: VecDeque<String>,
     events: HashMap<String, EventEntry>,
+    /// Terminal popups stay addressable for late events (which then receive a
+    /// superseded receipt) only within this bound, so the registry cannot grow
+    /// with every popup a long-running page ever opened.
+    terminal_order: VecDeque<String>,
 }
 
 impl ChromiumPopupLifecycleRuntime {
@@ -187,11 +192,20 @@ impl ChromiumPopupLifecycleRuntime {
                 "The popup lifecycle event crossed its admitted parent fence.",
             ));
         }
+        let was_terminal = phase_is_terminal(record.phase);
         let receipt = if event.expected_revision != record.revision {
             superseded_receipt(record, &event)
         } else {
             transition(record, &event, platform)?
         };
+        if !was_terminal && phase_is_terminal(record.phase) {
+            self.terminal_order.push_back(event.popup_id.clone());
+            trim_ledger(
+                &mut self.terminal_order,
+                &mut self.popups,
+                MAX_RETAINED_TERMINAL_POPUPS,
+            );
+        }
         self.events.insert(
             event.event_id.clone(),
             EventEntry {
@@ -733,5 +747,114 @@ fn domain(code: &'static str, message: &str) -> CoreError {
     CoreError::Domain {
         code,
         message: message.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{
+        ChromiumPopupDisposition, ChromiumPopupOpenerPolicy, ChromiumPopupOwnerKind,
+        ChromiumPopupParentFenceRecord,
+    };
+
+    fn parent() -> ChromiumPopupParentFenceRecord {
+        ChromiumPopupParentFenceRecord {
+            owner_kind: ChromiumPopupOwnerKind::Role,
+            owner_id: "role-1".to_owned(),
+            slot_id: None,
+            owner_native_generation: 1,
+            role_owner_generation: Some(1),
+            parent_window_id: "window-1".to_owned(),
+            parent_window_generation: 1,
+            parent_topology_revision: 1,
+            parent_tab_id: "tab-1".to_owned(),
+            parent_attempt_generation: "attempt-1".to_owned(),
+            parent_native_host_id: 1,
+            parent_appkit_identity: None,
+        }
+    }
+
+    fn request() -> ChromiumPopupOpenRequestRecord {
+        let bounds = StatePixelBoundsRecord {
+            x: 0,
+            y: 0,
+            width: 1440,
+            height: 900,
+        };
+        ChromiumPopupOpenRequestRecord {
+            request_id: uuid::Uuid::new_v4().to_string(),
+            parent_target: EmbeddedLaunchTargetRecord {
+                window_id: "window-1".to_owned(),
+                persisted_name: None,
+                display_id: 1,
+                scale_factor: 1.0,
+                work_area: bounds.clone(),
+                bounds,
+                presentation: "normal".to_owned(),
+            },
+            parent: parent(),
+            target_url: "https://popup.example.test/".to_owned(),
+            disposition: ChromiumPopupDisposition::NewWindow,
+            opener_policy: ChromiumPopupOpenerPolicy::ConnectedOpener,
+            frame_name: None,
+            referrer_url: None,
+            referrer_policy: None,
+            raw_features: String::new(),
+            has_post_body: false,
+        }
+    }
+
+    fn close_event(popup_id: &str, expected_revision: u64) -> ChromiumPopupLifecycleEventRecord {
+        ChromiumPopupLifecycleEventRecord {
+            event_id: uuid::Uuid::new_v4().to_string(),
+            popup_id: popup_id.to_owned(),
+            expected_revision,
+            parent: parent(),
+            action: ChromiumPopupLifecycleActionRecord::CloseRequested {
+                reason: ChromiumPopupCloseReason::User,
+            },
+        }
+    }
+
+    #[test]
+    fn terminal_popups_are_retained_only_within_a_bound() {
+        let mut runtime = ChromiumPopupLifecycleRuntime::default();
+        let mut popup_ids = Vec::new();
+        for _ in 0..(MAX_RETAINED_TERMINAL_POPUPS + 40) {
+            let admission = runtime.admit(request()).unwrap();
+            runtime
+                .apply_event(
+                    close_event(&admission.popup_id, 1),
+                    rion_platform::Platform::Macos,
+                )
+                .unwrap();
+            popup_ids.push(admission.popup_id);
+        }
+        assert_eq!(runtime.popups.len(), MAX_RETAINED_TERMINAL_POPUPS);
+        assert_eq!(runtime.terminal_order.len(), MAX_RETAINED_TERMINAL_POPUPS);
+
+        // A late event for a recently closed popup is still answered as superseded.
+        let late = runtime
+            .apply_event(
+                close_event(popup_ids.last().unwrap(), 2),
+                rion_platform::Platform::Macos,
+            )
+            .unwrap();
+        assert_eq!(late.status, SystemRuntimeOperationStatus::Superseded);
+        assert_eq!(runtime.terminal_order.len(), MAX_RETAINED_TERMINAL_POPUPS);
+
+        // Active popups are never evicted by terminal retention.
+        let active = runtime.admit(request()).unwrap();
+        for _ in 0..=MAX_RETAINED_TERMINAL_POPUPS {
+            let admission = runtime.admit(request()).unwrap();
+            runtime
+                .apply_event(
+                    close_event(&admission.popup_id, 1),
+                    rion_platform::Platform::Macos,
+                )
+                .unwrap();
+        }
+        assert!(runtime.popups.contains_key(&active.popup_id));
     }
 }

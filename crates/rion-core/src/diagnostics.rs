@@ -188,22 +188,41 @@ fn write_zip(path: &Path, entries: Vec<ZipEntry>) -> CoreResult<()> {
     output.sync_all().map_err(io_error)
 }
 
+/// Byte-at-a-time CRC-32 (IEEE) table. The log entry can approach the log
+/// store's 100 MiB bound, where eight bit-steps per byte dominated export time.
+const CRC32_TABLE: [u32; 256] = {
+    let mut table = [0_u32; 256];
+    let mut index = 0;
+    while index < 256 {
+        let mut crc = index as u32;
+        let mut bit = 0;
+        while bit < 8 {
+            crc = if crc & 1 == 1 {
+                0xedb8_8320 ^ (crc >> 1)
+            } else {
+                crc >> 1
+            };
+            bit += 1;
+        }
+        table[index] = crc;
+        index += 1;
+    }
+    table
+};
+
+fn update_crc32(crc: u32, bytes: &[u8]) -> u32 {
+    bytes.iter().fold(crc, |crc, byte| {
+        CRC32_TABLE[((crc ^ u32::from(*byte)) & 0xff) as usize] ^ (crc >> 8)
+    })
+}
+
 fn update_and_write(
     output: &mut File,
     bytes: &[u8],
     crc: &mut u32,
     size: &mut u64,
 ) -> CoreResult<()> {
-    for byte in bytes {
-        *crc ^= u32::from(*byte);
-        for _ in 0..8 {
-            *crc = if *crc & 1 == 1 {
-                0xedb8_8320 ^ (*crc >> 1)
-            } else {
-                *crc >> 1
-            };
-        }
-    }
+    *crc = update_crc32(*crc, bytes);
     output.write_all(bytes).map_err(io_error)?;
     *size = size.saturating_add(bytes.len() as u64);
     Ok(())
@@ -318,6 +337,50 @@ mod tests {
         assert_eq!(entry["error"]["message"], "WebView2 setup failed");
         assert_eq!(entry["context"]["setupStage"], "permission-handler");
         assert_eq!(entry["context"]["nativeCode"], "0x8007139F");
+    }
+
+    #[test]
+    fn crc32_matches_the_ieee_check_value_and_standard_readers() {
+        assert_eq!(
+            update_crc32(0xffff_ffff, b"123456789") ^ 0xffff_ffff,
+            0xcbf4_3926
+        );
+        let directory = tempfile::tempdir().unwrap();
+        let payload = directory.path().join("payload.bin");
+        let bytes = (0..200_000_u32)
+            .map(|value| (value.wrapping_mul(2_654_435_761) >> 24) as u8)
+            .collect::<Vec<_>>();
+        fs::write(&payload, &bytes).unwrap();
+        let archive_path = directory.path().join("archive.zip");
+        write_zip(
+            &archive_path,
+            vec![
+                ZipEntry {
+                    name: "data.json".to_owned(),
+                    source: ZipSource::Data(b"{\"ok\":true}".to_vec()),
+                },
+                ZipEntry {
+                    name: "logs/payload.bin".to_owned(),
+                    source: ZipSource::File(payload),
+                },
+            ],
+        )
+        .unwrap();
+        let mut archive = zip::ZipArchive::new(File::open(&archive_path).unwrap()).unwrap();
+        let mut read = Vec::new();
+        archive
+            .by_name("logs/payload.bin")
+            .unwrap()
+            .read_to_end(&mut read)
+            .unwrap();
+        assert_eq!(read, bytes);
+        let mut json = String::new();
+        archive
+            .by_name("data.json")
+            .unwrap()
+            .read_to_string(&mut json)
+            .unwrap();
+        assert_eq!(json, r#"{"ok":true}"#);
     }
 
     #[test]

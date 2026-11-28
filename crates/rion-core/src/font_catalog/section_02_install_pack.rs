@@ -40,31 +40,16 @@ fn install_pack(
         ));
     }
 
-    let mut downloaded = HashMap::<String, (String, String, usize)>::new();
+    let mut downloaded = HashMap::<String, (String, String)>::new();
+    let mut staged = StagedAssets::default();
     let mut assets = Vec::with_capacity(faces.len());
-    let mut total_bytes = 0_usize;
     for face in faces {
         validate_download_url(&face.url, GOOGLE_ASSET_HOST)?;
-        let (file, sha256, bytes) = if let Some(existing) = downloaded.get(&face.url) {
+        let (file, sha256) = if let Some(existing) = downloaded.get(&face.url) {
             existing.clone()
         } else {
             let bytes = download(&client, &face.url, MAX_ASSET_BYTES)?;
-            if !bytes.starts_with(b"wOF2") {
-                return Err(font_download("Google Fonts returned a non-WOFF2 asset."));
-            }
-            total_bytes = total_bytes.saturating_add(bytes.len());
-            if total_bytes > MAX_PACK_BYTES {
-                return Err(font_download(
-                    "The selected font pack exceeds the size limit.",
-                ));
-            }
-            let sha256 = hex::encode(Sha256::digest(&bytes));
-            let file = format!("{sha256}.woff2");
-            let path = staging.path().join(&file);
-            let mut output = fs::File::create(&path).map_err(font_io)?;
-            output.write_all(&bytes).map_err(font_io)?;
-            output.sync_all().map_err(font_io)?;
-            let value = (file, sha256, bytes.len());
+            let value = staged.stage(staging.path(), &bytes)?;
             downloaded.insert(face.url.clone(), value.clone());
             value
         };
@@ -75,8 +60,8 @@ fn install_pack(
             weight: face.weight,
             unicode_range: face.unicode_range,
         });
-        let _ = bytes;
     }
+    let total_bytes = staged.total_bytes;
     let manifest = CachedManifest {
         version: CACHE_SCHEMA_VERSION,
         catalog_id: catalog_id.to_owned(),
@@ -101,6 +86,40 @@ fn install_pack(
         return Err(font_io(error));
     }
     Ok(install_result(catalog_id, manifest.cached_bytes))
+}
+
+/// Content-addressed pack staging. Two face URLs can serve identical bytes;
+/// they share one `<sha256>.woff2` file, so the pack size counts that file
+/// once, exactly as `read_validated_cached_assets` measures it on read.
+#[derive(Default)]
+struct StagedAssets {
+    files: HashSet<String>,
+    total_bytes: usize,
+}
+
+impl StagedAssets {
+    fn stage(&mut self, directory: &Path, bytes: &[u8]) -> CoreResult<(String, String)> {
+        if !bytes.starts_with(b"wOF2") {
+            return Err(font_download("Google Fonts returned a non-WOFF2 asset."));
+        }
+        let sha256 = hex::encode(Sha256::digest(bytes));
+        let file = format!("{sha256}.woff2");
+        if self.files.contains(&file) {
+            return Ok((file, sha256));
+        }
+        let total_bytes = self.total_bytes.saturating_add(bytes.len());
+        if total_bytes > MAX_PACK_BYTES {
+            return Err(font_download(
+                "The selected font pack exceeds the size limit.",
+            ));
+        }
+        let mut output = fs::File::create(directory.join(&file)).map_err(font_io)?;
+        output.write_all(bytes).map_err(font_io)?;
+        output.sync_all().map_err(font_io)?;
+        self.total_bytes = total_bytes;
+        self.files.insert(file.clone());
+        Ok((file, sha256))
+    }
 }
 
 pub fn remove(

@@ -307,10 +307,12 @@ pub(crate) fn browser_directory(user_data_dir: &Path, role_id: &str) -> PathBuf 
     user_data_dir.join("roles").join(role_id).join("browser")
 }
 
+const QUARANTINE_DIRECTORY: &str = ".quarantine";
+
 fn quarantine_directory(user_data_dir: &Path, operation_id: &str) -> PathBuf {
     user_data_dir
         .join("roles")
-        .join(".quarantine")
+        .join(QUARANTINE_DIRECTORY)
         .join(operation_id)
 }
 
@@ -368,6 +370,10 @@ fn validate_role_id(role_id: &str) -> CoreResult<()> {
         || role_id.contains(':')
         || role_id.chars().any(|character| character <= '\u{1f}')
         || WINDOWS_RESERVED_STEMS.contains(&reserved_stem.as_str())
+        // `roles/.quarantine` holds every pending deferred clear; a role with
+        // that id would delete them on removal. The macOS and Windows default
+        // filesystems fold case, so the comparison does too.
+        || role_id.eq_ignore_ascii_case(QUARANTINE_DIRECTORY)
     {
         Err(CoreError::InvalidInput("Role id is invalid.".to_owned()))
     } else {
@@ -421,6 +427,9 @@ mod tests {
             "Com9",
             "\u{1}control",
             &"r".repeat(129),
+            // The shared deferred-clear quarantine root, in any case.
+            ".quarantine",
+            ".QUARANTINE",
         ] {
             assert!(
                 ensure(directory.path(), role_id).is_err(),

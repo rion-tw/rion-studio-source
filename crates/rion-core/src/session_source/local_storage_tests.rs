@@ -65,3 +65,28 @@ fn partial_local_storage_missing_source_is_not_an_empty_inventory() {
     assert!(origins.is_empty());
     assert_eq!(errors, vec!["LOCAL_STORAGE_SOURCE_MISSING_UNPROVEN"]);
 }
+#[test]
+fn a_cleared_webkit_origin_is_skipped_instead_of_invalidating_the_snapshot() {
+    let root = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    for (directory, host, rows) in [("a", "a.invalid", 1), ("b", "b.invalid", 0)] {
+        let target = root.path().join(directory).join("LocalStorage");
+        fs::create_dir_all(&target).unwrap();
+        fs::write(root.path().join(directory).join("origin"), origin(host)).unwrap();
+        let connection = rusqlite::Connection::open(target.join("localstorage.sqlite3")).unwrap();
+        connection
+            .execute_batch("CREATE TABLE ItemTable(key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB NOT NULL ON CONFLICT FAIL);")
+            .unwrap();
+        for _ in 0..rows {
+            connection
+                .execute(
+                    "INSERT INTO ItemTable VALUES(?1,?2)",
+                    rusqlite::params!["k", vec![0x76_u8, 0]],
+                )
+                .unwrap();
+        }
+    }
+    let (origins, errors) = read_snapshot(root.path()).unwrap();
+    assert_eq!(origins.len(), 1);
+    assert_eq!(origins[0].origin, "https://a.invalid");
+    assert!(errors.is_empty(), "{errors:?}");
+}

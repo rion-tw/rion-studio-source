@@ -340,6 +340,7 @@ fn read_cookies(snapshot_root: &Path, profile: &Path) -> Result<CookieCapture> {
         reasons.insert("COOKIE_PARTITION_EVIDENCE_UNPROVEN".to_owned());
     }
     let mut cookies = BTreeMap::<(String, String, Vec<u8>), (Cookie, i64)>::new();
+    let mut decryptor = LazyCookieDecryptor::new(local_state.as_deref());
     let mut seen = 0usize;
     for row in rows {
         seen = seen.checked_add(1).ok_or("COOKIE_COUNT_LIMIT")?;
@@ -353,7 +354,7 @@ fn read_cookies(snapshot_root: &Path, profile: &Path) -> Result<CookieCapture> {
                 continue;
             }
         };
-        let parsed = parse_cookie_row(row, schema_version, local_state.as_deref(), now);
+        let parsed = parse_cookie_row(row, schema_version, &mut decryptor, now);
         let cookie = match parsed {
             Ok(cookie) => cookie,
             Err(reason) => {
@@ -403,10 +404,44 @@ struct CookieRow {
     creation: i64,
 }
 
+/// Builds the WebView2 cookie decryptor at most once per cookie database.
+/// The Windows key comes only from Local State, so every row shares it;
+/// rebuilding it per row reparsed Local State and repeated the DPAPI unwrap.
+struct LazyCookieDecryptor<'a> {
+    local_state: Option<&'a [u8]>,
+    decryptor: Option<Option<rion_platform::CookieDecryptor>>,
+}
+
+impl<'a> LazyCookieDecryptor<'a> {
+    fn new(local_state: Option<&'a [u8]>) -> Self {
+        Self {
+            local_state,
+            decryptor: None,
+        }
+    }
+
+    fn decrypt(&mut self, encrypted_value: &[u8]) -> Result<Vec<u8>> {
+        let local_state = self.local_state;
+        self.decryptor
+            .get_or_insert_with(|| {
+                rion_platform::CookieDecryptor::chrome_from_local_state(
+                    rion_platform::Platform::Windows,
+                    local_state,
+                    encrypted_value,
+                )
+                .ok()
+            })
+            .as_ref()
+            .ok_or("COOKIE_DECRYPT_FAILED")?
+            .decrypt(encrypted_value)
+            .map_err(|_| "COOKIE_DECRYPT_FAILED")
+    }
+}
+
 fn parse_cookie_row(
     row: CookieRow,
     schema_version: u32,
-    local_state: Option<&[u8]>,
+    decryptor: &mut LazyCookieDecryptor<'_>,
     now_unix_ms: i64,
 ) -> Result<(Cookie, i64)> {
     if !row.partition_key.is_empty() {
@@ -430,13 +465,7 @@ fn parse_cookie_row(
         if row.encrypted_value.starts_with(b"v20") {
             return Err("COOKIE_APP_BOUND_UNSUPPORTED");
         }
-        rion_platform::CookieDecryptor::chrome_from_local_state(
-            rion_platform::Platform::Windows,
-            local_state,
-            &row.encrypted_value,
-        )
-        .and_then(|decryptor| decryptor.decrypt(&row.encrypted_value))
-        .map_err(|_| "COOKIE_DECRYPT_FAILED")?
+        decryptor.decrypt(&row.encrypted_value)?
     } else {
         row.value.into_bytes()
     };
@@ -812,6 +841,19 @@ mod tests {
             "COOKIE_PARTITIONED_UNSUPPORTED",
         ] {
             assert!(capture.reasons.contains(reason));
+        }
+    }
+
+    #[test]
+    fn cookie_decryptor_is_built_once_per_database_and_failures_stay_per_row() {
+        let mut decryptor = LazyCookieDecryptor::new(None);
+        assert!(decryptor.decryptor.is_none());
+        for _ in 0..2 {
+            assert_eq!(
+                decryptor.decrypt(b"v10-not-a-real-ciphertext"),
+                Err("COOKIE_DECRYPT_FAILED")
+            );
+            assert!(decryptor.decryptor.is_some());
         }
     }
 

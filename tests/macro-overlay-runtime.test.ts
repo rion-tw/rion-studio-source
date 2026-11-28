@@ -134,6 +134,36 @@ describe("shell-neutral macro overlay runtime", () => {
       ?.dataset.theme).toBe("light");
   });
 
+  it("ignores a refresh response that settles after dispose", async () => {
+    let resolveLateList!: (value: unknown) => void;
+    let listCount = 0;
+    const binding = vi.fn((request: OverlayRequest) => {
+      if (request.type !== "list") return Promise.resolve({});
+      listCount += 1;
+      if (listCount === 1) {
+        return Promise.resolve({ macroBadgePosition: {}, macros: [], resolvedTheme: "dark", statuses: [] });
+      }
+      return new Promise((resolve) => { resolveLateList = resolve; });
+    });
+    (window as unknown as Record<string, unknown>).rionStudioMacroOverlay = binding;
+
+    (0, eval)(await overlayRuntimeSource());
+    await vi.waitFor(() => expect(listCount).toBe(1));
+    expect(document.querySelector("#rion-studio-macro-overlay-v62")).not.toBeNull();
+    const controller = overlayController();
+    const lateRefresh = controller.refresh();
+    await vi.waitFor(() => expect(listCount).toBe(2));
+
+    controller.dispose();
+    expect(document.querySelector("#rion-studio-macro-overlay-v62")).toBeNull();
+    resolveLateList({ macroBadgePosition: {}, macros: [], resolvedTheme: "light", statuses: [] });
+    await lateRefresh;
+    await Promise.resolve();
+
+    expect(document.querySelector("#rion-studio-macro-overlay-v62")).toBeNull();
+    expect(listCount).toBe(2);
+  });
+
   it.each([
     ["windows", "canvas", "game"], ["macos", "canvas", "game"],
     ["windows", "input", "document"], ["macos", "input", "document"]
@@ -368,6 +398,60 @@ describe("shell-neutral macro overlay runtime", () => {
       phase: "auxclick"
     }));
     expect(pageEvents).toEqual(["mousedown", "mouseup", "auxclick"]);
+  });
+
+  it("keeps the automatic middle-click guard for the middle button only", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.tabIndex = 0;
+    document.body.append(canvas);
+    canvas.focus();
+    const macros = [{
+      activationMode: "press",
+      enabled: true,
+      id: "middle-press",
+      name: "Middle press",
+      steps: [],
+      trigger: { alt: false, button: "middle", ctrl: false, meta: false, shift: false }
+    }];
+    const requests: OverlayRequest[] = [];
+    const macroKeyObserved = vi.fn(async () => undefined);
+    const binding = vi.fn(async (request: OverlayRequest) => {
+      requests.push(request);
+      return { macros, shortcutMacroIds: macros.map((macro) => macro.id), statuses: [] };
+    });
+    Object.assign(binding, { macroKeyObserved });
+    (window as unknown as Record<string, unknown>).rionStudioMacroOverlay = binding;
+    (0, eval)(await overlayRuntimeSource());
+    await vi.waitFor(() => expect(binding).toHaveBeenCalledWith({ type: "list" }));
+    canvas.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, composed: true }));
+    const pageEvents: string[] = [];
+    for (const type of ["mousedown", "mouseup", "auxclick"]) {
+      canvas.addEventListener(type, (event) => pageEvents.push(`${type}:${(event as MouseEvent).button}`));
+    }
+    const dispatch = (type: string, button: number) =>
+      canvas.dispatchEvent(new MouseEvent(type, { bubbles: true, button, cancelable: true }));
+
+    expect(overlayController().suppressNextMiddleButtonShortcut("automatic-middle")).toBe(true);
+    // A physical left click and a right-button auxclick land before the
+    // automatic middle click; they must neither advance nor settle the guard.
+    dispatch("mousedown", 0);
+    dispatch("mouseup", 0);
+    dispatch("auxclick", 2);
+    await Promise.resolve();
+    expect(macroKeyObserved).not.toHaveBeenCalled();
+
+    for (const type of ["mousedown", "mouseup", "auxclick"]) dispatch(type, 1);
+    await vi.waitFor(() => expect(macroKeyObserved).toHaveBeenCalledWith({
+      code: "MouseMiddle",
+      dispatchId: "automatic-middle",
+      phase: "auxclick"
+    }));
+    expect(macroKeyObserved).toHaveBeenCalledOnce();
+    // The automatic middle click reached the page and did not run the shortcut.
+    expect(requests.some((request) => request.type === "press")).toBe(false);
+    expect(pageEvents).toEqual([
+      "mousedown:0", "mouseup:0", "auxclick:2", "mousedown:1", "mouseup:1", "auxclick:1"
+    ]);
   });
 
   it("keeps a held middle-button shortcut active across another button's click", async () => {

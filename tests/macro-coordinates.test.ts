@@ -4,6 +4,7 @@ import {
   convertMacroCoordinateToOffset,
   findNearestMacroClickAnchor,
   formatMacroCoordinateClipboard,
+  isValidMacroClickOffset,
   parseMacroCoordinateClipboard,
   resolveMacroClickOffset
 } from "../src/shared/macroCoordinates";
@@ -187,5 +188,22 @@ describe("macro coordinate clipboard format", () => {
     "X: 123px (101%), Y: 456px (50%)"
   ])("rejects malformed clipboard text %j", (value) => {
     expect(parseMacroCoordinateClipboard(value)).toBeUndefined();
+  });
+});
+
+describe("macro click offset validation", () => {
+  it("accepts the same offsets Core's click normalization accepts", () => {
+    for (const value of [-100, -0.01, 0, 33.33, 100]) {
+      expect(isValidMacroClickOffset(value, "percent")).toBe(true);
+    }
+    for (const value of [-100.01, 100.01, 150, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(isValidMacroClickOffset(value, "percent")).toBe(false);
+    }
+    for (const unit of ["px", "reference-px"] as const) {
+      expect(isValidMacroClickOffset(-5000, unit)).toBe(true);
+      expect(isValidMacroClickOffset(Number.MAX_SAFE_INTEGER, unit)).toBe(true);
+      expect(isValidMacroClickOffset(Number.MAX_SAFE_INTEGER * 2, unit)).toBe(false);
+      expect(isValidMacroClickOffset(Number.NaN, unit)).toBe(false);
+    }
   });
 });

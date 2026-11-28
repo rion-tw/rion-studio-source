@@ -227,6 +227,18 @@ export function resolveMacroClickOffset(
   };
 }
 
+/**
+ * Mirrors Core's click-offset normalization: percent offsets must be finite
+ * and within -100..100 (MACRO_CLICK_PERCENT_INVALID); pixel offsets must round
+ * to a safe integer.
+ */
+export function isValidMacroClickOffset(value: number, unit: MacroClickUnit): boolean {
+  if (!Number.isFinite(value)) return false;
+  return unit === "percent"
+    ? value >= -100 && value <= 100
+    : Math.abs(Math.round(value)) <= Number.MAX_SAFE_INTEGER;
+}
+
 function isMacroClickAnchor(value: unknown): value is MacroClickAnchor {
   return typeof value === "string" && MACRO_CLICK_ANCHORS.includes(value as MacroClickAnchor);
 }

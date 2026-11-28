@@ -711,6 +711,26 @@ it("shows the nine anchor choices and keeps offsets when changing the anchor", a
     })));
   });
 
+it("blocks saving a percent click offset that Core would reject", () => {
+    renderMacroEditor(macro({
+      steps: [{ id: "click", type: "click", xPercent: 10, yPercent: 20 }]
+    }));
+    const save = screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement;
+    const xOffset = screen.getByRole("spinbutton", { name: "X offset" });
+    expect(save.disabled).toBe(false);
+
+    fireEvent.change(xOffset, { target: { value: "150" } });
+    expect(save.disabled).toBe(true);
+    expect(screen.getByText(en["macroForm.saveHint.invalidClickOffset"])).toBeTruthy();
+
+    fireEvent.change(xOffset, { target: { value: "-100.5" } });
+    expect(save.disabled).toBe(true);
+
+    fireEvent.change(xOffset, { target: { value: "-100" } });
+    expect(save.disabled).toBe(false);
+    expect(screen.getByText(en["macroForm.saveHint.ready"])).toBeTruthy();
+  });
+
 it("explains that a blank name blocks saving", () => {
     renderMacroEditor(macro());
     const save = screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement;

@@ -38,7 +38,7 @@ import {
 import { PageFrame, PageHeader, Surface } from "../../components/ui/patterns";
 import { useListSelection } from "../../hooks/useListSelection";
 import type { Translator } from "../../i18n";
-import { findUnassignedMacroDependency } from "../../../../shared/macroDependencies";
+import { findMacroIdsWithUnassignedDependency } from "../../../../shared/macroDependencies";
 import type { Macro, MacroRunStatus, Role, RoleStatus } from "../../../../shared/types";
 import {
   createMacroListRunActionState,
@@ -143,11 +143,7 @@ function MacrosRoute({
     macroStatuses.filter(isMacroRunActive).map((status) => status.macroId)
   ).size;
   const unassignedWorkflowMacroIds = useMemo(
-    () => new Set(
-      macros
-        .filter((macro) => findUnassignedMacroDependency(macros, macro.id))
-        .map((macro) => macro.id)
-    ),
+    () => findMacroIdsWithUnassignedDependency(macros),
     [macros]
   );
   const runStateByMacroId = useMemo(

@@ -51,3 +51,37 @@ export function findUnassignedMacroDependency<T extends MacroAssignmentNode>(
 
   return undefined;
 }
+
+/**
+ * Returns the ids of every macro for which `findUnassignedMacroDependency`
+ * would find an unassigned macro (itself or any transitively called macro).
+ * Lists call this once instead of running that search per macro, which made
+ * rendering quadratic in the macro count: this walks the reversed call graph
+ * from the unassigned macros, visiting each macro and call edge once.
+ */
+export function findMacroIdsWithUnassignedDependency(
+  macros: readonly MacroAssignmentNode[]
+): Set<string> {
+  // Match findUnassignedMacroDependency: a duplicate id resolves to the last macro.
+  const macroById = new Map(macros.map((macro) => [macro.id, macro]));
+  const callersById = new Map<string, string[]>();
+  const pending: string[] = [];
+  for (const macro of macroById.values()) {
+    if (macro.executionMode !== "source_role" && macro.roleIds.length === 0) pending.push(macro.id);
+    for (const dependencyId of getMacroDependencyIds(macro)) {
+      const callers = callersById.get(dependencyId);
+      if (callers) callers.push(macro.id);
+      else callersById.set(dependencyId, [macro.id]);
+    }
+  }
+
+  const affected = new Set(pending);
+  while (pending.length > 0) {
+    for (const callerId of callersById.get(pending.pop()!) ?? []) {
+      if (affected.has(callerId)) continue;
+      affected.add(callerId);
+      pending.push(callerId);
+    }
+  }
+  return affected;
+}

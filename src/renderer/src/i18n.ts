@@ -212,6 +212,9 @@ const knownErrorMessages: Partial<Record<string, TranslationKey>> = {
   "Primary cannot be combined with Ctrl or Meta.": "error.macroKeyPrimaryConflict",
   "A key combination requires a non-modifier main key.": "error.macroKeyCombinationInvalid",
   "Macro click anchor is invalid.": "error.macroClickAnchorInvalid",
+  "Macro click offset must be between -100 and 100.": "error.macroClickPercentInvalid",
+  // Core reports pixel offsets with the generic MACRO_STEP_INVALID code.
+  "Macro click offset must be a safe pixel integer.": "error.macroClickPxInvalid",
   "Macro click X offset must be between -100 and 100.": "error.macroClickXInvalid",
   "Macro click Y offset must be between -100 and 100.": "error.macroClickYInvalid",
   "Macro click X offset must be a safe pixel integer.": "error.macroClickXPxInvalid",

@@ -483,6 +483,9 @@
 
   async function getCoordinateMeasurementContext() {
     const context = await binding({ type: "coordinate-context" });
+    if (isDisposed) {
+      throw new Error("The Chromium overlay is disposed.");
+    }
     const zoom = Number(context?.appliedPageZoom);
     if (!Number.isFinite(zoom) || zoom <= 0) {
       throw new Error("Rion Studio coordinate context is invalid.");
@@ -642,6 +645,11 @@
   }
 
   function disposeIfDetached(nextState) {
+    // Dispose is terminal: a binding response that settles afterwards must not
+    // apply state or rebuild the overlay host.
+    if (isDisposed) {
+      return true;
+    }
     if (nextState?.detached !== true) {
       return false;
     }

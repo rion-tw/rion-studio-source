@@ -325,6 +325,30 @@ describe("renderer error localization", () => {
       .toBe("Macro dependency cycle: A $& -> B $$ -> A $&.");
   });
 
+  it("localizes Core's macro click offset rejections in every language", async () => {
+    // Exact code/message pairs from rion-core's normalize_macro_percent/pixel.
+    const percent = {
+      code: "MACRO_CLICK_PERCENT_INVALID",
+      message: "Macro click offset must be between -100 and 100."
+    };
+    const pixel = {
+      code: "MACRO_STEP_INVALID",
+      message: "Macro click offset must be a safe pixel integer."
+    };
+    for (const language of languages) {
+      const translations = await loadTranslations(language);
+      const t = (key: TranslationKey) => translations[key];
+      expect(toMessage(percent, language, t)).toBe(translations["error.macroClickPercentInvalid"]);
+      expect(toMessage({ ...percent, message: "English fallback" }, language, t))
+        .toBe(translations["error.macroClickPercentInvalid"]);
+      expect(toMessage(pixel, language, t)).toBe(translations["error.macroClickPxInvalid"]);
+      if (language !== "en") {
+        expect(translations["error.macroClickPercentInvalid"]).not.toBe(percent.message);
+        expect(translations["error.macroClickPxInvalid"]).not.toBe(pixel.message);
+      }
+    }
+  });
+
   it("localizes the unassigned macro workflow error", async () => {
     const message = "Assign a role to this macro and every called macro before running it.";
     await Promise.all([loadTranslations("zh-TW"), loadTranslations("zh-CN"), loadTranslations("ja")]);

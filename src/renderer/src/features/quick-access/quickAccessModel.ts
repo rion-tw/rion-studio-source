@@ -3,7 +3,7 @@ import {
   formatWorkspaceContentSummary,
   projectWorkspaceContent
 } from "../../app/workspaceContent";
-import { findUnassignedMacroDependency } from "../../../../shared/macroDependencies";
+import { findMacroIdsWithUnassignedDependency } from "../../../../shared/macroDependencies";
 import type {
   EmbeddedRuntimeState,
   Game,
@@ -157,11 +157,7 @@ export function createQuickAccessCatalog(input: QuickAccessCatalogInput): QuickA
       ref,
       role,
       searchText: createSafeSearchText(role.name, input.t("quickAccess.type.role"), gameName, ownerName),
-      subtitle: owner
-        ? input.t("quickAccess.location")
-          .replace("{window}", () => ownerName)
-          .replace("{tab}", () => owner.tab.name)
-        : gameName
+      subtitle: owner ? formatOwnerLocation(input.t, ownerName, owner.tab.name) : gameName
     };
   });
 
@@ -188,9 +184,7 @@ export function createQuickAccessCatalog(input: QuickAccessCatalogInput): QuickA
         ownerName
       ),
       subtitle: owner
-        ? input.t("quickAccess.location")
-          .replace("{window}", () => ownerName)
-          .replace("{tab}", () => owner.tab.name)
+        ? formatOwnerLocation(input.t, ownerName, owner.tab.name)
         : formatWorkspaceContentSummary(content, input.t),
       workspace
     };
@@ -225,12 +219,13 @@ export function createQuickAccessCatalog(input: QuickAccessCatalogInput): QuickA
     };
   });
 
+  const unassignedWorkflowMacroIds = findMacroIdsWithUnassignedDependency(input.macros);
   const macros: QuickAccessItem[] = input.macros.map((macro) => {
     const ref = { kind: "macro", id: macro.id } as const;
     const runState = createMacroListRunActionState({
       busyMacroIds: input.busyMacroIds,
       busyRunKeys: input.busyRunKeys,
-      hasUnassignedDependency: Boolean(findUnassignedMacroDependency([...input.macros], macro.id)),
+      hasUnassignedDependency: unassignedWorkflowMacroIds.has(macro.id),
       macro,
       macroStatusByRun: input.macroStatusByRun,
       runtimeInputAvailable: input.runtimeInputAvailable ?? true,
@@ -335,6 +330,15 @@ function quickAccessMatchScore(searchText: string, query: string): number | unde
   const terms = query.split(" ");
   if (terms.length > 1 && terms.every((term) => searchText.includes(term))) return 4;
   return undefined;
+}
+
+// A runtime window without a GameWindow record is named after its tab; showing
+// "{window} · {tab}" would then repeat the same name ("Alice · Alice").
+function formatOwnerLocation(t: Translator, windowName: string, tabName: string): string {
+  if (windowName === tabName) return tabName;
+  return t("quickAccess.location")
+    .replace("{window}", () => windowName)
+    .replace("{tab}", () => tabName);
 }
 
 function findRuntimeOwner(runtime: EmbeddedRuntimeState, ref: QuickAccessItemRef) {

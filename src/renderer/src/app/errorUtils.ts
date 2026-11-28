@@ -88,6 +88,8 @@ function localizedErrorKey(code: unknown) {
     GAME_WINDOW_NAME_DUPLICATE: "error.gameWindowNameDuplicate",
     GAME_WINDOW_NAME_REQUIRED: "error.gameWindowNameRequired",
     GAME_WINDOW_NAME_TOO_LONG: "error.gameWindowNameTooLong",
+    // Core reports every out-of-range percent click offset with this code.
+    MACRO_CLICK_PERCENT_INVALID: "error.macroClickPercentInvalid",
     MACRO_SOURCE_ROLE_REQUIRED: "macros.sourcePicker.description",
     MACRO_SOURCE_ROLE_UNAVAILABLE: "macros.sourcePicker.empty",
     MACRO_SOURCE_SCOPE_INVALID: "macroForm.execution.sourceDescription",

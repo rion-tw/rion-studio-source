@@ -820,7 +820,9 @@
   function handleMiddleButtonDown(event) {
     if (forwardedMacroGameEvents.has(event)) return;
     if (!isTrustedUserEvent(event)) return;
-    if (suppressedMiddleButtonShortcutPhase?.phase === "down") {
+    // The guard covers only the automatic middle click: another button's press
+    // belongs to the page and must not consume the guarded phase.
+    if (suppressedMiddleButtonShortcutPhase?.phase === "down" && mouseEventButton(event) === 1) {
       suppressedMiddleButtonShortcutPhase.phase = "up";
       return;
     }
@@ -875,15 +877,16 @@
   function handleMiddleButtonUp(event) {
     if (forwardedMacroGameEvents.has(event)) return;
     if (!isTrustedUserEvent(event)) return;
-    if (suppressedMiddleButtonShortcutPhase?.phase === "up") {
+    // Only the middle button's own release advances the automatic-click guard
+    // or ends its shortcut: a left or right click belongs to the page.
+    const button = mouseEventButton(event);
+    const isMiddleButton = button === 1 || button === -1;
+    if (suppressedMiddleButtonShortcutPhase?.phase === "up" && isMiddleButton) {
       suppressedMiddleButtonShortcutPhase.phase = "aux";
       return;
     }
     const active = activeMiddleButtonShortcut;
-    // Only the middle button's own release ends its shortcut: a left or right
-    // click while the middle button is held belongs to the page.
-    const button = mouseEventButton(event);
-    if (!active || (button !== 1 && button !== -1)) return;
+    if (!active || !isMiddleButton) return;
     consumeShortcutEvent(event);
     consumeNextMiddleButtonAuxClick = true;
     activeMiddleButtonShortcut = null;
@@ -897,15 +900,20 @@
 
   function handleMiddleButtonAuxClick(event) {
     if (forwardedMacroGameEvents.has(event)) return;
-    if (suppressedMiddleButtonShortcutPhase?.phase === "aux" && isTrustedUserEvent(event)) {
+    const button = mouseEventButton(event);
+    const isMiddleButton = button === 1 || button === -1;
+    if (
+      suppressedMiddleButtonShortcutPhase?.phase === "aux" &&
+      isMiddleButton &&
+      isTrustedUserEvent(event)
+    ) {
       const guard = suppressedMiddleButtonShortcutPhase;
       suppressedMiddleButtonShortcutPhase = null;
       reportObservedMiddleButton(guard, event);
       return;
     }
     if (!consumeNextMiddleButtonAuxClick) return;
-    const button = mouseEventButton(event);
-    if (button !== 1 && button !== -1) return;
+    if (!isMiddleButton) return;
     consumeNextMiddleButtonAuxClick = false;
     consumeShortcutEvent(event);
   }

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CLEAR_LOGS_AFTER_DIAGNOSTICS_EXPORT_STORAGE_KEY } from "../src/renderer/src/app/constants";
@@ -9,6 +9,7 @@ import { DiagnosticsSettingsSection } from "../src/renderer/src/features/setting
 import en from "../src/renderer/src/i18n/en.json";
 import type { Translator } from "../src/renderer/src/i18n";
 import type { RionStudioApi } from "../src/shared/api";
+import type { LogEntry } from "../src/shared/types";
 import {
   CACHED_CORE_SNAPSHOT_COLLECTION_CODE,
   DESIGNED_DIAGNOSTIC_GAP_CODES
@@ -99,6 +100,38 @@ describe("diagnostic export log cleanup", () => {
     await waitFor(() => expect(screen.getByText("message 6")).toBeTruthy());
     expect(screen.getAllByText("message 8")).toHaveLength(1);
     expect(screen.getAllByText("message 7")).toHaveLength(1);
+  });
+
+  it("filters live rows by whole search tokens like the queried log search", async () => {
+    let publish: ((entry: LogEntry) => void) | undefined;
+    const { getLogStatus, queryLogs } = renderDiagnostics({
+      onLogEntryAdded: (listener: (entry: LogEntry) => void) => {
+        publish = listener;
+        return () => { publish = undefined; };
+      }
+    });
+    await waitForInitialLogRefresh(getLogStatus);
+    fireEvent.change(screen.getByRole("textbox", { name: en["settings.logsSearch"] }), {
+      target: { value: "macr" }
+    });
+    await waitFor(() => expect(queryLogs).toHaveBeenLastCalledWith(expect.objectContaining({ search: "macr" })));
+    // Let that refresh replace the rows before publishing a live entry.
+    await act(async () => undefined);
+    const liveEntry = (id: string, message: string): LogEntry => ({
+      id, timestamp: "2026-08-02T00:00:00Z", level: "info", source: "macro", event: "macro.start",
+      message, sessionId: "session-1"
+    });
+    act(() => publish?.(liveEntry("partial", "Macro started")));
+    expect(screen.queryByText("Macro started")).toBeNull();
+
+    fireEvent.change(screen.getByRole("textbox", { name: en["settings.logsSearch"] }), {
+      target: { value: "macro started" }
+    });
+    await waitFor(() => expect(queryLogs).toHaveBeenLastCalledWith(expect.objectContaining({ search: "macro started" })));
+    // Let that refresh replace the rows before publishing a live entry.
+    await act(async () => undefined);
+    act(() => publish?.(liveEntry("phrase", "Macro started")));
+    expect(screen.getByText("Macro started")).toBeTruthy();
   });
 
   it("offers log export without retired performance measurement controls", async () => {

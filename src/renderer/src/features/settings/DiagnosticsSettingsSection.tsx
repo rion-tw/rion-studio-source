@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Surface } from "../../components/ui/patterns";
 import { Switch } from "../../components/ui/switch";
 import type { Translator } from "../../i18n";
+import { matchesLogSearch } from "./logSearch";
 
 const ALL = "all";
 
@@ -64,7 +65,7 @@ export function DiagnosticsSettingsSection({
     if (!live) return;
     if (level !== ALL && entry.level !== level) return;
     if (source !== ALL && entry.source !== source) return;
-    if (search.trim() && !JSON.stringify(entry).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())) return;
+    if (!matchesLogSearch(entry, search)) return;
     setEntries((current) => [entry, ...current].slice(0, 500));
   }), [level, live, search, source]);
   async function run(action: () => Promise<unknown>): Promise<void> {

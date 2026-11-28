@@ -33,6 +33,8 @@ import { cn } from "../../lib/utils";
 
 import { areMacroTriggersEqual, isReservedBrowserZoomMacroTrigger, isReservedQuickAccessMacroTrigger, isReservedRuntimeTabSwitchMacroTrigger, macroShortcutSourcesOverlap, MACRO_OVERLAY_TRIGGER } from "../../../../shared/macroShortcuts";
 
+import { isValidMacroClickOffset } from "../../../../shared/macroCoordinates";
+
 import { DEFAULT_MACRO_SETTINGS, isValidMacroKeyHoldDuration, MACRO_DELAY_MAX_MS } from "../../../../shared/macroSettings";
 
 import type { Game, Macro, MacroActivationMode, MacroKeyAction, MacroRepeat, MacroSettings, MacroStep, Role } from "../../../../shared/types";
@@ -149,6 +151,11 @@ function MacroEditor({
   const delayError = form.steps.some((step) => step.type === "delay" && !isValidMacroInterval(step.ms))
     ? t("macroForm.saveHint.invalidInterval").replace("{max}", MACRO_DELAY_MAX_MS.toLocaleString("en-US"))
     : undefined;
+  // Core rejects out-of-range click offsets (MACRO_CLICK_PERCENT_INVALID) only
+  // on save; the number input's min/max attributes do not stop typed values.
+  const clickOffsetError = form.steps.some((step) => step.type === "click" && !hasValidClickOffsets(step))
+    ? t("macroForm.saveHint.invalidClickOffset")
+    : undefined;
   const activationError = form.activationMode === "hold" && !form.trigger
     ? t("macroForm.saveHint.holdNeedsShortcut")
     : undefined;
@@ -174,9 +181,10 @@ function MacroEditor({
     !shortcutSourceError &&
     !holdDurationError &&
     !delayError &&
+    !clickOffsetError &&
     !macroStepError &&
     !shortcutConflict;
-  const saveHint = shortcutConflict ?? shortcutSourceError ?? activationError ?? holdDurationError ?? delayError ?? macroStepError ?? nameError ?? stepCountError ?? (
+  const saveHint = shortcutConflict ?? shortcutSourceError ?? activationError ?? holdDurationError ?? delayError ?? clickOffsetError ?? macroStepError ?? nameError ?? stepCountError ?? (
     form.executionMode !== "source_role" && form.roleIds.length === 0
       ? t(form.id ? "macroForm.saveHint.unassigned" : "macroForm.saveHint.needsRole")
       : form.steps.length === 0
@@ -642,6 +650,15 @@ function MacroForm({
           />
     </>
   );
+}
+
+function hasValidClickOffsets(step: Extract<MacroStep, { type: "click" }>): boolean {
+  const [unit, x, y] = step.unit === "px"
+    ? [step.unit, step.xPx, step.yPx] as const
+    : step.unit === "reference-px"
+      ? [step.unit, step.xReferencePx, step.yReferencePx] as const
+      : ["percent", step.xPercent, step.yPercent] as const;
+  return isValidMacroClickOffset(x, unit) && isValidMacroClickOffset(y, unit);
 }
 
 export default MacroEditorRoute;

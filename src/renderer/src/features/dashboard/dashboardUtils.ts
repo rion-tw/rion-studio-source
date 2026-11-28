@@ -6,7 +6,7 @@ import type {
   Role,
   RoleStatus
 } from "../../../../shared/types";
-import { findUnassignedMacroDependency } from "../../../../shared/macroDependencies";
+import { findMacroIdsWithUnassignedDependency } from "../../../../shared/macroDependencies";
 import { projectWorkspaceContent, type WorkspaceContentProjection } from "../../app/workspaceContent";
 import { isMacroRunActive } from "../macros/macroUtils";
 
@@ -251,6 +251,7 @@ export function getDashboardMacroItems({
   statusByRole: Map<string, RoleStatus>;
 }): DashboardMacroItem[] {
   const roleIds = new Set(roles.map((role) => role.id));
+  const unassignedWorkflowMacroIds = findMacroIdsWithUnassignedDependency(macros);
 
   return macros
     .map((macro) => {
@@ -264,7 +265,7 @@ export function getDashboardMacroItems({
           busyRunKeys,
           macro,
           macroStatusByRun,
-          hasUnassignedDependency: Boolean(findUnassignedMacroDependency(macros, macro.id)),
+          hasUnassignedDependency: unassignedWorkflowMacroIds.has(macro.id),
           roleIds,
           runtimeInputAvailable,
           statusByRole

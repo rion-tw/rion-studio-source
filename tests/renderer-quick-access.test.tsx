@@ -153,6 +153,15 @@ describe("quick access model", () => {
     expect(macro?.subtitle).toContain("Open in macro list");
   });
 
+  it("names an unsaved runtime window's tab once instead of repeating it", () => {
+    const runtime = runtimeWithRoleOwner();
+    runtime.windows[0] = { ...runtime.windows[0], id: "unsaved", windowId: "unsaved" };
+    runtime.tabs[0] = { ...runtime.tabs[0], windowId: "unsaved" };
+    const role = catalogFor({ runtime }).find((item) => item.key === "role:r1");
+
+    expect(role?.subtitle).toBe("Role One");
+  });
+
   it("enables Web-only workspaces and disables saved empty workspaces", () => {
     const webWorkspace = webOnlyWorkspace();
     const emptyWorkspace = emptyWorkspaceDefinition();

@@ -128,6 +128,13 @@ describe("desktop shell migration workflows", () => {
     expect(platformChecks).not.toContain("pnpm run test:e2e:desktop:");
     expect(electronChecks).toContain("Electron Chromium package validation");
     expect(electronChecks).toContain("pnpm run package:electron:mac");
+    const macPackage = electronChecks.slice(
+      electronChecks.indexOf("- name: Build macOS Electron Chromium release artifacts"),
+      electronChecks.indexOf("- name: Build Windows Electron Chromium release artifacts")
+    );
+    // Pull-request builds must apply the same ad-hoc seal as push builds.
+    expect(macPackage).toContain('CSC_FOR_PULL_REQUEST: "true"');
+    expect(macPackage).not.toMatch(/CSC_LINK|CSC_KEY_PASSWORD|APPLE_ID|APPLE_TEAM_ID/u);
     expect(electronChecks).toContain("pnpm run package:electron:win");
     expect(electronChecks).toContain("Prepare ephemeral Electron updater trust fixture");
     expect(electronChecks).toContain("pnpm run prepare:electron-updater:ci");

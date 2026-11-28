@@ -581,6 +581,12 @@ jobs:
       # they remain mandatory on every ordinary CI ref, and that run is not quality CI.
       - name: Build macOS Electron Chromium release artifacts
         if: ${{ runner.os == 'macOS' && github.ref != 'refs/heads/codex/extension-bootstrap-evidence' && !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/appkit-constraints-evidence' && runner.os == 'macOS') }}
+        # electron-builder skips signing on pull_request events, even for the
+        # owner-locked ad-hoc identity ("-"). Keep PR bundles sealed exactly
+        # like push builds so the strict codesign package check stays valid.
+        # This adds no signing credentials.
+        env:
+          CSC_FOR_PULL_REQUEST: "true"
         run: pnpm run package:electron:mac
 
       - name: Build Windows Electron Chromium release artifacts

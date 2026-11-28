@@ -304,6 +304,9 @@ export class WindowsRuntimeWindowPlacementController {
       );
     }
     this.#adapterSequence += 1;
+    // Once this placement is submitted, Core may hold it even when no verified
+    // receipt follows. A later return to the cached geometry must not be skipped.
+    this.#lastAppliedByWindow.delete(before.windowId);
     const event = eventFor(before, display, this.#adapterSequence);
     let receipt: WindowsRuntimeWindowPlacementReceiptRecord;
     try {

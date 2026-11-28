@@ -23,6 +23,7 @@ import type {
   ChromiumPopupOwnerLifecyclePort,
   ChromiumWindowOpenDetails
 } from "./chromiumPopupPorts";
+import { sameChromiumZoomFactor } from "./chromiumZoomFactor";
 
 type RegistryState = "open" | "draining" | "disposed";
 type SurfaceState =
@@ -659,7 +660,7 @@ export class ChromiumGlobalWebSurfaceRegistry {
     const record = this.#projectableRecord(surfaceId, generation);
     const contents = record.contents;
     contents.setZoomFactor(zoomFactor);
-    if (contents.getZoomFactor() !== zoomFactor) {
+    if (!sameChromiumZoomFactor(contents.getZoomFactor(), zoomFactor)) {
       fail(
         "ELECTRON_GLOBAL_WEB_ZOOM_READBACK_FAILED",
         "The global Web surface did not acknowledge its requested zoom factor."
@@ -956,10 +957,18 @@ export class ChromiumGlobalWebSurfaceRegistry {
       windowId: input.windowId,
       initialUrl,
       navigation: new ChromiumWorkspaceWebNavigation(contents, () => {
-        if (record.state === "active" && !record.destroyed) {
-          input.onNavigationChange?.(this.runtimeEvidence(record.surfaceId, record.generation));
+        if (record.state !== "active" || record.destroyed || !input.onNavigationChange) return;
+        let evidence: ChromiumGlobalWebSurfaceRuntimeEvidence;
+        try {
+          evidence = this.runtimeEvidence(record.surfaceId, record.generation);
+        } catch {
+          // A same-document URL (pushState or fragment) bypasses will-navigate
+          // and can exceed the canonical URL bound. Skip that observation like
+          // #commitNavigation does instead of throwing from a native listener.
+          return;
         }
-      }, (code, url, source, networkError) => this.#reportActiveMainFrameFailure(record, code, url, source, networkError)),
+        input.onNavigationChange(evidence);
+      },(code, url, source, networkError) => this.#reportActiveMainFrameFailure(record, code, url, source, networkError)),
       sessionLease,
       view,
       contents,

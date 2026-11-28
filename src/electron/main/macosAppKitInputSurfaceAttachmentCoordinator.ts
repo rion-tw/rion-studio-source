@@ -358,6 +358,11 @@ implements ChromiumRoleSurfaceNativeAttachmentPort {
             "The failed AppKit capture could not establish exact rollback and quarantined its host."
           );
         }
+        // A failure after ownership was recorded (focus reassertion) must not
+        // leave this lane claiming the surface the rollback just retired.
+        if (lane.ownedGenerationByRole.get(input.roleId) === input.generation) {
+          lane.ownedGenerationByRole.delete(input.roleId);
+        }
         this.#deleteExactOwner(input.roleId, input.generation, binding);
         if (rollbackError) throw rollbackError;
         throw error;

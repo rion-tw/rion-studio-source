@@ -77,6 +77,9 @@ describe("Electron security baseline", () => {
 
     expect(policy).toContain("http://127.0.0.1:5173");
     expect(policy).toContain("ws://127.0.0.1:5173");
+    const ipv6Policy = buildMainRendererContentSecurityPolicy("http://[::1]:5173/");
+    expect(ipv6Policy).toContain("http://[::1]:5173");
+    expect(ipv6Policy).toContain("ws://[::1]:5173");
     expect(() => buildMainRendererContentSecurityPolicy("https://example.com"))
       .toThrow("loopback host");
     expect(() => buildMainRendererContentSecurityPolicy("file:///tmp/renderer.html"))

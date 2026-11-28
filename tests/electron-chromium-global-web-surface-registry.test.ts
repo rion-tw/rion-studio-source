@@ -439,6 +439,43 @@ describe("Electron Chromium global Web surface registry", () => {
     ]);
   });
 
+  it("skips an over-long same-document URL instead of throwing from the native listener", async () => {
+    const changes: string[] = [];
+    const subject = harness();
+    const creating = subject.surfaces.create(subject.input("web-tab-1-1", {
+      onNavigationChange: (evidence) => changes.push(evidence.currentUrl)
+    }));
+    const contents = subject.views[0]!.webContents;
+    Object.assign(contents, {
+      navigationHistory: {
+        canGoBack: () => false,
+        canGoForward: () => false,
+        goBack: vi.fn(),
+        goForward: vi.fn()
+      },
+      reload: vi.fn()
+    });
+    contents.finish("https://web-tab-1-1.example.test/start");
+    await creating;
+    expect(changes.length).toBeGreaterThan(0);
+    changes.length = 0;
+
+    // history.pushState never reaches will-navigate, so the URL bound is not applied.
+    const longUrl = `https://web-tab-1-1.example.test/?state=${"a".repeat(3_000)}`;
+    contents.currentUrl = longUrl;
+    expect(() => contents.emit("did-start-navigation", {
+      isMainFrame: true, isSameDocument: true, url: longUrl
+    })).not.toThrow();
+    expect(() => contents.emit("did-navigate-in-page", {}, longUrl, true, 1, 1)).not.toThrow();
+    expect(changes).toEqual([]);
+
+    const nextUrl = "https://web-tab-1-1.example.test/#next";
+    contents.currentUrl = nextUrl;
+    contents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: true, url: nextUrl });
+    contents.emit("did-navigate-in-page", {}, nextUrl, true, 1, 1);
+    expect(changes.at(-1)).toBe(nextUrl);
+  });
+
   it("reports successful full and main-frame in-page navigation only", async () => {
     const commits: unknown[] = [];
     const subject = harness(null, null, {

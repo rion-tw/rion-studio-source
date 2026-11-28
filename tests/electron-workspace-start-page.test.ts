@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { installWorkspaceStartProtocol, observeWorkspaceStartPage, updateWorkspaceStartAppearance } from "../src/electron/main/workspaceStartPage";
+import {
+  installWorkspaceStartProtocol,
+  observeWorkspaceStartPage,
+  readWorkspaceWebLanguage,
+  subscribeWorkspaceWebLanguage,
+  updateWorkspaceStartAppearance
+} from "../src/electron/main/workspaceStartPage";
+import { readWorkspaceWebTheme, subscribeWorkspaceWebTheme } from "../src/electron/main/workspaceWebTheme";
 import type { ChromiumRoleSessionPort } from "../src/electron/main/chromiumRoleSessionRegistry";
 import type { ChromiumRoleSurfaceWebContentsPort } from "../src/electron/main/chromiumRoleSurfacePorts";
 
@@ -20,6 +27,45 @@ describe("website entrance protocol and presentation", () => {
       { url: "rion-start://elsewhere/", method: "GET" },
       { url: "https://rion-start.home/", method: "GET" }
     ]) expect(handler(request).status).toBe(404);
+  });
+
+  it("delivers an acknowledged appearance to every consumer when one consumer fails", () => {
+    const failure = new Error("one host failed to publish");
+    const failingLanguage = vi.fn(() => { throw failure; });
+    const healthyLanguage = vi.fn();
+    const failingTheme = vi.fn(() => { throw failure; });
+    const healthyTheme = vi.fn();
+    const unsubscribe = [
+      subscribeWorkspaceWebLanguage(failingLanguage),
+      subscribeWorkspaceWebLanguage(healthyLanguage),
+      subscribeWorkspaceWebTheme(failingTheme),
+      subscribeWorkspaceWebTheme(healthyTheme)
+    ];
+    const execute = vi.fn<(world: number, scripts: Array<{ code: string }>) => Promise<void>>(async () => undefined);
+    const listeners = new Map<string, () => void>();
+    observeWorkspaceStartPage({
+      getURL: () => "rion-start://home/", isDestroyed: () => false,
+      executeJavaScriptInIsolatedWorld: execute,
+      on: (event: string, callback: () => void) => listeners.set(event, callback),
+      removeListener: (event: string) => listeners.delete(event)
+    } as unknown as ChromiumRoleSurfaceWebContentsPort);
+    const previousLanguage = readWorkspaceWebLanguage();
+    const previousTheme = readWorkspaceWebTheme();
+    const language = previousLanguage === "ja" ? "en" : "ja";
+    const theme = previousTheme === "dark" ? "light" : "dark";
+    try {
+      expect(() => updateWorkspaceStartAppearance({ language, theme }))
+        .toThrow(AggregateError);
+      expect(healthyLanguage).toHaveBeenCalledOnce();
+      expect(healthyTheme).toHaveBeenCalledOnce();
+      expect(execute).toHaveBeenLastCalledWith(997, [{ code: expect.stringContaining(`"${language}"`) }]);
+      expect(readWorkspaceWebLanguage()).toBe(language);
+      expect(readWorkspaceWebTheme()).toBe(theme);
+    } finally {
+      for (const remove of unsubscribe) remove();
+      listeners.get("destroyed")?.();
+      updateWorkspaceStartAppearance({ language: previousLanguage, theme: previousTheme });
+    }
   });
 
   it("updates from settings/load events, skips external pages and detaches destroyed surfaces", () => {

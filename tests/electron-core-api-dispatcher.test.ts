@@ -164,6 +164,21 @@ describe("Electron Core-backed API dispatcher", () => {
     expect(onOverlayLanguageChanged).toHaveBeenCalledWith("zh-TW");
   });
 
+  it("refreshes the native Quick Menu even when a website chrome consumer fails", async () => {
+    updateWorkspaceStartAppearance({ language: "en" });
+    const unsubscribe = subscribeWorkspaceWebLanguage(() => { throw new Error("chrome copy failed"); });
+    const onOverlayLanguageChanged = vi.fn();
+    const h = harness(undefined, undefined, onOverlayLanguageChanged);
+    try {
+      await expect(h.dispatcher.invoke(identity, "setOverlayLanguage", ["ja"]))
+        .rejects.toThrow("chrome copy failed");
+      expect(readWorkspaceWebLanguage()).toBe("ja");
+      expect(onOverlayLanguageChanged).toHaveBeenCalledWith("ja");
+    } finally {
+      unsubscribe(); updateWorkspaceStartAppearance({ language: "en" });
+    }
+  });
+
   it("passes the authenticated Chromium font inventory to Rust", async () => {
     const fonts = vi.fn(async () => ["Arial", "PingFang TC"]);
     const h = harness(undefined, fonts);

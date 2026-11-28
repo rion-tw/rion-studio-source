@@ -304,6 +304,9 @@ export class ChromiumGlobalWebPresentationRegistry {
       );
     }
     const record = this.#buildRecord(input, view, contents);
+    // A create that fails before awaiting the load closes the chrome, whose
+    // destroyed listener then rejects this load; nothing else observes it.
+    void record.loaded.promise.catch(() => undefined);
     this.#records.set(record.surfaceId, record);
     this.#recordByContents.set(contents, record);
     try {

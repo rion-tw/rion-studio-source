@@ -13,9 +13,30 @@ export function subscribeWorkspaceWebTheme(listener: () => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
+/**
+ * Runs every presentation consumer even when one fails, then surfaces the
+ * failure. One host's throw must not leave the others on the old setting.
+ */
+export function notifyWorkspaceAppearanceListeners(
+  consumers: Iterable<() => void>,
+  failures: unknown[] = []
+): unknown[] {
+  for (const listener of [...consumers]) {
+    try { listener(); } catch (error) { failures.push(error); }
+  }
+  return failures;
+}
+
+export function throwWorkspaceAppearanceFailures(failures: readonly unknown[]): void {
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) {
+    throw new AggregateError(failures, "Workspace appearance consumers failed.");
+  }
+}
+
 export function updateWorkspaceWebTheme(next: ResolvedTheme): void {
   if (theme === next) return;
   theme = next;
   // EventBound: consumers follow the acknowledged setting, without polling.
-  for (const listener of listeners) listener();
+  throwWorkspaceAppearanceFailures(notifyWorkspaceAppearanceListeners(listeners));
 }

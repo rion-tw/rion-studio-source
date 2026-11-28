@@ -33,6 +33,7 @@ import {
   resolveChromiumPopupParent
 } from "./chromiumPopupParent";
 import type { ChromiumPopupParentResolution } from "./chromiumPopupParent";
+import { sameChromiumZoomFactor } from "./chromiumZoomFactor";
 export { resolveChromiumPopupParent } from "./chromiumPopupParent";
 export type { ChromiumPopupParentResolution } from "./chromiumPopupParent";
 import type {
@@ -468,7 +469,7 @@ implements ChromiumPopupOwnerLifecyclePort, ChromiumRuntimePopupZoomPort {
         }
         const previousNativeZoom = record.contents.getZoomFactor();
         const expectedCurrent = effectiveZoom(context.base, currentWindowFactor);
-        if (previousNativeZoom !== expectedCurrent) {
+        if (!sameChromiumZoomFactor(previousNativeZoom, expectedCurrent)) {
           throw popupError(
             "ELECTRON_CHROMIUM_POPUP_ZOOM_READBACK_STALE",
             "A controlled popup did not match its current Core-owned zoom projection."
@@ -494,10 +495,10 @@ implements ChromiumPopupOwnerLifecyclePort, ChromiumRuntimePopupZoomPort {
                 "A controlled popup was destroyed during its zoom transaction."
               );
             }
-            if (candidate.previousNativeZoom !== candidate.nextNativeZoom) {
+            if (!sameChromiumZoomFactor(candidate.previousNativeZoom, candidate.nextNativeZoom)) {
               applied.push(candidate);
               candidate.contents.setZoomFactor(candidate.nextNativeZoom);
-              if (candidate.contents.getZoomFactor() !== candidate.nextNativeZoom) {
+              if (!sameChromiumZoomFactor(candidate.contents.getZoomFactor(), candidate.nextNativeZoom)) {
                 throw popupError(
                   "ELECTRON_CHROMIUM_POPUP_ZOOM_READBACK_FAILED",
                   "The popup did not acknowledge its requested zoom factor."
@@ -526,7 +527,7 @@ implements ChromiumPopupOwnerLifecyclePort, ChromiumRuntimePopupZoomPort {
               try {
                 if (candidate.contents.isDestroyed()) throw new Error("destroyed");
                 candidate.contents.setZoomFactor(candidate.previousNativeZoom);
-                if (candidate.contents.getZoomFactor() !== candidate.previousNativeZoom) {
+                if (!sameChromiumZoomFactor(candidate.contents.getZoomFactor(), candidate.previousNativeZoom)) {
                   throw new Error("readback");
                 }
               } catch (error) {
@@ -714,7 +715,7 @@ implements ChromiumPopupOwnerLifecyclePort, ChromiumRuntimePopupZoomPort {
     const context = popupZoomContext(this.#input.runtimeSnapshot(), admission);
     const popupZoom = effectiveZoom(context.base, context.windowFactor);
     record.contents.setZoomFactor(popupZoom);
-    if (record.contents.getZoomFactor() !== popupZoom) {
+    if (!sameChromiumZoomFactor(record.contents.getZoomFactor(), popupZoom)) {
       throw popupError(
         "ELECTRON_CHROMIUM_POPUP_ZOOM_READBACK_FAILED",
         "The Electron popup did not acknowledge its Core-owned zoom."

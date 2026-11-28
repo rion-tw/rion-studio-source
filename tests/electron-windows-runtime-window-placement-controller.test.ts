@@ -312,6 +312,50 @@ describe("Windows runtime-window placement controller", () => {
     expect(onApplied).not.toHaveBeenCalled();
   });
 
+  it("resubmits cached geometry after an overtaken receipt moved Core elsewhere", async () => {
+    let current = observation();
+    let calls = 0;
+    const submitted: number[] = [];
+    const controller = new WindowsRuntimeWindowPlacementController({
+      core: {
+        invoke: async <Command extends CoreCommand>(command: Command) => {
+          const placement = command as Extract<
+            CoreCommand,
+            { type: "browserWindowsRuntimeWindowPlacement" }
+          >;
+          submitted.push(placement.event.placement.normalBounds.x);
+          calls += 1;
+          if (calls === 2) {
+            // Core applies the dragged geometry while the user drags back to
+            // the originally applied position.
+            current = {
+              ...current,
+              topologyRevision: current.topologyRevision + 1,
+              normalBounds: { ...current.normalBounds, x: 120 },
+              nativeLayoutSequence: current.nativeLayoutSequence + 1
+            };
+          } else {
+            current = { ...current, topologyRevision: current.topologyRevision + 1 };
+          }
+          return receiptFor(placement) as CoreCommandResult<Command>;
+        }
+      },
+      readDisplayTopology: () => topology(),
+      onError: vi.fn()
+    });
+    const host = hostFor(() => current);
+
+    await controller.observe(host);
+    current = { ...current, normalBounds: { ...current.normalBounds, x: 300 },
+      nativeLayoutSequence: current.nativeLayoutSequence + 1 };
+    await controller.observe(host);
+    expect(controller.inspect()[1]).toMatchObject({ status: "superseded", verified: false });
+    await controller.observe(host);
+
+    expect(submitted).toEqual([120, 300, 120]);
+    expect(controller.inspect()[2]).toMatchObject({ status: "applied", verified: true });
+  });
+
   it("still reports a geometry mismatch that no native layout event explains", async () => {
     let current = observation();
     const errors = vi.fn();

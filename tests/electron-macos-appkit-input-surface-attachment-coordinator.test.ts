@@ -178,6 +178,28 @@ describe("macOS AppKit input-surface attachment coordinator", () => {
     ]);
   });
 
+  it("releases lane ownership when foreground reassertion fails after commit", async () => {
+    const subject = harness();
+    subject.setFocused(true);
+    (subject.binding as { focus: () => void }).focus = () => {
+      throw new Error("focus failed");
+    };
+
+    await expect(subject.coordinator.attach(subject.input("role-1")))
+      .rejects.toThrow("focus failed");
+    expect(subject.order).toEqual([
+      "begin:role-1", "add:role-1", "commit:role-1", "remove:role-1", "retire:role-1"
+    ]);
+    expect(subject.owned.size).toBe(0);
+    expect(subject.coordinator.resolveOwnedInputHost("role-1", 1)).toBeNull();
+
+    // The rolled-back role can capture again and the host closes exactly.
+    (subject.binding as { focus: () => void }).focus = () => undefined;
+    await expect(subject.coordinator.attach(subject.input("role-1"))).resolves.toBeUndefined();
+    await expect(subject.coordinator.closeHost(subject.binding)).resolves.toBeUndefined();
+    expect(subject.owned.size).toBe(0);
+  });
+
   it("never reclaims host focus at initial load or duplicate completion", async () => {
     const subject = harness();
     subject.setFocused(true);

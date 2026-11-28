@@ -884,6 +884,48 @@ describe("macOS AppKit privileged runtime event bridge", () => {
     await bridge.dispose();
   });
 
+  it("releases the restore layout fence when its deferred drain fails", async () => {
+    const commands: Extract<CoreCommand, {
+      type: "browserAppKitRuntimeEvent";
+    }>[] = [];
+    const onError = vi.fn();
+    const bridge = new MacosAppKitRuntimeEventBridge({
+      core: {
+        invoke: async (command) => {
+          const eventCommand = command as Extract<CoreCommand, {
+            type: "browserAppKitRuntimeEvent";
+          }>;
+          commands.push(eventCommand);
+          if (commands.length === 1) throw new Error("injected restore layout failure");
+          return receipt(eventCommand) as never;
+        },
+        subscribeCoreEvents: () => () => undefined
+      },
+      onError
+    });
+    const changedHosts = [{
+      ...primaryObservation(),
+      contentBounds: { x: 0, y: 12, width: 900, height: 588 }
+    }];
+
+    bridge.beginSavedWindowRestore("window-1");
+    bridge.receiveLayout({ identity, hosts: [primaryObservation()] });
+    await expect(bridge.finishSavedWindowRestore("window-1"))
+      .rejects.toThrow("injected restore layout failure");
+    expect(commands).toHaveLength(1);
+
+    // The failed restore no longer defers this window's later native layouts.
+    bridge.receiveLayout({ identity, hosts: changedHosts });
+    await bridge.dispose();
+    expect(commands).toHaveLength(2);
+    expect(commands[1]!.event).toMatchObject({
+      action: { type: "layout", layoutSequence: 2 },
+      hosts: changedHosts
+    });
+    await expect(bridge.finishSavedWindowRestore("window-1"))
+      .rejects.toThrow("no longer current");
+  });
+
   it("allows an identical native layout observation to retry after failure", async () => {
     const commands: Extract<CoreCommand, {
       type: "browserAppKitRuntimeEvent";

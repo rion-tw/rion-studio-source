@@ -1,3 +1,5 @@
+import { EventEmitter } from "node:events";
+
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -6,6 +8,8 @@ import {
 } from "../src/electron/main/electronDisplayTopologyController";
 import type { ElectronDisplayDescriptor } from
   "../src/electron/main/appSnapshotProjection";
+import { startElectronDisplayTopology } from
+  "../src/electron/main/electronDisplayTopologyStartup";
 
 function display(
   id: number,
@@ -204,5 +208,34 @@ describe("Electron display-topology semantic revision", () => {
       expect.objectContaining({ code: "ELECTRON_DISPLAY_TOPOLOGY_REVISION_INVALID" })
     );
     expect(listener).not.toHaveBeenCalled();
+  });
+});
+
+describe("Electron display-topology startup", () => {
+  it("stops observing native screen events once the controller is disposed", () => {
+    const emitter = new EventEmitter();
+    let displays = [display(41)];
+    const screen = {
+      getAllDisplays: () => displays,
+      getPrimaryDisplay: () => displays[0]!,
+      on: (event: string, listener: () => void) => emitter.on(event, listener),
+      removeListener: (event: string, listener: () => void) =>
+        emitter.removeListener(event, listener)
+    };
+    const onError = vi.fn();
+    const controller = startElectronDisplayTopology(
+      screen as unknown as Parameters<typeof startElectronDisplayTopology>[0],
+      onError
+    );
+    displays = [display(41), display(99, { bounds: { x: 1440, y: 0, width: 1920, height: 1080 } })];
+    emitter.emit("display-added");
+    expect(controller.snapshot().revision).toBe(2);
+
+    controller.dispose();
+    for (const event of ["display-added", "display-removed", "display-metrics-changed"]) {
+      expect(emitter.listenerCount(event)).toBe(0);
+    }
+    emitter.emit("display-metrics-changed");
+    expect(onError).not.toHaveBeenCalled();
   });
 });

@@ -723,6 +723,55 @@ describe("Electron Core addon client", () => {
       .rejects.toBe(nonExact);
   });
 
+  it("decodes structured Core failures from every privileged native lane", async () => {
+    const payload = {
+      code: "CHROME_PROFILE_IMPORT_JOURNAL_FENCE_MISMATCH",
+      message: "The Chrome-import journal moved past this fence."
+    };
+    const structured = async (): Promise<never> => {
+      throw new Error(JSON.stringify(payload));
+    };
+    const stubs = chromeImportBindingStubs();
+    const failing = Object.fromEntries(Object.entries(stubs).map(([name, stub]) => [
+      name,
+      name === "beginRoleBrowserDataClearCommandDrain" ? stub : vi.fn(structured)
+    ])) as unknown as ChromeImportBindingStubs;
+    const binding: RawNodeApiCoreBinding = {
+      invoke: vi.fn(async () => "null"),
+      subscribeCoreEvents: vi.fn(),
+      dispatchCoreEffectResults: vi.fn(structured),
+      readRoleSessionTransferVaultInternal: vi.fn(structured),
+      ...failing,
+      shutdown: vi.fn(async () => undefined)
+    };
+    const client = await CoreAddonClient.create({ createAppCore: () => binding }, {});
+    const fence = {} as never;
+    const decoded = { name: "RionBridgeError", ...payload };
+
+    // A raw native JSON message would otherwise reach effect results as an
+    // ELECTRON_CORE_EFFECT_FAILED fallback carrying the JSON text.
+    await expect(client.dispatchCoreEffectResults([])).rejects.toMatchObject(decoded);
+    await expect(client.readRoleSessionTransferVaultInternal("role", "transfer"))
+      .rejects.toMatchObject(decoded);
+    for (const call of [
+      () => client.acquireChromeProfileImportTransactionInternal(fence),
+      () => client.refreshChromeProfileImportTransactionInternal(fence),
+      () => client.readChromeProfileImportPayloadInternal(fence),
+      () => client.writeChromeProfileImportBackupInternal(fence, Buffer.from("x")),
+      () => client.readChromeProfileImportBackupInternal(fence),
+      () => client.prepareChromeProfileImportFreshVerificationInternal(fence),
+      () => client.completeChromeProfileImportFreshVerificationInternal(
+        fence, Buffer.alloc(32), {} as never
+      ),
+      () => client.commitChromeProfileImportInternal(fence),
+      () => client.verifyChromeProfileImportCommitMarkerInternal(fence),
+      () => client.releaseChromeProfileImportTransactionInternal(fence),
+      () => client.launchChromeProfileImportHelperInternal(Buffer.from("{}"), Buffer.alloc(0))
+    ]) {
+      await expect(call()).rejects.toMatchObject(decoded);
+    }
+  });
+
   it("keeps target vault reads on the explicit Electron-main-only binding", async () => {
     const roleId = "11111111-1111-4111-8111-111111111111";
     const transferId = "22222222-2222-4222-8222-222222222222";

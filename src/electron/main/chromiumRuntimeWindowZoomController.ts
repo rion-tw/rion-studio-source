@@ -10,6 +10,7 @@ import type {
 } from "./chromiumRuntimeAppKitProjection";
 import type { ChromiumRuntimeEffectExecutorInput } from
   "./chromiumRuntimeEffectPorts";
+import { sameChromiumZoomFactor } from "./chromiumZoomFactor";
 
 const MIN_ZOOM_FACTOR = 0.25;
 const MAX_ZOOM_FACTOR = 5;
@@ -91,7 +92,7 @@ function nativeSurfaceMutation(input: Readonly<{
     input.baseZoomFactor,
     input.nextWindowZoomFactor
   );
-  if (input.read() !== previousNativeZoom) {
+  if (!sameChromiumZoomFactor(input.read(), previousNativeZoom)) {
     throw zoomError(
       "ELECTRON_RUNTIME_WINDOW_ZOOM_NATIVE_STALE",
       "A live Chromium surface does not match its current Core-owned zoom projection."
@@ -101,7 +102,7 @@ function nativeSurfaceMutation(input: Readonly<{
     apply: () => {
       if (previousNativeZoom === nextNativeZoom) return;
       input.write(nextNativeZoom);
-      if (input.read() !== nextNativeZoom) {
+      if (!sameChromiumZoomFactor(input.read(), nextNativeZoom)) {
         throw zoomError(
           "ELECTRON_RUNTIME_WINDOW_ZOOM_READBACK_FAILED",
           "A live Chromium surface did not acknowledge its requested zoom factor."
@@ -109,9 +110,9 @@ function nativeSurfaceMutation(input: Readonly<{
       }
     },
     rollback: () => {
-      if (input.read() === previousNativeZoom) return;
+      if (sameChromiumZoomFactor(input.read(), previousNativeZoom)) return;
       input.write(previousNativeZoom);
-      if (input.read() !== previousNativeZoom) {
+      if (!sameChromiumZoomFactor(input.read(), previousNativeZoom)) {
         throw zoomError(
           "ELECTRON_RUNTIME_WINDOW_ZOOM_COMPENSATION_UNKNOWN",
           "A live Chromium surface did not acknowledge zoom compensation."

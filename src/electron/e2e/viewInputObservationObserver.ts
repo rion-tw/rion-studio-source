@@ -30,7 +30,13 @@ export function installElectronDesktopE2eViewInputObservationObserver(
         // Persist after the synchronous admission/submission stack, never before it.
         queueMicrotask(() => {
           queued = false;
-          writeFileSync(output, `${JSON.stringify(records, null, 2)}\n`);
+          // A microtask has no caller to receive a write failure; thrown here it
+          // becomes an uncaught main-process error that blocks the E2E run.
+          try {
+            writeFileSync(output, `${JSON.stringify(records, null, 2)}\n`);
+          } catch (error) {
+            console.error("E2E view input observations could not be saved", error);
+          }
         });
       }
       return observation;

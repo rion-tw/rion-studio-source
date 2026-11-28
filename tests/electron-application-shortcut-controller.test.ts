@@ -187,6 +187,20 @@ describe("Electron application shortcut controller", () => {
     );
   });
 
+  it("accepts a zoom factor that Chromium reads back through its zoom level", async () => {
+    const state = harness();
+    // Chromium stores log1.2(factor) and reads pow(1.2, level): 1.9 reads
+    // back as 1.8999999999999997 in Electron.
+    state.window.zoomFactor = 1.8;
+    state.window.webContents.setZoomFactor = (factor: number) => {
+      state.window.zoomFactor = factor === 1.9 ? 1.8999999999999997 : factor;
+    };
+    await expect(state.controller.execute(identity, "zoomIn")).resolves.toBeUndefined();
+    expect(state.window.zoomFactor).toBe(1.8999999999999997);
+    await expect(state.controller.execute(identity, "zoomIn")).resolves.toBeUndefined();
+    expect(state.window.zoomFactor).toBe(2);
+  });
+
   it("rejects invalid zoom readback and unsupported runtime command values", async () => {
     const state = harness();
     state.window.webContents.setZoomFactor = () => undefined;

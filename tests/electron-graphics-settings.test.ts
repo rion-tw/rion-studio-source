@@ -97,6 +97,25 @@ describe.each(["darwin", "win32"] as const)("%s graphics settings", (platform) =
 });
 
 describe("GPU diagnostics", () => {
+  it("keeps a complete query whose own collection emitted gpu-info-update", async () => {
+    let update!: () => void;
+    const app = { on: vi.fn((_event, callback) => { update = callback; }), removeListener: vi.fn(),
+      isHardwareAccelerationEnabled: () => true, getGPUFeatureStatus: () => ({ rasterization: "enabled" }),
+      // Windows DX12/Vulkan collection notifies observers before the promise resolves.
+      getGPUInfo: vi.fn(async () => {
+        await Promise.resolve();
+        update();
+        return { gpuDevice: [{ vendorId: 4318, active: true }], auxAttributes: { glRenderer: "ANGLE" } };
+      }) };
+    const service = new GraphicsDiagnostics(app, defaultGraphicsSettings, { os: "win32" }, vi.fn());
+    update();
+    const status = await service.refresh();
+    expect(app.getGPUInfo).toHaveBeenCalledOnce();
+    expect(status).toMatchObject({ complete: true, devices: [{ vendorId: "4318", active: "true" }] });
+    expect(service.snapshot().complete).toBe(true);
+    service.dispose();
+  });
+
   it("waits for the authoritative event, handles failure and rejects stale complete results", async () => {
     let update!: () => void;
     const pending = deferred<unknown>();

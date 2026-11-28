@@ -344,6 +344,52 @@ describe("Chromium session migration fresh helper", () => {
     });
   });
 
+  it("applies and freshly verifies a cookie-only recovery inventory", async () => {
+    const initial = fixture();
+    const document = JSON.parse(initial.envelope.toString("utf8")) as {
+      inventory: { cookies: unknown[]; localStorage: unknown[] };
+    };
+    document.inventory.localStorage = [];
+    const envelope = Buffer.from(JSON.stringify(document));
+    const request: ChromiumSessionMigrationFreshHelperRequest = {
+      ...initial.request,
+      envelopeSha256: sha256(envelope),
+      envelopeBytes: envelope.byteLength,
+      inventorySha256: sha256(Buffer.from(JSON.stringify(document.inventory))),
+      localStorageOriginCount: 0,
+      localStorageEntryCount: 0
+    };
+    const persistent: PersistentStorage = {
+      cookies: [],
+      localStorage: new Map()
+    };
+    const ports = nativePorts(persistent);
+    const apply = await new ChromiumSessionMigrationFreshHelper({
+      platform: "darwin",
+      sessions: ports.sessions,
+      views: ports.views
+    }).run(request, Buffer.from(envelope));
+    expect(apply.outcome).toBe("applied");
+    expect(persistent.cookies).toHaveLength(1);
+
+    const verify = await new ChromiumSessionMigrationFreshHelper({
+      platform: "darwin",
+      sessions: ports.sessions,
+      views: ports.views
+    }).run({
+      ...request,
+      kind: "verify",
+      parentExitEvidenceSha256: "c".repeat(64)
+    }, Buffer.from(envelope));
+    expect(verify.outcome).toBe("applied");
+    expect(JSON.parse(verify.metadataBytes.toString("utf8"))).toMatchObject({
+      readbackCookieCount: 1,
+      checkedLocalStorageOriginCount: 0,
+      readbackLocalStorageEntryCount: 0
+    });
+    expect(ports.views.create).not.toHaveBeenCalled();
+  });
+
   it("clears and then freshly proves every migrated origin is empty", async () => {
     const { envelope, request } = fixture();
     const persistent: PersistentStorage = {

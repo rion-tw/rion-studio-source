@@ -369,6 +369,7 @@ export class CoreAddonClient {
   ): Promise<CoreEffectDispatchReport> {
     if (this.#shutdownPromise) return Promise.reject(stoppedError());
     return this.#binding.dispatchCoreEffectResults(JSON.stringify(results))
+      .catch(rethrowStructuredCoreError)
       .then(parseEffectDispatchReport);
   }
 
@@ -385,6 +386,7 @@ export class CoreAddonClient {
       }));
     }
     return restore.call(this.#binding, JSON.stringify(input))
+      .catch(rethrowStructuredCoreError)
       .then((value) => parseWindowsHeldKeyContinuityReceipt(value, input));
   }
 
@@ -392,10 +394,12 @@ export class CoreAddonClient {
     if (this.#shutdownPromise) return Promise.reject(stoppedError());
     const read = this.#binding.readRoleSessionRecoveryInternal;
     if (!read) return Promise.reject(sessionTransferVaultEnvelopeError());
-    return read.call(this.#binding, roleId, attemptId, transferId).then((bytes) => {
-      if (!isBoundedSessionTransferEnvelope(bytes)) throw sessionTransferVaultEnvelopeError();
-      return bytes;
-    });
+    return read.call(this.#binding, roleId, attemptId, transferId)
+      .catch(rethrowStructuredCoreError)
+      .then((bytes) => {
+        if (!isBoundedSessionTransferEnvelope(bytes)) throw sessionTransferVaultEnvelopeError();
+        return bytes;
+      });
   }
 
   readRoleSessionTransferVaultInternal(
@@ -404,6 +408,7 @@ export class CoreAddonClient {
   ): Promise<Buffer> {
     if (this.#shutdownPromise) return Promise.reject(stoppedError());
     return this.#binding.readRoleSessionTransferVaultInternal(roleId, transferId)
+      .catch(rethrowStructuredCoreError)
       .then((envelopeBytes) => {
         if (!isBoundedSessionTransferEnvelope(envelopeBytes)) {
           throw sessionTransferVaultEnvelopeError();
@@ -417,6 +422,7 @@ export class CoreAddonClient {
   ): Promise<ChromeProfileImportTransactionDescriptorInternal> {
     if (this.#shutdownPromise) return Promise.reject(stoppedError());
     return this.#binding.acquireChromeProfileImportTransactionInternal(JSON.stringify(input))
+      .catch(rethrowStructuredCoreError)
       .then(parseChromeProfileImportTransactionDescriptor);
   }
 
@@ -425,6 +431,7 @@ export class CoreAddonClient {
   ): Promise<ChromeProfileImportTransactionDescriptorInternal> {
     if (this.#shutdownPromise) return Promise.reject(stoppedError());
     return this.#binding.refreshChromeProfileImportTransactionInternal(JSON.stringify(fence))
+      .catch(rethrowStructuredCoreError)
       .then(parseChromeProfileImportTransactionDescriptor);
   }
 
@@ -434,6 +441,7 @@ export class CoreAddonClient {
   ): Promise<Buffer> {
     if (this.#shutdownPromise) return Promise.reject(stoppedError());
     return this.#binding.readChromeProfileImportPayloadInternal(JSON.stringify(fence))
+      .catch(rethrowStructuredCoreError)
       .then(validateChromeProfileImportPlaintext);
   }
 
@@ -456,7 +464,8 @@ export class CoreAddonClient {
     return this.#binding.writeChromeProfileImportBackupInternal(
       JSON.stringify(fence),
       ownedBytes
-    ).then(parseChromeProfileImportVaultEvidence)
+    ).catch(rethrowStructuredCoreError)
+      .then(parseChromeProfileImportVaultEvidence)
       .finally(() => ownedBytes.fill(0));
   }
 
@@ -466,6 +475,7 @@ export class CoreAddonClient {
   ): Promise<Buffer> {
     if (this.#shutdownPromise) return Promise.reject(stoppedError());
     return this.#binding.readChromeProfileImportBackupInternal(JSON.stringify(fence))
+      .catch(rethrowStructuredCoreError)
       .then(validateChromeProfileImportPlaintext);
   }
 
@@ -476,7 +486,7 @@ export class CoreAddonClient {
     if (this.#shutdownPromise) return Promise.reject(stoppedError());
     return this.#binding.prepareChromeProfileImportFreshVerificationInternal(
       JSON.stringify(fence)
-    ).then((capability) => {
+    ).catch(rethrowStructuredCoreError).then((capability) => {
       if (!Buffer.isBuffer(capability) || capability.byteLength !== 32) {
         if (Buffer.isBuffer(capability)) capability.fill(0);
         throw new Error("The Chrome profile import fresh-verification capability is invalid.");
@@ -507,7 +517,8 @@ export class CoreAddonClient {
       JSON.stringify(fence),
       ownedCapability,
       JSON.stringify(receipt)
-    ).then(parseChromeProfileImportTransactionDescriptor)
+    ).catch(rethrowStructuredCoreError)
+      .then(parseChromeProfileImportTransactionDescriptor)
       .finally(() => ownedCapability.fill(0));
   }
 
@@ -516,6 +527,7 @@ export class CoreAddonClient {
   ): Promise<ChromeProfileImportVaultEvidenceInternal> {
     if (this.#shutdownPromise) return Promise.reject(stoppedError());
     return this.#binding.commitChromeProfileImportInternal(JSON.stringify(fence))
+      .catch(rethrowStructuredCoreError)
       .then(parseChromeProfileImportVaultEvidence);
   }
 
@@ -524,6 +536,7 @@ export class CoreAddonClient {
   ): Promise<ChromeProfileImportVaultEvidenceInternal> {
     if (this.#shutdownPromise) return Promise.reject(stoppedError());
     return this.#binding.verifyChromeProfileImportCommitMarkerInternal(JSON.stringify(fence))
+      .catch(rethrowStructuredCoreError)
       .then(parseChromeProfileImportVaultEvidence);
   }
 
@@ -531,7 +544,8 @@ export class CoreAddonClient {
     input: ChromeProfileImportTransactionReleaseInputInternal
   ): Promise<void> {
     if (this.#shutdownPromise) return Promise.reject(stoppedError());
-    return this.#binding.releaseChromeProfileImportTransactionInternal(JSON.stringify(input));
+    return this.#binding.releaseChromeProfileImportTransactionInternal(JSON.stringify(input))
+      .catch(rethrowStructuredCoreError);
   }
 
   recoverPendingChromeProfileImportsInternal(): Promise<
@@ -609,7 +623,7 @@ export class CoreAddonClient {
       ownedSecret.fill(0);
       return Promise.reject(error);
     }
-    return launch.then((value) => {
+    return launch.catch(rethrowStructuredCoreError).then((value) => {
       if (signal?.aborted) {
         if (Buffer.isBuffer(value?.metadataBytes)) value.metadataBytes.fill(0);
         if (Buffer.isBuffer(value?.secretBytes)) value.secretBytes.fill(0);

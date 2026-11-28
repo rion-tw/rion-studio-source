@@ -448,19 +448,24 @@ export class ElectronOperationalLogger {
     if (this.#draining) return;
     this.#draining = true;
     this.#lane = Promise.resolve().then(async () => {
-      while (this.#pendingCaptures.length > 0) {
-        const batch = this.#pendingCaptures.splice(0, CORE_CAPTURE_BATCH_CAPACITY);
-        try {
-          await core.invoke({ type: "logsCapture", entries: batch });
-        } catch (error) {
-          this.#writeCaptureFailure(stableErrorCode(
-            error,
-            "ELECTRON_OPERATIONAL_LOG_CAPTURE_FAILED"
-          ));
+      try {
+        while (this.#pendingCaptures.length > 0) {
+          const batch = this.#pendingCaptures.splice(0, CORE_CAPTURE_BATCH_CAPACITY);
+          try {
+            await core.invoke({ type: "logsCapture", entries: batch });
+          } catch (error) {
+            this.#writeCaptureFailure(stableErrorCode(
+              error,
+              "ELECTRON_OPERATIONAL_LOG_CAPTURE_FAILED"
+            ));
+          }
         }
+      } finally {
+        // Release in the same microtask that observed the empty queue. An outer
+        // .finally() runs later, so a record pushed in between would see the
+        // lane still draining and stay queued past flush()/dispose().
+        this.#draining = false;
       }
-    }).finally(() => {
-      this.#draining = false;
     });
   }
 

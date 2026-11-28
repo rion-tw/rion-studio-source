@@ -6,20 +6,9 @@ import { ElectronDisplayTopologyController } from
 
 /** Installs the event-bound native screen projection and its semantic revision. */
 export function startElectronDisplayTopology(
-  screen: Pick<Screen, "getAllDisplays" | "getPrimaryDisplay" | "on">,
+  screen: Pick<Screen, "getAllDisplays" | "getPrimaryDisplay" | "on" | "removeListener">,
   onError: (error: ReturnType<typeof normalizeRionBridgeError>) => void
 ): ElectronDisplayTopologyController {
-  const controller = new ElectronDisplayTopologyController({
-    capture: () => ({
-      displays: screen.getAllDisplays(),
-      primaryDisplayId: screen.getPrimaryDisplay().id
-    }),
-    onListenerError: (error) => onError(normalizeRionBridgeError(
-      error,
-      "ELECTRON_DISPLAY_TOPOLOGY_LISTENER_FAILED"
-    ))
-  });
-  controller.refresh("electron-initial");
   const refresh = (cause: string): void => {
     try {
       controller.refresh(cause);
@@ -30,10 +19,31 @@ export function startElectronDisplayTopology(
       ));
     }
   };
-  screen.on("display-added", () => refresh("screen-display-added"));
-  screen.on("display-removed", () => refresh("screen-display-removed"));
-  screen.on("display-metrics-changed", () => {
+  const onDisplayAdded = (): void => refresh("screen-display-added");
+  const onDisplayRemoved = (): void => refresh("screen-display-removed");
+  const onDisplayMetricsChanged = (): void => {
     refresh("screen-display-metrics-changed");
+  };
+  const controller = new ElectronDisplayTopologyController({
+    capture: () => ({
+      displays: screen.getAllDisplays(),
+      primaryDisplayId: screen.getPrimaryDisplay().id
+    }),
+    onListenerError: (error) => onError(normalizeRionBridgeError(
+      error,
+      "ELECTRON_DISPLAY_TOPOLOGY_LISTENER_FAILED"
+    )),
+    // A disposed controller rejects refresh(); a later display change must not
+    // turn that rejection into a shell error that reveals the main window.
+    onDispose: () => {
+      screen.removeListener("display-added", onDisplayAdded);
+      screen.removeListener("display-removed", onDisplayRemoved);
+      screen.removeListener("display-metrics-changed", onDisplayMetricsChanged);
+    }
   });
+  controller.refresh("electron-initial");
+  screen.on("display-added", onDisplayAdded);
+  screen.on("display-removed", onDisplayRemoved);
+  screen.on("display-metrics-changed", onDisplayMetricsChanged);
   return controller;
 }

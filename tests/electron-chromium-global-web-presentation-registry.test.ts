@@ -419,6 +419,27 @@ describe("Chromium paired Workspace Web presentation", () => {
     await fixture.subject.dispose();
   });
 
+  it("observes the local chrome load when content creation fails before it is awaited", async () => {
+    const fixture = harness();
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      const creation = fixture.subject.create({ ...fixture.input, url: "not a web address" });
+      const outcome = creation.then(() => null, error => error);
+      const shell = fixture.views[0]!.webContents;
+      shell.close.mockImplementation(() => shell.destroy());
+      expect(await outcome).toMatchObject({ code: "ELECTRON_GLOBAL_WEB_SURFACE_URL_INVALID" });
+      expect(shell.close).toHaveBeenCalledOnce();
+      expect(fixture.subject.activeCount).toBe(0);
+      // Let a rejected-but-unobserved load surface as unhandledRejection.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(unhandled).not.toHaveBeenCalled();
+      await fixture.subject.dispose();
+    } finally {
+      process.removeListener("unhandledRejection", unhandled);
+    }
+  });
+
   it.each(["darwin", "win32"] as const)("terminalizes a rejected shell navigation without a load event on %s", async platform => {
     const subject = harness(null, platform);
     const failure = new Error("ERR_ABORTED: local shell navigation cancelled");

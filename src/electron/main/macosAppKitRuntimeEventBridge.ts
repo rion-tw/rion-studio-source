@@ -649,19 +649,26 @@ implements MacosAppKitRendererActionPort {
     // EventBound coalescing: hidden restore callbacks are presentation-only
     // observations. Drain their latest exact value after the restore reaches a
     // terminal topology so they cannot overtake ownership or reorder effects.
-    while (true) {
-      const deferred = [...this.#deferredLayouts.entries()].filter(
-        ([, observation]) =>
-          observation.hosts[0]?.identity.logicalWindowId === exactWindowId
-      );
-      if (deferred.length === 0) break;
-      for (const [key, observation] of deferred) {
-        this.#deferredLayouts.delete(key);
-        const identity = observation.hosts[0]!.identity;
-        await this.#submitLayoutObservation(key, identity, observation.hosts);
+    const deferredFor = () => [...this.#deferredLayouts.entries()].filter(
+      ([, observation]) =>
+        observation.hosts[0]?.identity.logicalWindowId === exactWindowId
+    );
+    try {
+      while (true) {
+        const deferred = deferredFor();
+        if (deferred.length === 0) break;
+        for (const [key, observation] of deferred) {
+          this.#deferredLayouts.delete(key);
+          const identity = observation.hosts[0]!.identity;
+          await this.#submitLayoutObservation(key, identity, observation.hosts);
+        }
       }
+    } finally {
+      // A failed drain still terminalizes this restore fence. Leaving the window
+      // deferred would swallow every later native layout for its lifetime.
+      for (const [key] of deferredFor()) this.#deferredLayouts.delete(key);
+      this.#deferredLayoutWindowIds.delete(exactWindowId);
     }
-    this.#deferredLayoutWindowIds.delete(exactWindowId);
   }
 
   receiveCloseRequested(

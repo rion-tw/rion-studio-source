@@ -133,13 +133,24 @@ export class ChromeProfileImportAuthProbe implements ChromeProfileImportAuthProb
       settle("indeterminate");
     };
     const fail = () => settle("indeterminate");
+    // A failed iframe (blocked embed, ad or tracker frame) does not decide the
+    // probe; only the main document's failure does.
+    const failLoad = (
+      _event: unknown,
+      _errorCode: number,
+      _errorDescription: string,
+      _validatedUrl: string,
+      isMainFrame: boolean
+    ) => {
+      if (isMainFrame) fail();
+    };
     contents.once("did-finish-load", finish);
-    contents.on("did-fail-load", fail);
+    contents.on("did-fail-load", failLoad);
     contents.once("render-process-gone", fail);
     contents.loadURL(probe.verificationUrl).catch(fail);
     // EventBound: success comes only from did-finish-load + exact URL readback.
     const result = await receipt;
-    contents.removeListener("did-fail-load", fail);
+    contents.removeListener("did-fail-load", failLoad);
     await closeContents(contents);
     return result;
   }

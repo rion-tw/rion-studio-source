@@ -221,14 +221,12 @@ function parseInventory(
   request: ChromiumSessionMigrationFreshHelperRequest,
   envelopeBytes: Buffer
 ): ParsedChromiumSessionMigrationInventory {
-  if (
-    envelopeBytes.byteLength !== request.envelopeBytes ||
-    request.localStorageOriginCount < 1 ||
-    request.localStorageEntryCount < 1
-  ) {
+  // A cookie-only inventory (no LocalStorage origins) is a valid recovery
+  // import; the envelope codec still binds every count to the journal.
+  if (envelopeBytes.byteLength !== request.envelopeBytes) {
     throw helperError(
       "CHROMIUM_SESSION_MIGRATION_FRESH_HELPER_SECRET_INVALID",
-      "The helper did not receive its exact non-empty LocalStorage envelope."
+      "The helper did not receive its exact transfer envelope."
     );
   }
   return parseChromiumSessionMigrationEnvelope(envelopeBytes, {

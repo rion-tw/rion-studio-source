@@ -3,6 +3,7 @@ import { RionBridgeError } from "../ipc/errors";
 import type { ChromiumRuntimeEffectExecutorInput } from "./chromiumRuntimeEffectPorts";
 import type { ChromiumRuntimeRoleRecord, ChromiumRuntimeWindowRecord } from "./chromiumRuntimeAppKitProjection";
 import { effectiveChromiumRuntimeZoomFactor } from "./chromiumRuntimeWindowZoomController";
+import { sameChromiumZoomFactor } from "./chromiumZoomFactor";
 
 /** Rust selects the factor; this adapter mutates and reads back only its exact Role. */
 export function applyChromiumRuntimeRoleZoom(input: {
@@ -30,14 +31,14 @@ export function applyChromiumRuntimeRoleZoom(input: {
   const read = () => input.ports.surfaces.readProjection(role.roleId, role.generation).zoomFactor;
   const write = (factor: number) => input.ports.surfaces.setZoomFactor(role.roleId, role.generation, factor);
   // An invalid receipt may require compensation after a successful native write.
-  if (read() !== effectiveChromiumRuntimeZoomFactor(role.zoomFactor, windowZoomFactor)) {
+  if (!sameChromiumZoomFactor(read(), effectiveChromiumRuntimeZoomFactor(role.zoomFactor, windowZoomFactor))) {
     throw fail("ELECTRON_RUNTIME_ROLE_ZOOM_NATIVE_STALE");
   }
   try {
     write(next);
-    if (read() !== next) throw fail("ELECTRON_RUNTIME_ROLE_ZOOM_READBACK_FAILED");
+    if (!sameChromiumZoomFactor(read(), next)) throw fail("ELECTRON_RUNTIME_ROLE_ZOOM_READBACK_FAILED");
   } catch (error) {
-    try { write(previous); if (read() !== previous) throw error; }
+    try { write(previous); if (!sameChromiumZoomFactor(read(), previous)) throw error; }
     catch { throw fail("ELECTRON_RUNTIME_ROLE_ZOOM_COMPENSATION_UNKNOWN"); }
     throw error;
   }

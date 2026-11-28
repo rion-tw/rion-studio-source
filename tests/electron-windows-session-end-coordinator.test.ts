@@ -120,6 +120,26 @@ describe("Electron Windows session-end coordinator", () => {
     }));
   });
 
+  it("keeps the termination deadline for an admitted drain after the window detaches", async () => {
+    const nativeWindow = createWindow();
+    const forceTerminate = vi.fn();
+    const coordinator = new ElectronWindowsSessionEndCoordinator({
+      platform: "win32",
+      window: nativeWindow.window,
+      confirmQuit: vi.fn(() => new Promise<void>(() => undefined)),
+      forceTerminate,
+      sessionEndDeadlineMs: 5,
+      onError: vi.fn()
+    });
+    coordinator.start();
+
+    nativeWindow.emit({ preventDefault: vi.fn() });
+    // The main window can close while the admitted Core drain is still pending.
+    coordinator.dispose();
+
+    await vi.waitFor(() => expect(forceTerminate).toHaveBeenCalledOnce());
+  });
+
   it("never forces termination once the drain reaches a terminal", async () => {
     const nativeWindow = createWindow();
     const forceTerminate = vi.fn();

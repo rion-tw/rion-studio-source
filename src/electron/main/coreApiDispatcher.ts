@@ -454,8 +454,13 @@ async function invokeCoreBackedMethod<Method extends RionApiDispatchMethod>(
     case "setOverlayLanguage": {
       const [language] = typedArgs<"setOverlayLanguage">(args);
       await core.invoke({ type: "overlayLanguageSet", language });
-      updateWorkspaceStartAppearance({ language });
-      onOverlayLanguageChanged?.(language);
+      try {
+        updateWorkspaceStartAppearance({ language });
+      } finally {
+        // Core already committed the language: the native Quick Menu follows it
+        // even when one website chrome consumer failed to apply the new copy.
+        onOverlayLanguageChanged?.(language);
+      }
       return undefined;
     }
     case "setRuntimeTheme": {

@@ -14,6 +14,8 @@ export interface ElectronDisplayTopologyControllerInput {
   readonly capture: () => ElectronDisplayInventorySnapshot;
   readonly now?: () => string;
   readonly onListenerError?: (error: unknown) => void;
+  /** Releases the native screen observers that drive refresh(). */
+  readonly onDispose?: () => void;
 }
 
 export type ElectronDisplayTopologyListener = (
@@ -131,6 +133,7 @@ export class ElectronDisplayTopologyController {
     if (this.#disposed) return;
     this.#disposed = true;
     this.#listeners.clear();
+    this.#input.onDispose?.();
   }
 
   refresh(cause: string): DisplayTopologySnapshotRecord {

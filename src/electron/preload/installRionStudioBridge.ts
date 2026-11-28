@@ -38,16 +38,31 @@ type EventCallback = (...payload: unknown[]) => void;
  * each delivered event parse its envelope once per subscribed method.
  */
 function createEventRouter(ipcRenderer: ElectronIpcRendererPort) {
-  const callbacksByMethod = new Map<RionApiEventMethod, Set<EventCallback>>();
+  // Each subscription owns its own entry, so subscribing one function twice
+  // and cancelling one subscription keeps the other delivering.
+  const callbacksByMethod = new Map<
+    RionApiEventMethod,
+    Set<Readonly<{ callback: EventCallback }>>
+  >();
   let attached = false;
   const listener: IpcRendererListener = (_event, candidate) => {
     const envelope = parseEventEnvelope(candidate);
     if (!envelope) return;
     const callbacks = callbacksByMethod.get(envelope.method as RionApiEventMethod);
     if (!callbacks) return;
-    for (const callback of [...callbacks]) {
-      callback(...envelope.payload as unknown[]);
+    // A throwing subscriber must not starve the others of this event; the
+    // first failure still surfaces once every subscriber has observed it.
+    let failed = false;
+    let failure: unknown;
+    for (const { callback } of [...callbacks]) {
+      try {
+        callback(...envelope.payload as unknown[]);
+      } catch (error) {
+        if (!failed) failure = error;
+        failed = true;
+      }
     }
+    if (failed) throw failure;
   };
   return (method: RionApiEventMethod, callback: EventCallback): (() => void) => {
     let callbacks = callbacksByMethod.get(method);
@@ -55,7 +70,8 @@ function createEventRouter(ipcRenderer: ElectronIpcRendererPort) {
       callbacks = new Set();
       callbacksByMethod.set(method, callbacks);
     }
-    callbacks.add(callback);
+    const subscription = Object.freeze({ callback });
+    callbacks.add(subscription);
     if (!attached) {
       attached = true;
       ipcRenderer.on(RION_IPC_CHANNELS.event, listener);
@@ -66,7 +82,7 @@ function createEventRouter(ipcRenderer: ElectronIpcRendererPort) {
       active = false;
       const current = callbacksByMethod.get(method);
       if (!current) return;
-      current.delete(callback);
+      current.delete(subscription);
       if (current.size === 0) callbacksByMethod.delete(method);
       if (callbacksByMethod.size === 0 && attached) {
         attached = false;

@@ -269,6 +269,21 @@ describe("Chromium role overlay coordinator", () => {
     await expect(install).resolves.toBeUndefined();
   });
 
+  it("registers no waiter when a later role in one install has no live document", async () => {
+    const state = harness();
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      await expect(state.subject.install(["role-1", "role-2"], () => 1))
+        .rejects.toMatchObject({ code: "ELECTRON_ROLE_SURFACE_NOT_FOUND" });
+      state.emitLifecycle({ roleId: "role-1", generation: 1, reason: "surface-retired" });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.removeListener("unhandledRejection", unhandled);
+    }
+  });
+
   it("rejects the old waiter when a newly navigated main frame becomes ready", async () => {
     const state = harness();
     const oldInstall = state.subject.install(["role-1"], () => 1);

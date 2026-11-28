@@ -205,6 +205,22 @@ describe("Chromium role browser-font coordinator", () => {
       .resolves.toBeUndefined();
   });
 
+  it("registers no waiter when a later role in one install has no live document", async () => {
+    const state = harness();
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      await expect(state.subject.install(["role-1", "role-2"], () => 3))
+        .rejects.toThrow("surface not found");
+      state.navigate("frame-token-2");
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(unhandled).not.toHaveBeenCalled();
+      await installReady(state);
+    } finally {
+      process.removeListener("unhandledRejection", unhandled);
+    }
+  });
+
   it("rejects payloads outside the canonical face and selection bounds", async () => {
     const state = harness({
       ...PAYLOAD,

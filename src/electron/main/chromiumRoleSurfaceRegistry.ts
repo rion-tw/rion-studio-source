@@ -74,6 +74,7 @@ import type {
   CreateChromiumRoleSurfaceInput
 } from "./chromiumRoleSurfaceRegistryTypes";
 import type { ChromiumCdpInputBinding } from "./chromiumCdpInputTransport";
+import { sameChromiumZoomFactor } from "./chromiumZoomFactor";
 export type {
   ChromiumRoleOverlayFrameIdentity,
   ChromiumRoleOverlayLifecycleEvent,
@@ -1034,7 +1035,7 @@ export class ChromiumRoleSurfaceRegistry {
     const record = this.#activeRecord(roleId, generation, true);
     const contents = record.contents;
     contents.setZoomFactor(zoomFactor);
-    if (contents.getZoomFactor() !== zoomFactor) {
+    if (!sameChromiumZoomFactor(contents.getZoomFactor(), zoomFactor)) {
       fail(
         "ELECTRON_ROLE_SURFACE_ZOOM_READBACK_FAILED",
         "The Chromium role surface did not acknowledge its requested zoom factor."

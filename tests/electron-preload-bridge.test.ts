@@ -126,6 +126,28 @@ it("multiplexes every event method over one channel listener", () => {
   expect(ipc.listeners.size).toBe(0);
 });
 
+it("keeps each subscription independent of duplicate and throwing subscribers", () => {
+  const ipc = createIpcRenderer();
+  const api = createRionStudioPreloadApi(ipc.port);
+  const shared = vi.fn();
+  const failure = new Error("subscriber failed");
+  const throwing = vi.fn(() => { throw failure; });
+  const later = vi.fn();
+  const first = api.onRolesChanged(shared);
+  api.onRolesChanged(shared);
+  api.onRolesChanged(throwing);
+  api.onRolesChanged(later);
+  const [listener] = [...ipc.listeners];
+
+  first();
+  expect(() => listener?.({}, { method: "onRolesChanged", payload: [[]] })).toThrow(failure);
+  // The second subscription of the same function survives the first's cancellation,
+  // and a subscriber after the throwing one still observes the event.
+  expect(shared).toHaveBeenCalledOnce();
+  expect(throwing).toHaveBeenCalledOnce();
+  expect(later).toHaveBeenCalledOnce();
+});
+
 it("delivers an event only to the callbacks subscribed to that method", () => {
   const ipc = createIpcRenderer();
   const api = createRionStudioPreloadApi(ipc.port);

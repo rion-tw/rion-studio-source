@@ -3,7 +3,12 @@ import { isWorkspaceStartUrl, WORKSPACE_START_URL, workspaceStartAppearanceScrip
 import type { ChromiumRoleSessionPort } from "./chromiumRoleSessionRegistry";
 import type { ChromiumRoleSurfaceWebContentsPort } from "./chromiumRoleSurfacePorts";
 import type { AppLanguage, ResolvedTheme } from "../../shared/types";
-import { readWorkspaceWebTheme, updateWorkspaceWebTheme } from "./workspaceWebTheme";
+import {
+  notifyWorkspaceAppearanceListeners,
+  readWorkspaceWebTheme,
+  throwWorkspaceAppearanceFailures,
+  updateWorkspaceWebTheme
+} from "./workspaceWebTheme";
 
 const sessions = new WeakSet<ChromiumRoleSessionPort>();
 const contents = new Set<ChromiumRoleSurfaceWebContentsPort>();
@@ -50,8 +55,12 @@ export function observeWorkspaceStartPage(target: ChromiumRoleSurfaceWebContents
 export function updateWorkspaceStartAppearance(patch: { language?: AppLanguage; theme?: ResolvedTheme }): void {
   const languageChanged = patch.language !== undefined && language !== patch.language;
   language = patch.language ?? language;
-  if (patch.theme !== undefined) updateWorkspaceWebTheme(patch.theme);
+  const failures: unknown[] = [];
+  if (patch.theme !== undefined) {
+    try { updateWorkspaceWebTheme(patch.theme); } catch (error) { failures.push(error); }
+  }
   // EventBound: only the acknowledged language setting publishes new chrome copy.
-  if (languageChanged) for (const listener of languageListeners) listener();
+  if (languageChanged) notifyWorkspaceAppearanceListeners(languageListeners, failures);
   for (const target of contents) apply(target);
+  throwWorkspaceAppearanceFailures(failures);
 }

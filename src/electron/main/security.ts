@@ -105,7 +105,8 @@ function loopbackDevelopmentOrigin(developmentUrl: string | undefined): URL | nu
   } catch {
     throw new Error("ELECTRON_RENDERER_URL must be a valid loopback URL.");
   }
-  const loopbackHosts = new Set(["127.0.0.1", "::1", "localhost"]);
+  // WHATWG URL keeps the brackets on an IPv6 hostname: `http://[::1]` reads `[::1]`.
+  const loopbackHosts = new Set(["127.0.0.1", "[::1]", "localhost"]);
   if (
     !loopbackHosts.has(url.hostname) ||
     (url.protocol !== "http:" && url.protocol !== "https:") ||

@@ -22,6 +22,7 @@ export class GraphicsDiagnostics {
   #epoch = 0;
   #disposed = false;
   #completeRequested = false;
+  #completeInFlight = 0;
   #capturedAt: string | null = null;
   constructor(
     private readonly app: GraphicsDiagnosticsPort,
@@ -45,7 +46,10 @@ export class GraphicsDiagnostics {
   }
   readonly #onUpdate = (): void => {
     if (this.#disposed) return;
-    this.#epoch += 1;
+    // On Windows getGPUInfo("complete") collects DX12/Vulkan data and Electron
+    // emits gpu-info-update before resolving it. A pending complete query reads
+    // the GPU info current at its resolution, so this update cannot make it stale.
+    if (this.#completeInFlight === 0) this.#epoch += 1;
     try {
       this.#commit({ initialized: true,
         hardwareAcceleration: this.app.isHardwareAccelerationEnabled(),
@@ -61,6 +65,7 @@ export class GraphicsDiagnostics {
     if (!this.#status.initialized || this.#disposed) return this.snapshot();
     this.#completeRequested = false;
     const epoch = ++this.#epoch;
+    this.#completeInFlight += 1;
     try {
       const info = record(await this.app.getGPUInfo("complete"));
       if (!this.#disposed && epoch === this.#epoch) {
@@ -71,6 +76,8 @@ export class GraphicsDiagnostics {
     } catch (error) {
       if (!this.#disposed && epoch === this.#epoch) this.#commit({ complete: false,
         error: error instanceof Error ? error.message : String(error) });
+    } finally {
+      this.#completeInFlight -= 1;
     }
     return this.snapshot();
   }

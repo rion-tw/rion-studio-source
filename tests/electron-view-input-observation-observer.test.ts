@@ -42,6 +42,24 @@ describe.each(["macos", "windows"] as const)("%s exact input admission observati
     } finally { rmSync(directory, { recursive: true, force: true }); }
   });
 
+  it("keeps a failed deferred evidence write inside the observer", async () => {
+    const directory = mkdtempSync(join(tmpdir(), `rion-${platform}-input-observer-`));
+    const missing = join(directory, "removed");
+    const sample = { identity: { roleId: "role" }, bounds: { x: 0, y: 0, width: 1, height: 1 } };
+    const prototype = { resolve: vi.fn(() => ({ observe: () => sample })) } as unknown as Parameters<typeof install>[0];
+    const report = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      install(prototype, missing);
+      expect(prototype.resolve("role", 1)!.observe()).toBe(sample);
+      await new Promise<void>(accept => queueMicrotask(accept));
+      expect(report).toHaveBeenCalledWith("E2E view input observations could not be saved", expect.any(Error));
+      expect(existsSync(missing)).toBe(false);
+    } finally {
+      report.mockRestore();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("preserves unavailable attachments and does not install without an artifact path", () => {
     const prototype = { resolve: vi.fn(() => null) };
     const original = prototype.resolve;

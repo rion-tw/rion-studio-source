@@ -395,6 +395,32 @@ describe("Electron operational logger", () => {
     )).toEqual(["second", "third"]);
   });
 
+  it("captures an observation made as the last in-flight capture settles", async () => {
+    const first = deferred<unknown>();
+    let calls = 0;
+    const core = corePort(async (entries) => {
+      calls += 1;
+      if (calls === 1) return first.promise;
+      return { inserted: entries.length };
+    });
+    const logger = new ElectronOperationalLogger();
+    logger.bindCore(core.port);
+    logger.info("main", "first", "first");
+    await vi.waitFor(() => expect(core.invoke).toHaveBeenCalledOnce());
+    // Reacts to the same settlement just after the capture lane resumes.
+    void (core.invoke.mock.results[0]!.value as Promise<unknown>).then(() => {
+      logger.info("main", "tail", "tail");
+    });
+
+    first.resolve({ inserted: 1 });
+    await logger.flush();
+
+    expect(core.invoke).toHaveBeenCalledTimes(2);
+    expect(core.invoke.mock.calls[1][0].entries.map(
+      (entry: LogCaptureRecord) => entry.event
+    )).toEqual(["tail"]);
+  });
+
   it("drains admitted captures on dispose and rejects later observations", async () => {
     const capture = deferred<unknown>();
     const core = corePort(() => capture.promise);

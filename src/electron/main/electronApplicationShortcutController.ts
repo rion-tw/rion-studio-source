@@ -2,6 +2,7 @@ import type { SystemRuntimeOperationSummaryRecord } from "../../shared/generated
 import type { ApplicationShortcutCommand } from "../../shared/types";
 import { RionBridgeError } from "../ipc/errors";
 import type { RendererIdentity } from "./rendererIdentity";
+import { sameChromiumZoomFactor } from "./chromiumZoomFactor";
 
 type MaybePromise<Value> = Value | Promise<Value>;
 
@@ -151,7 +152,7 @@ export class ElectronApplicationShortcutController<
     const target = nextZoomFactor(window.webContents.getZoomFactor(), command);
     window.webContents.setZoomFactor(target);
     const observed = window.webContents.getZoomFactor();
-    if (observed !== target) {
+    if (!sameChromiumZoomFactor(observed, target)) {
       throw shortcutError(
         "ELECTRON_MAIN_WINDOW_ZOOM_NOT_APPLIED",
         "Chromium did not apply the exact main-window zoom factor."

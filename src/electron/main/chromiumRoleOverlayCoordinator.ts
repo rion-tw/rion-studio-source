@@ -467,32 +467,37 @@ export class ChromiumRoleOverlayCoordinator {
         "Core supplied duplicate overlay role identities."
       ));
     }
+    let expectedFrames: ChromiumRoleOverlayFrameIdentity[];
     try {
-      const operations = roleIds.map((roleId) => {
-        const expected = this.#surfaces.currentOverlayFrame(
-          roleId,
-          generationForRole(roleId)
-        );
-        const ready = this.#readyByRole.get(roleId);
-        if (ready && sameFrame(ready, expected)) return Promise.resolve();
-        const existing = this.#waitersByRole.get(roleId);
-        if (existing && sameFrame(existing.expected, expected)) {
-          return existing.completion.promise;
-        }
-        if (existing) {
-          existing.completion.reject(overlayError(
-            "ELECTRON_ROLE_OVERLAY_DOCUMENT_SUPERSEDED",
-            "A newer Chromium role document superseded overlay installation."
-          ));
-        }
-        const completion = deferred<void>();
-        this.#waitersByRole.set(roleId, { expected, completion });
-        return completion.promise;
-      });
-      return Promise.all(operations).then(() => undefined);
+      // Resolve every document before registering any waiter: a later role
+      // that throws must not strand an earlier role's unobserved waiter, whose
+      // eventual supersede/retire rejection would be unhandled.
+      expectedFrames = roleIds.map((roleId) => this.#surfaces.currentOverlayFrame(
+        roleId,
+        generationForRole(roleId)
+      ));
     } catch (error) {
       return Promise.reject(error);
     }
+    const operations = roleIds.map((roleId, index) => {
+      const expected = expectedFrames[index]!;
+      const ready = this.#readyByRole.get(roleId);
+      if (ready && sameFrame(ready, expected)) return Promise.resolve();
+      const existing = this.#waitersByRole.get(roleId);
+      if (existing && sameFrame(existing.expected, expected)) {
+        return existing.completion.promise;
+      }
+      if (existing) {
+        existing.completion.reject(overlayError(
+          "ELECTRON_ROLE_OVERLAY_DOCUMENT_SUPERSEDED",
+          "A newer Chromium role document superseded overlay installation."
+        ));
+      }
+      const completion = deferred<void>();
+      this.#waitersByRole.set(roleId, { expected, completion });
+      return completion.promise;
+    });
+    return Promise.all(operations).then(() => undefined);
   }
 
   refresh(

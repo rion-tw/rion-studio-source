@@ -1141,7 +1141,9 @@ export class WindowsRuntimeHostChromeController {
     try {
       const receipt = await this.#requestWorkspaceDividerPointer(event);
       this.#validateWorkspaceDividerReceipt(event, receipt);
-      this.#topologyRevision = receipt.topologyRevision;
+      // A newer Core projection can apply while this receipt is in flight; the
+      // host fence is monotonic, exactly as projection admission enforces.
+      this.#topologyRevision = Math.max(this.#topologyRevision, receipt.topologyRevision);
       if (receipt.status === "superseded" || receipt.status === "cancelled") gesture!.indicatorsRetired = true;
       gesture!.lastPointerSequence = command.pointerSequence;
       gesture!.topologyRevision = receipt.topologyRevision;

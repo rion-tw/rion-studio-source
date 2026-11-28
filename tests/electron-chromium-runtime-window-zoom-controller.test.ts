@@ -90,7 +90,57 @@ function webRecords(): Map<string, ChromiumRuntimeWebSurfaceRecord> {
   }]]);
 }
 
+// Chromium keeps zoom as log1.2(factor); getZoomFactor() is pow(1.2, level).
+function chromiumZoomReadback(factor: number): number {
+  return Math.pow(1.2, Math.log(factor) / Math.log(1.2));
+}
+
 describe("Chromium runtime-window zoom native transaction", () => {
+  it("accepts surface factors that Chromium reads back through its zoom level", async () => {
+    expect(chromiumZoomReadback(1.75)).not.toBe(1.75);
+    let roleZoom = chromiumZoomReadback(1.75);
+    const commit = vi.fn();
+    const rollback = vi.fn();
+    const prepare = vi.fn(async () => ({
+      popupSurfaceCount: 0,
+      apply: vi.fn(),
+      commit,
+      rollback
+    }));
+    const request = effect();
+    const window = windowRecord(() => false);
+    const runtimePorts = {
+      popupZoom: { prepareWindowZoomTransaction: prepare },
+      surfaces: {
+        readProjection: () => ({
+          bounds: { x: 0, y: 0, width: 100, height: 100 },
+          visible: true,
+          zoomFactor: roleZoom
+        }),
+        setZoomFactor: (_id: string, _generation: number, zoom: number) => {
+          roleZoom = chromiumZoomReadback(zoom);
+        }
+      }
+    } as unknown as ChromiumRuntimeEffectExecutorInput;
+
+    await expect(applyChromiumRuntimeWindowZoomEffect({
+      effect: request,
+      action: request.action as Extract<
+        CoreEffectRequest["action"],
+        { type: "embeddedSetRuntimeWindowZoom" }
+      >,
+      ports: runtimePorts,
+      roles: new Map([[roleId, { ...roleRecords().get(roleId)!, zoomFactor: 1.75 }]]),
+      webSurfaces: new Map(),
+      windows: new Map([[windowId, window]])
+    })).resolves.toMatchObject({ status: "applied", roleSurfaceCount: 1 });
+
+    expect(roleZoom).toBeCloseTo(1.8375);
+    expect(window.windowZoomFactor).toBe(1.05);
+    expect(commit).toHaveBeenCalledOnce();
+    expect(rollback).not.toHaveBeenCalled();
+  });
+
   it("rolls back a prepared popup transaction when role readback is stale", async () => {
     const apply = vi.fn();
     const commit = vi.fn();

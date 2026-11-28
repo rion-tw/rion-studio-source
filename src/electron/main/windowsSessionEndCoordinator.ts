@@ -63,7 +63,9 @@ export class ElectronWindowsSessionEndCoordinator {
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;
-    this.#clearDeadline();
+    // Detaching the native listener never cancels an admitted drain, so it
+    // must not cancel that drain's only liveness bound either. The deadline
+    // still clears itself when the drain reaches its terminal.
     if (this.#started) {
       this.#input.window.removeListener("query-session-end", this.#onQuerySessionEnd);
     }

@@ -295,3 +295,103 @@ fn closing_a_live_saved_window_retires_it_from_the_unclean_recovery_cohort() {
         core.shutdown();
     }
 }
+
+fn seed_running_role_tab(core: &AppCore, role_id: &str, tab_id: &str, window_id: &str) {
+    core.invoke_browser_runtime(BrowserRuntimeCommand::CreateTab {
+        tab_id: Some(tab_id.to_owned()),
+        source_id: role_id.to_owned(),
+        name: "Running role".to_owned(),
+        tab_type: "role".to_owned(),
+        workspace_id: None,
+        audio_muted: false,
+        attempt_generation: Some(format!("{tab_id}-attempt")),
+        window_id: window_id.to_owned(),
+        role_slots: test_role_slots(&[role_id]),
+        web_surfaces: Vec::new(),
+    })
+    .unwrap();
+    for state in ["launching", "running"] {
+        core.invoke_browser_runtime(BrowserRuntimeCommand::RoleTransition {
+            role_id: role_id.to_owned(),
+            runtime: "embedded".to_owned(),
+            tab_id: tab_id.to_owned(),
+            slot_id: None,
+            state: state.to_owned(),
+            launched_at: (state == "running").then(|| chrono::Utc::now().to_rfc3339()),
+        })
+        .unwrap();
+    }
+}
+
+#[test]
+fn rejected_window_close_admission_leaves_running_role_input_unfenced() {
+    for platform in ["win32", "darwin"] {
+        let (_directory, core) = core_for_runtime_contract(platform, 23);
+        core.invoke(CoreCommand::BrowserRuntimeRegister {
+            registration: chromium_registration(platform, true),
+        })
+        .unwrap();
+        let game_id = first_game_id(&core);
+        let closing_role = create_role(&core, &game_id, 1);
+        let late_role = create_role(&core, &game_id, 2);
+        let window_id = "rejected-close-window";
+        let closing_tab = uuid::Uuid::new_v4().to_string();
+        let late_tab = uuid::Uuid::new_v4().to_string();
+        seed_running_role_tab(&core, &closing_role, &closing_tab, window_id);
+        // Another operation owns the role lease, so the close queues behind it.
+        let lease = core
+            .browser_operations
+            .acquire(BrowserOperationRequest {
+                role_ids: vec![closing_role.clone()],
+                kind: "normal".to_owned(),
+            })
+            .unwrap();
+        let request = test_window_stop_request(window_id, vec![closing_tab, late_tab.clone()]);
+        let admission_core = Arc::clone(&core);
+        let admission = thread::spawn(move || admission_core.admit_embedded_window_close(request));
+        let queued_deadline = Instant::now() + Duration::from_secs(10);
+        while core.browser_operations.active_ticket_count() < 2 {
+            assert!(
+                Instant::now() < queued_deadline,
+                "{platform}: close never queued"
+            );
+            thread::yield_now();
+        }
+        // A role the queued close does not cover joins its scope, so the
+        // admission is rejected once the lease is released.
+        seed_running_role_tab(&core, &late_role, &late_tab, window_id);
+        core.browser_operations.complete(&lease.id).unwrap();
+        assert_eq!(
+            admission.join().unwrap().unwrap_err().code(),
+            "SYSTEM_WINDOW_CLOSE_SCOPE_CHANGED",
+            "{platform}"
+        );
+
+        let snapshot = core
+            .invoke_browser_runtime(BrowserRuntimeCommand::Snapshot)
+            .unwrap()
+            .snapshot;
+        assert!(
+            snapshot.roles.iter().all(|role| role.state == "running"),
+            "{platform}"
+        );
+        let diagnostics = core.macro_input_diagnostics().unwrap();
+        for role_id in [&closing_role, &late_role] {
+            assert!(
+                diagnostics
+                    .roles
+                    .iter()
+                    .filter(|role| &role.role_id == role_id)
+                    .all(|role| !role.stopping && !role.quiesced),
+                "{platform}: rejected close left {role_id} fenced: {:?}",
+                diagnostics.roles
+            );
+        }
+        assert_eq!(
+            core.browser_operations.active_ticket_count(),
+            0,
+            "{platform}"
+        );
+        core.shutdown();
+    }
+}

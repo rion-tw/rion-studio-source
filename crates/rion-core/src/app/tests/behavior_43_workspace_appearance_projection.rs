@@ -360,6 +360,127 @@ fn appkit_workspace_appearance_quarantines_uncompensated_native_projection() {
 }
 
 #[test]
+fn appkit_workspace_appearance_without_live_windows_skips_native_observation() {
+    let (_directory, core) = workspace_appearance_core("darwin");
+    // The live-workspace check ran on an earlier snapshot; a concurrent close
+    // can retire the last workspace tab before the projection reads topology.
+    let receiver = core.subscribe().unwrap();
+    let projection_core = Arc::clone(&core);
+    let projection = thread::spawn(move || {
+        let mut quarantine = None;
+        let result = projection_core.project_workspace_appearance(&mut quarantine);
+        (result, quarantine.is_some())
+    });
+    let mut actions = Vec::new();
+    while !projection.is_finished() {
+        let Ok(events) = receiver.recv_timeout(Duration::from_millis(100)) else {
+            continue;
+        };
+        for event in events {
+            let CoreEvent::CoreEffects { effects } = event else {
+                continue;
+            };
+            let results = effects
+                .into_iter()
+                .map(|effect| {
+                    actions.push(effect.action.clone());
+                    // Electron rejects an empty AppKit observation target set.
+                    CoreEffectResult {
+                        effect_id: effect.effect_id,
+                        operation_id: effect.operation_id,
+                        ok: false,
+                        value_json: None,
+                        error: Some(CoreErrorPayload {
+                            code: "ELECTRON_MACOS_APPKIT_WORKSPACE_APPEARANCE_TARGET_INVALID"
+                                .to_owned(),
+                            message: "Injected empty observation target rejection.".to_owned(),
+                        }),
+                    }
+                })
+                .collect();
+            core.dispatch_core_effect_results(results).unwrap();
+        }
+    }
+    let (result, quarantined) = projection.join().unwrap();
+    assert!(result.is_ok(), "{result:?}");
+    assert!(!quarantined);
+    assert!(actions.is_empty(), "{actions:?}");
+    core.shutdown();
+}
+
+#[test]
+fn appearance_quarantine_waits_for_the_lease_without_the_runtime_sequence() {
+    let (_directory, core) = workspace_appearance_core("darwin");
+    let role_id = create_role(&core, &first_game_id(&core), 1);
+    let workspace_id = create_mixed_divider_workspace(&core, &role_id);
+    let window_id = create_saved_window(&core, "AppKit appearance lease order");
+    launch_divider_workspace(Arc::clone(&core), &workspace_id, &window_id);
+    let observation = current_appkit_layout_event(&core, &window_id);
+
+    let (done_sender, done_receiver) = std::sync::mpsc::channel();
+    let driver_core = Arc::clone(&core);
+    thread::spawn(move || {
+        let mut holder = None;
+        let (result, _, _) = drive_async_command_with(
+            Arc::clone(&driver_core),
+            workspace_appearance_patch(16),
+            |effect| match &effect.action {
+                CoreEffectAction::EmbeddedObserveAppKitWorkspaceAppearance { .. } => {
+                    workspace_appearance_observation_result(effect, &observation)
+                }
+                CoreEffectAction::EmbeddedApplyAppKitProjection { .. } => {
+                    // The settings patch holds the embedded runtime sequence
+                    // here. A lease holder such as role stop now owns the role
+                    // lease and takes that sequence under its lease.
+                    let lease = driver_core
+                        .browser_operations
+                        .acquire(BrowserOperationRequest {
+                            role_ids: vec![role_id.clone()],
+                            kind: "normal".to_owned(),
+                        })
+                        .unwrap();
+                    let holder_core = Arc::clone(&driver_core);
+                    holder = Some(thread::spawn(move || {
+                        let _sequence = holder_core.embedded_runtime_sequence.acquire().unwrap();
+                        holder_core.browser_operations.complete(&lease.id).unwrap();
+                    }));
+                    CoreEffectResult {
+                        effect_id: effect.effect_id,
+                        operation_id: effect.operation_id,
+                        ok: false,
+                        value_json: None,
+                        error: Some(CoreErrorPayload {
+                            code: "MACOS_APPKIT_CHROMIUM_PROJECTION_COMPENSATION_FAILED".to_owned(),
+                            message: "Injected unverified appearance compensation.".to_owned(),
+                        }),
+                    }
+                }
+                _ => effect_result(effect, None),
+            },
+        );
+        holder.expect("lease holder started").join().unwrap();
+        let _ = done_sender.send(result);
+    });
+    let result = done_receiver
+        .recv_timeout(Duration::from_secs(10))
+        .unwrap_or_else(|_| panic!("appearance quarantine deadlocked against the lease holder"));
+    assert_eq!(
+        result.unwrap_err().code(),
+        "MACOS_APPKIT_CHROMIUM_PROJECTION_COMPENSATION_FAILED"
+    );
+    assert!(
+        !core
+            .browser_runtime
+            .snapshot()
+            .unwrap()
+            .windows
+            .contains_key(&window_id)
+    );
+    assert_eq!(core.browser_operations.active_ticket_count(), 0);
+    core.shutdown();
+}
+
+#[test]
 fn three_slot_workspace_dividers_update_only_their_linked_axes_and_persist_terminal_moves() {
     let (_directory, core) = workspace_appearance_core("win32");
     let game_id = first_game_id(&core);

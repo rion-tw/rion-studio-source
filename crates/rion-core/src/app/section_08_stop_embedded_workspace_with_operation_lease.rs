@@ -292,24 +292,13 @@ impl AppCore {
         self.stop_embedded_window_runtime(request, delete)
     }
 
+    /// Lock order is role lease, reload admission, window sequence, then
+    /// runtime sequence. Lease holders such as role stop take the runtime
+    /// sequence under their lease, so no caller may hold the runtime sequence
+    /// while this waits for the lease.
     fn admit_embedded_window_close(
         &self,
-        request: RuntimeWindowStopRequestRecord,
-    ) -> CoreResult<RuntimeWindowStopRequestRecord> {
-        self.admit_embedded_window_close_with_runtime_sequence(request, false)
-    }
-
-    fn admit_embedded_window_close_under_runtime_sequence(
-        &self,
-        request: RuntimeWindowStopRequestRecord,
-    ) -> CoreResult<RuntimeWindowStopRequestRecord> {
-        self.admit_embedded_window_close_with_runtime_sequence(request, true)
-    }
-
-    fn admit_embedded_window_close_with_runtime_sequence(
-        &self,
         mut request: RuntimeWindowStopRequestRecord,
-        runtime_sequence_held: bool,
     ) -> CoreResult<RuntimeWindowStopRequestRecord> {
         if request.admission_id.is_some() || !request.closing_tabs.is_empty() {
             return Ok(request);
@@ -330,9 +319,6 @@ impl AppCore {
         role_ids.sort();
         role_ids.dedup();
         self.cancel_embedded_operations(&role_ids)?;
-        for role_id in &role_ids {
-            self.macro_runtime.request_stop_role(role_id)?;
-        }
 
         let reload_role_ids = role_ids.clone();
         let mut operation_role_ids = role_ids;
@@ -367,11 +353,7 @@ impl AppCore {
 
         let admitted = (|| {
             let _window_sequence = self.embedded_window_sequence.acquire()?;
-            let _runtime_sequence = if runtime_sequence_held {
-                None
-            } else {
-                Some(self.embedded_runtime_sequence.acquire()?)
-            };
+            let _runtime_sequence = self.embedded_runtime_sequence.acquire()?;
             let current = self
                 .invoke_browser_runtime(BrowserRuntimeCommand::Snapshot)?
                 .snapshot;
@@ -414,6 +396,13 @@ impl AppCore {
                 .lock()
                 .map_err(|_| CoreError::Internal("embedded closing tab lock poisoned".to_owned()))?
                 .extend(request.tab_ids.iter().cloned());
+            // Fence input only once this close is admitted. The macro stopping
+            // fence has no owner token, so a rejected admission could not lift
+            // the fence it set without also lifting a concurrent stop's fence,
+            // and would leave a still-running role unable to run macros.
+            for role_id in closing_tabs.iter().flat_map(|tab| tab.role_ids.iter()) {
+                self.macro_runtime.request_stop_role(role_id)?;
+            }
             request.admission_id = lease.as_ref().map(|lease| lease.id.clone());
             request.closing_tabs = closing_tabs;
             Ok(request)
@@ -437,28 +426,9 @@ impl AppCore {
         request: &RuntimeWindowStopRequestRecord,
         delete: bool,
     ) -> CoreResult<()> {
-        self.stop_embedded_window_runtime_with_sequence(request, delete, false)
-    }
-
-    fn stop_embedded_window_under_runtime_sequence(
-        &self,
-        request: &RuntimeWindowStopRequestRecord,
-        delete: bool,
-    ) -> CoreResult<()> {
-        self.stop_embedded_window_runtime_with_sequence(request, delete, true)
-    }
-
-    fn stop_embedded_window_runtime_with_sequence(
-        &self,
-        request: &RuntimeWindowStopRequestRecord,
-        delete: bool,
-        runtime_sequence_held: bool,
-    ) -> CoreResult<()> {
         let admitted_request = if request.admission_id.is_some() || !request.closing_tabs.is_empty()
         {
             request.clone()
-        } else if runtime_sequence_held {
-            self.admit_embedded_window_close_under_runtime_sequence(request.clone())?
         } else {
             self.admit_embedded_window_close(request.clone())?
         };

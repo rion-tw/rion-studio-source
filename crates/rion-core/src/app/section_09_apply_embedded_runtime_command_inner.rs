@@ -1,3 +1,10 @@
+/// A failed AppKit appearance projection that must be quarantined once the
+/// embedded runtime sequence is released: its event id and projected windows.
+type WorkspaceAppearanceQuarantine = (
+    String,
+    Vec<crate::model::AppKitRuntimeWindowProjectionRecord>,
+);
+
 impl AppCore {
     fn apply_embedded_runtime_command_inner(
         &self,
@@ -477,14 +484,17 @@ impl AppCore {
         settings: GameBrowserSettingsRecord,
     ) -> CoreResult<GameBrowserSettingsRecord> {
         let _appearance_lease = self.workspace_appearance_sequence.acquire()?;
-        let _lane = self.embedded_runtime_sequence.acquire()?;
+        let lane = self.embedded_runtime_sequence.acquire()?;
         let previous = self.read_scalar_state::<GameBrowserSettingsRecord>(
             "gameBrowserSettings",
             "game browser settings are missing",
         )?;
         let settings = normalize_game_browser_settings(settings);
         validate_game_browser_settings(&settings)?;
-        self.commit_game_browser_settings(previous, settings)
+        let mut quarantine = None;
+        let committed = self.commit_game_browser_settings(previous, settings, &mut quarantine);
+        drop(lane);
+        self.finish_workspace_appearance_quarantine(committed, quarantine)
     }
 
     fn patch_game_browser_settings(
@@ -492,7 +502,7 @@ impl AppCore {
         patch: GameBrowserSettingsPatchRecord,
     ) -> CoreResult<GameBrowserSettingsRecord> {
         let _appearance_lease = self.workspace_appearance_sequence.acquire()?;
-        let _lane = self.embedded_runtime_sequence.acquire()?;
+        let lane = self.embedded_runtime_sequence.acquire()?;
         let mut settings = self.read_scalar_state::<GameBrowserSettingsRecord>(
             "gameBrowserSettings",
             "game browser settings are missing",
@@ -537,13 +547,17 @@ impl AppCore {
         if patch_effects {
             settings.effects = candidate.effects;
         }
-        self.commit_game_browser_settings(previous, settings)
+        let mut quarantine = None;
+        let committed = self.commit_game_browser_settings(previous, settings, &mut quarantine);
+        drop(lane);
+        self.finish_workspace_appearance_quarantine(committed, quarantine)
     }
 
     fn commit_game_browser_settings(
         &self,
         previous: GameBrowserSettingsRecord,
         settings: GameBrowserSettingsRecord,
+        quarantine: &mut Option<WorkspaceAppearanceQuarantine>,
     ) -> CoreResult<GameBrowserSettingsRecord> {
         let workspace_changed = previous.workspace != settings.workspace;
         let refresh_live_workspace = workspace_changed
@@ -558,7 +572,7 @@ impl AppCore {
         }
         let projection = self
             .supersede_active_workspace_divider_gestures()
-            .and_then(|()| self.project_workspace_appearance());
+            .and_then(|()| self.project_workspace_appearance(quarantine));
         if let Err(error) = projection {
             let restored = (|| {
                 let _guard = self.state_mutation_guard()?;
@@ -579,13 +593,47 @@ impl AppCore {
         Ok(settings)
     }
 
+    /// Tears down the windows whose appearance projection could not prove
+    /// native compensation. This runs after the embedded runtime sequence is
+    /// released: window-close admission waits for the role lease, and lease
+    /// holders such as role stop take that sequence under their lease.
+    fn finish_workspace_appearance_quarantine(
+        &self,
+        committed: CoreResult<GameBrowserSettingsRecord>,
+        quarantine: Option<WorkspaceAppearanceQuarantine>,
+    ) -> CoreResult<GameBrowserSettingsRecord> {
+        let Some((event_id, scope)) = quarantine else {
+            return committed;
+        };
+        match self.reconcile_appkit_projection_quarantine(&event_id, &scope) {
+            Ok(()) => committed,
+            Err(_)
+                if committed.as_ref().is_err_and(|error| {
+                    error.code() == "WORKSPACE_APPEARANCE_COMPENSATION_FAILED"
+                }) =>
+            {
+                committed
+            }
+            Err(reconciliation_error) => Err(CoreError::Domain {
+                code: "WORKSPACE_APPEARANCE_PROJECTION_INDETERMINATE",
+                message: format!(
+                    "Workspace appearance projection could not prove native compensation or isolate its window: {}",
+                    reconciliation_error.code()
+                ),
+            }),
+        }
+    }
+
     fn has_live_workspace_tabs(&self) -> CoreResult<bool> {
         Ok(self.browser_runtime.snapshot()?.windows.values().any(|window| {
             window.tabs.iter().any(|tab| !tab.workspace_slots.is_empty())
         }))
     }
 
-    fn project_workspace_appearance(&self) -> CoreResult<()> {
+    fn project_workspace_appearance(
+        &self,
+        quarantine: &mut Option<WorkspaceAppearanceQuarantine>,
+    ) -> CoreResult<()> {
         if self.platform == rion_platform::Platform::Windows {
             self.project_embedded_runtime_snapshot_without_persistence(None)?;
             return Ok(());
@@ -601,6 +649,12 @@ impl AppCore {
             .map(|window| window.window_id.clone())
             .collect::<Vec<_>>();
         window_ids.sort();
+        // The live workspace check ran before this snapshot; a concurrent
+        // close may have retired the last workspace tab. Nothing is live to
+        // project, and the native observer rejects an empty target set.
+        if window_ids.is_empty() {
+            return Ok(());
+        }
         let outcome = self.run_embedded_runtime_effect(
             "workspace-appearance-observation",
             CoreEffectAction::EmbeddedObserveAppKitWorkspaceAppearance {
@@ -695,17 +749,7 @@ impl AppCore {
         );
         if let Err(error) = native {
             if appkit_projection_failure_requires_quarantine(error.code()) {
-                self.reconcile_appkit_projection_quarantine_under_runtime_sequence(
-                    &projection_event_id,
-                    &quarantine_scope,
-                )
-                .map_err(|reconciliation_error| CoreError::Domain {
-                    code: "WORKSPACE_APPEARANCE_PROJECTION_INDETERMINATE",
-                    message: format!(
-                        "Workspace appearance projection could not prove native compensation or isolate its window: {}",
-                        reconciliation_error.code()
-                    ),
-                })?;
+                *quarantine = Some((projection_event_id, quarantine_scope));
             }
             return Err(error);
         }

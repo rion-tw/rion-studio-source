@@ -1327,35 +1327,12 @@ impl AppCore {
         Ok(receipt)
     }
 
+    /// Window-close admission waits for the role lease, so callers must not
+    /// hold the embedded runtime sequence here.
     fn reconcile_appkit_projection_quarantine(
         &self,
         event_id: &str,
         projections: &[crate::model::AppKitRuntimeWindowProjectionRecord],
-    ) -> CoreResult<()> {
-        self.reconcile_appkit_projection_quarantine_with_runtime_sequence(
-            event_id,
-            projections,
-            false,
-        )
-    }
-
-    fn reconcile_appkit_projection_quarantine_under_runtime_sequence(
-        &self,
-        event_id: &str,
-        projections: &[crate::model::AppKitRuntimeWindowProjectionRecord],
-    ) -> CoreResult<()> {
-        self.reconcile_appkit_projection_quarantine_with_runtime_sequence(
-            event_id,
-            projections,
-            true,
-        )
-    }
-
-    fn reconcile_appkit_projection_quarantine_with_runtime_sequence(
-        &self,
-        event_id: &str,
-        projections: &[crate::model::AppKitRuntimeWindowProjectionRecord],
-        runtime_sequence_held: bool,
     ) -> CoreResult<()> {
         for projection in projections {
             let window_id = projection.identity.logical_window_id.as_str();
@@ -1391,11 +1368,7 @@ impl AppCore {
                 admission_id: None,
                 closing_tabs: Vec::new(),
             };
-            if runtime_sequence_held {
-                self.stop_embedded_window_under_runtime_sequence(&request, false)?;
-            } else {
-                self.stop_embedded_window(&request, false)?;
-            }
+            self.stop_embedded_window(&request, false)?;
         }
         Ok(())
     }

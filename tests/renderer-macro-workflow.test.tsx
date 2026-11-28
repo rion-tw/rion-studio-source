@@ -202,6 +202,74 @@ describe("useMacroWorkflow", () => {
     expect(result.current.roleFilterId).toBe("role-1");
   });
 
+  it("keeps a search the copy matches through a Call step's target name", async () => {
+    const target: Macro = {
+      id: "macro-target",
+      enabled: true,
+      name: "Buff",
+      roleIds: ["role-1"],
+      shortcutSourceScope: { type: "all_execution_roles" as const },
+      repeat: { type: "once" },
+      steps: [{ id: "step-target", type: "key", code: "F2" }],
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z"
+    };
+    const source: Macro = {
+      ...target,
+      id: "macro-rotation",
+      name: "Rotation",
+      steps: [{ id: "step-call", type: "macro", macroId: target.id, callMode: "wait" }]
+    };
+    const createMacro = vi.fn().mockResolvedValue({ ...source, id: "macro-copy", name: "Rotation copy" });
+    Object.defineProperty(window, "rionStudio", { configurable: true, value: { createMacro } });
+    const { result } = renderHook(() => useMacroWorkflow({
+      beginErrorOperation: () => vi.fn(),
+      macros: [target, source],
+      t: ((key: string) => key === "copyName.suffix" ? "copy" : (en as Record<string, string>)[key] ?? key) as Translator
+    }), { wrapper: ConfirmationWrapper });
+
+    // "Rotation" matches only through its step summary ("Run macro:Buff").
+    act(() => result.current.setQuery("run macro:buff"));
+    await act(async () => result.current.handleCopyMacro(source));
+
+    expect(createMacro).toHaveBeenCalledTimes(1);
+    expect(result.current.query).toBe("run macro:buff");
+  });
+
+  it("does not clear a search typed while the copy was being created", async () => {
+    const source: Macro = {
+      id: "macro-1",
+      enabled: true,
+      name: "Buff",
+      roleIds: ["role-1"],
+      shortcutSourceScope: { type: "all_execution_roles" as const },
+      trigger: { code: "F7", ctrl: false, alt: false, shift: false, meta: false },
+      repeat: { type: "once" },
+      steps: [{ id: "step-1", type: "key", code: "F2" }],
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z"
+    };
+    let resolveCreate!: (macro: Macro) => void;
+    const createMacro = vi.fn(() => new Promise<Macro>((resolve) => { resolveCreate = resolve; }));
+    Object.defineProperty(window, "rionStudio", { configurable: true, value: { createMacro } });
+    const { result } = renderHook(() => useMacroWorkflow({
+      beginErrorOperation: () => vi.fn(),
+      macros: [source],
+      t: ((key: string) => key === "copyName.suffix" ? "copy" : (en as Record<string, string>)[key] ?? key) as Translator
+    }), { wrapper: ConfirmationWrapper });
+
+    act(() => result.current.setQuery("F7"));
+    let pending!: Promise<void>;
+    act(() => { pending = result.current.handleCopyMacro(source); });
+    act(() => result.current.setQuery("Heal"));
+    await act(async () => {
+      resolveCreate({ ...source, id: "macro-2", name: "Buff copy", trigger: undefined });
+      await pending;
+    });
+
+    expect(result.current.query).toBe("Heal");
+  });
+
   it("groups batch starts under one busy lease and blocks overlapping starts", async () => {
     const first = macro("macro-1");
     const second = macro("macro-2");

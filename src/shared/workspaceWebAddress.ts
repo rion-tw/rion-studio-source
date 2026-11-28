@@ -17,12 +17,25 @@ export function resolveWorkspaceWebAddress(value: string): string | null {
   const host = input.split(/[/?#]/u, 1)[0]!;
   const hostWithPort = /^(?:localhost|[^\s:]+\.[^\s:]+|\[[^\]]+\]):\d+$/iu.test(host);
   if (/^[a-z][a-z\d+.-]*:/iu.test(input) && !hostWithPort) return null;
-  if (!/\s/u.test(input) && (
+  if (!/\s/u.test(input) && !isNumericShorthandHost(host) && (
     /^(?:localhost)(?::\d+)?$/iu.test(host) ||
     /^\[[^\]]+\](?::\d+)?$/u.test(host) ||
     /^[^\s:@]+\.[^\s:@]+(?::\d+)?$/u.test(host)
-  )) return canonicalWorkspaceWebUrl(input);
+  )) {
+    // A dotted word the URL parser rejects (`v1.2`) is a query, not an error.
+    const destination = canonicalWorkspaceWebUrl(input);
+    if (destination) return destination;
+  }
   return canonicalWorkspaceWebUrl(`https://www.google.com/search?q=${encodeURIComponent(input)}`);
+}
+
+/**
+ * Dotted numbers other than a full IPv4 address (`3.14`, `1.5`) are queries:
+ * the URL parser would otherwise expand them into IPv4 shorthand hosts.
+ */
+function isNumericShorthandHost(host: string): boolean {
+  const hostname = host.replace(/:\d+$/u, "");
+  return /^[\d.]+$/u.test(hostname) && !/^(?:\d{1,3}\.){3}\d{1,3}$/u.test(hostname);
 }
 
 /** Local editing state follows authoritative navigation events without polling. */

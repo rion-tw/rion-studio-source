@@ -34,6 +34,11 @@ it.each([
   ["貓", "https://www.google.com/search?q=%E8%B2%93"],
   ["  cats & dogs #1+2  ", "https://www.google.com/search?q=cats%20%26%20dogs%20%231%2B2"],
   ["cats", "https://www.google.com/search?q=cats"],
+  // Dotted numbers and words the URL parser rejects are searches, not IPv4 shorthand or errors.
+  ["3.14", "https://www.google.com/search?q=3.14"],
+  ["1.5:80", "https://www.google.com/search?q=1.5%3A80"],
+  ["v1.2", "https://www.google.com/search?q=v1.2"],
+  ["192.168.1.1", "https://192.168.1.1/"],
   ["", null], ["   ", null], ["https://", null], ["https:broken", null],
   ["https://bad host/", null], ["javascript:alert(1)", null], ["file:///tmp/x", null],
   ["https://user:secret@example.com", null], ["貓".repeat(300), null]

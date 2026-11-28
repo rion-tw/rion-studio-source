@@ -323,17 +323,26 @@ export function normalizeBrowserFontFamily(value: unknown, fallback?: string): s
   }
 
   const normalized = value.replace(/\s+/g, " ").trim();
-  if (!normalized || normalized.length > 120 || hasControlCharacter(normalized)) {
+  // Core bounds a family by UTF-8 bytes, not UTF-16 units, so a long CJK name
+  // that fits 120 characters would be dropped silently when saved.
+  if (
+    !normalized ||
+    new TextEncoder().encode(normalized).byteLength > MAX_BROWSER_FONT_FAMILY_BYTES ||
+    hasControlCharacter(normalized)
+  ) {
     return fallback;
   }
 
   return normalized;
 }
 
+const MAX_BROWSER_FONT_FAMILY_BYTES = 120;
+
+/** Unicode Cc, as Core's `char::is_control`: C0, DEL, and C1 controls. */
 function hasControlCharacter(value: string): boolean {
   return [...value].some((character) => {
     const code = character.charCodeAt(0);
-    return code <= 31 || code === 127;
+    return code <= 0x1f || (code >= 0x7f && code <= 0x9f);
   });
 }
 

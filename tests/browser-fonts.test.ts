@@ -347,6 +347,14 @@ describe("browser font settings normalization", () => {
     expect(normalizeBrowserFontFamily(longFamily)).toBeUndefined();
   });
 
+  it("bounds a font family by Core's 120 UTF-8 bytes and Unicode control set", () => {
+    // 40 CJK characters are 120 bytes; 41 fit 120 UTF-16 units but not Core's bound.
+    expect(normalizeBrowserFontFamily("黑".repeat(40))).toBe("黑".repeat(40));
+    expect(normalizeBrowserFontFamily("黑".repeat(41), "Fallback")).toBe("Fallback");
+    expect(normalizeBrowserFontFamily("Bad\u0090Font", "Fallback")).toBe("Fallback");
+    expect(normalizeBrowserFontFamily("Café Sans")).toBe("Café Sans");
+  });
+
   it("keeps a validated family name with custom Google Font selections", () => {
     const customCatalogId = `custom-${"a".repeat(32)}`;
     expect(

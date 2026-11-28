@@ -933,4 +933,70 @@ describe("browser font settings", () => {
       fontSmoothingEnabled: false
     });
   });
+
+  it("does not refetch the font preview when another row saves unchanged fonts", async () => {
+    const user = userEvent.setup();
+    const getBrowserFontPreview = vi.fn(async (settings) => ({ settings, faces: [] }));
+    window.rionStudio = {
+      listBrowserFontCatalog: vi.fn(async () => catalog.map((font) => font.catalogId === "iansui"
+        ? { ...font, installed: true, cachedBytes: 1024 }
+        : font)),
+      installBrowserFont: vi.fn(),
+      removeBrowserFont: vi.fn(),
+      getBrowserFontPreview
+    } as unknown as RionStudioApi;
+    const settings = normalizeGameBrowserSettings({
+      ...DEFAULT_GAME_BROWSER_SETTINGS,
+      fonts: { ...DEFAULT_GAME_BROWSER_SETTINGS.fonts, mode: "custom", presetId: null,
+        slots: { ...DEFAULT_GAME_BROWSER_SETTINGS.fonts.slots, cjk: { source: "google", catalogId: "iansui" } } }
+    });
+    const onError = vi.fn();
+    const { rerender } = render(<SettingsHarness settings={settings} onError={onError} />);
+    await user.click(screen.getByRole("button", { name: "Customize fonts" }));
+    await waitFor(() => expect(getBrowserFontPreview).toHaveBeenCalled());
+    // Let the catalog listing settle; its cache sizes are part of the preview key.
+    await act(async () => undefined);
+    await act(async () => undefined);
+    const previewCalls = getBrowserFontPreview.mock.calls.length;
+
+    // Another row on the page saves: a new settings object with identical fonts.
+    rerender(<SettingsHarness settings={structuredClone(settings)} onError={onError} />);
+    await act(async () => undefined);
+
+    expect(getBrowserFontPreview).toHaveBeenCalledTimes(previewCalls);
+  });
+
+  it("keeps a downloaded font that the applied settings still use from being removed", async () => {
+    const user = userEvent.setup();
+    const removeBrowserFont = vi.fn();
+    window.rionStudio = {
+      listBrowserFontCatalog: vi.fn(async () => catalog.map((font) => font.catalogId === "iansui"
+        ? { ...font, installed: true, cachedBytes: 1024 }
+        : font)),
+      installBrowserFont: vi.fn(),
+      removeBrowserFont,
+      getBrowserFontPreview: vi.fn(async (settings) => ({ settings, faces: [] }))
+    } as unknown as RionStudioApi;
+    const settings = normalizeGameBrowserSettings({
+      ...DEFAULT_GAME_BROWSER_SETTINGS,
+      fonts: { ...DEFAULT_GAME_BROWSER_SETTINGS.fonts, mode: "custom", presetId: null,
+        slots: { ...DEFAULT_GAME_BROWSER_SETTINGS.fonts.slots, cjk: { source: "google", catalogId: "iansui" } } }
+    });
+    renderSettings(vi.fn(async (next) => next), settings);
+    await user.click(screen.getByRole("button", { name: "Customize fonts" }));
+    await screen.findByText("Distinctive styles");
+
+    // Swap the slot to a system font in the draft, without applying it.
+    await user.click(screen.getByRole("button", { name: "Chinese & Japanese" }));
+    const search = await screen.findByRole("textbox", {
+      name: "Search system and Google fonts for Chinese & Japanese"
+    });
+    await user.type(search, "Arial");
+    await user.click(screen.getByRole("menuitemradio", { name: "Arial · System" }));
+    await user.click(screen.getByRole("button", { name: "Advanced font management" }));
+
+    const remove = await screen.findByRole("button", { name: "Remove downloaded font" });
+    expect((remove as HTMLButtonElement).disabled).toBe(true);
+    expect(remove.getAttribute("title")).toBe("This font is currently selected.");
+  });
 });

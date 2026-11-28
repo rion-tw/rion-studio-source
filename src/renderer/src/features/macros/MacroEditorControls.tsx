@@ -255,6 +255,10 @@ export function AffixedInput({
   value,
   widthClassName
 }: AffixedInputProps): JSX.Element {
+  // An empty or sign-only entry ("", "-") is not a number yet. Committing it as
+  // 0 would make React rewrite the field to "0" mid-typing, so "-50" became 50.
+  const [draft, setDraft] = useState<{ committed: number; text: string } | null>(null);
+  const displayedValue = draft && draft.committed === value ? draft.text : value;
   return (
     <label
       className={cn(
@@ -274,8 +278,18 @@ export function AffixedInput({
         min={min}
         max={max}
         step={step}
-        value={value}
-        onChange={(event) => onChange(Number(event.target.value))}
+        value={displayedValue}
+        onChange={(event) => {
+          const text = event.target.value;
+          const parsed = text.trim() === "" ? Number.NaN : Number(text);
+          if (Number.isFinite(parsed)) {
+            setDraft(null);
+            onChange(parsed);
+          } else {
+            setDraft({ committed: value, text });
+          }
+        }}
+        onBlur={() => setDraft(null)}
         onPaste={onPaste}
         disabled={disabled}
       />

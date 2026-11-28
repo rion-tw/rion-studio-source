@@ -187,8 +187,16 @@ export function useMacroWorkflow({
       // Keep the user's role filter and sort: the copy has the same roles. A
       // search on the dropped shortcut or Hold mode would hide it, so clear only
       // a search the copy no longer matches.
-      if (query.trim() && !getMacroListItems({ macros: [copy], query, roleFilterId: "", roles, sort, t }).length) {
-        setQuery("");
+      // Match against the full catalogue so the copy's Call steps resolve to
+      // their target names, exactly as the list itself will render them.
+      const catalogue = [...macros.filter((item) => item.id !== copy.id), copy];
+      if (
+        query.trim() &&
+        !getMacroListItems({ macros: catalogue, query, roleFilterId: "", roles, sort, t })
+          .some((item) => item.id === copy.id)
+      ) {
+        // A search typed while the copy was being created is not this one.
+        setQuery((current) => current === query ? "" : current);
       }
     } catch (copyError) {
       reportError(copyError);

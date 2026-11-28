@@ -106,6 +106,39 @@ describe("macro mind map model", () => {
     });
   });
 
+  it("keeps an expanded call expanded when the editor reorders the steps", () => {
+    const child = macro({
+      id: "child",
+      name: "Child",
+      steps: [{ id: "child-key", type: "key", code: "F3" }]
+    });
+    const callStep = { id: "call", type: "macro" as const, macroId: child.id, callMode: "wait" as const };
+    const delayStep = { id: "delay", type: "delay" as const, ms: 100 };
+    const before = buildMacroMindMap({
+      expandedOccurrenceIds: new Set(),
+      form: formState({ steps: [delayStep, callStep] }),
+      macros: [macro(), child],
+      roles: [role()],
+      t
+    });
+    const expandedIds = new Set(before.expandableOccurrenceIds);
+
+    const reordered = buildMacroMindMap({
+      expandedOccurrenceIds: expandedIds,
+      form: formState({ steps: [callStep, delayStep] }),
+      macros: [macro(), child],
+      roles: [role()],
+      t
+    });
+
+    expect(reordered.nodes.find((node) => node.id === "root:step:call")?.data).toMatchObject({
+      call: { isExpanded: true }
+    });
+    expect(reordered.nodes.some((node) => (
+      node.data.kind === "macroRoot" && !node.data.isCurrent
+    ))).toBe(true);
+  });
+
   it("guards missing targets and dependency cycles without abandoning the map", () => {
     const child = macro({
       id: "child",

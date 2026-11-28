@@ -880,8 +880,10 @@
       return;
     }
     const active = activeMiddleButtonShortcut;
-    if (mouseEventButton(event) !== 1 && !active) return;
-    if (!active) return;
+    // Only the middle button's own release ends its shortcut: a left or right
+    // click while the middle button is held belongs to the page.
+    const button = mouseEventButton(event);
+    if (!active || (button !== 1 && button !== -1)) return;
     consumeShortcutEvent(event);
     consumeNextMiddleButtonAuxClick = true;
     activeMiddleButtonShortcut = null;

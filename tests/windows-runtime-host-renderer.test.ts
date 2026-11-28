@@ -504,4 +504,79 @@ describe("Windows runtime-host renderer", () => {
     enter();
     expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({ type: "revealToolbar" }));
   });
+
+  it("keeps a failed slot's Retry control across projections that leave the slot unchanged", async () => {
+    const submit = vi.fn();
+    let project!: (projection: WindowsRuntimeHostProjection) => void;
+    Object.assign(window, { rionStudioWindowsRuntimeHost: {
+      onProjection: (listener: typeof project) => { project = listener; return () => undefined; },
+      submit
+    } });
+    await import("../src/renderer/src/runtime-windows-host");
+    const record = {
+      tabId: firstTabId, slotId: "slot-1", surfaceId: "surface-1", windowId,
+      attemptGeneration: "attempt-1", loadId: "load-1", windowGeneration: 2, ownerGeneration: 1,
+      surfaceGeneration: 1, revision: 3, phase: "failed" as const, retryable: true,
+      failureLabel: "Unable to load", retryLabel: "Retry"
+    };
+    const value: WindowsRuntimeHostProjection = {
+      windowId, windowMaximized: false, windowName: "", activeTabId: firstTabId,
+      alwaysShowToolbarInFullScreen: false,
+      contentBounds: { height: 600, width: 900, x: 0, y: 40 },
+      fullscreen: false, lifecycleEpoch: 4, moveTargets: [], projectionRevision: 5,
+      tabs: [], toolbarVisible: true, topologyRevision: 8, windowGeneration: 2,
+      workspaceDividers: [],
+      workspaceSlotLoads: [{ record, bounds: { x: 0, y: 40, width: 450, height: 600 }, visible: true }]
+    };
+    const retryButton = () => document.querySelector<HTMLButtonElement>(
+      "[data-workspace-slot-status='slot-1'] button"
+    )!;
+
+    project(value);
+    const retry = retryButton();
+    retry.focus();
+    project({ ...value, projectionRevision: 6,
+      workspaceSlotLoads: [{ record, bounds: { x: 0, y: 40, width: 400, height: 560 }, visible: true }] });
+
+    expect(retryButton()).toBe(retry);
+    expect(document.activeElement).toBe(retry);
+    expect(retry.closest<HTMLElement>("[data-workspace-slot-status]")!.style.width).toBe("400px");
+    retry.click();
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
+      type: "retryWorkspaceSlot", projectionRevision: 6, record
+    }));
+    // A pressed Retry stays disabled until Core changes the slot's record.
+    project({ ...value, projectionRevision: 7 });
+    expect(retryButton().disabled).toBe(true);
+    project({ ...value, projectionRevision: 8,
+      workspaceSlotLoads: [{ record: { ...record, revision: 4, phase: "loading" }, bounds: value.workspaceSlotLoads![0].bounds, visible: true }] });
+    expect(retryButton()).toBeNull();
+    expect(document.querySelector("[data-workspace-slot-status='slot-1']")!.getAttribute("data-phase")).toBe("loading");
+    project({ ...value, projectionRevision: 9, workspaceSlotLoads: [] });
+    expect(document.querySelector("[data-workspace-slot-status]")).toBeNull();
+  });
+
+  it("announces a failed or degraded tab in the projection's language", async () => {
+    let project!: (projection: WindowsRuntimeHostProjection) => void;
+    Object.assign(window, { rionStudioWindowsRuntimeHost: {
+      onProjection: (listener: typeof project) => { project = listener; return () => undefined; },
+      submit: vi.fn()
+    } });
+    await import("../src/renderer/src/runtime-windows-host");
+    project({
+      windowId, windowMaximized: false, windowName: "", activeTabId: firstTabId,
+      alwaysShowToolbarInFullScreen: false, appearance: { language: "zh-TW", theme: "light" },
+      contentBounds: { height: 600, width: 900, x: 0, y: 40 },
+      fullscreen: false, lifecycleEpoch: 4, moveTargets: [], projectionRevision: 5,
+      tabs: [
+        { tabId: firstTabId, name: "角色A", active: true, hidden: false, audioMuted: false, phase: "failed" },
+        { tabId: secondTabId, name: "角色B", active: false, hidden: false, audioMuted: false, phase: "degraded" }
+      ],
+      toolbarVisible: true, topologyRevision: 8, windowGeneration: 2, workspaceDividers: []
+    });
+
+    const labels = [...document.querySelectorAll("[data-runtime-tab-status]")]
+      .map((status) => status.getAttribute("aria-label"));
+    expect(labels).toEqual(["角色A, 無法啟動分頁。選取以重試。", "角色B, 部分功能目前無法使用。"]);
+  });
 });

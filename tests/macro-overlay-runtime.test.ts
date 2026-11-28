@@ -370,6 +370,59 @@ describe("shell-neutral macro overlay runtime", () => {
     expect(pageEvents).toEqual(["mousedown", "mouseup", "auxclick"]);
   });
 
+  it("keeps a held middle-button shortcut active across another button's click", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.tabIndex = 0;
+    document.body.append(canvas);
+    canvas.focus();
+    const macros = [{
+      activationMode: "hold",
+      enabled: true,
+      id: "middle-held",
+      name: "Middle held",
+      steps: [],
+      trigger: { alt: false, button: "middle", ctrl: false, meta: false, shift: false }
+    }];
+    const requests: OverlayRequest[] = [];
+    const binding = vi.fn(async (request: OverlayRequest) => {
+      requests.push(request);
+      return { macros, shortcutMacroIds: macros.map((macro) => macro.id), statuses: [] };
+    });
+    Object.assign(binding, { macroKeyObserved: vi.fn(async () => undefined) });
+    (window as unknown as Record<string, unknown>).rionStudioMacroOverlay = binding;
+    (0, eval)(await overlayRuntimeSource());
+    await vi.waitFor(() => expect(binding).toHaveBeenCalledWith({ type: "list" }));
+    canvas.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, composed: true }));
+    const pageEvents: string[] = [];
+    for (const type of ["mousedown", "mouseup"]) {
+      canvas.addEventListener(type, (event) => pageEvents.push(`${type}:${(event as MouseEvent).button}`));
+    }
+    const holdReleases = () => requests.filter((request) =>
+      request.type === "hold-release" && request.macroId === "middle-held"
+    ).length;
+
+    canvas.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 1, cancelable: true }));
+    await vi.waitFor(() => expect(requests.some((request) =>
+      request.type === "hold-start" && request.macroId === "middle-held"
+    )).toBe(true));
+    // A left click while the middle button is held is the game's input.
+    expect(canvas.dispatchEvent(new MouseEvent("mousedown", {
+      bubbles: true, button: 0, cancelable: true
+    }))).toBe(true);
+    expect(canvas.dispatchEvent(new MouseEvent("mouseup", {
+      bubbles: true, button: 0, cancelable: true
+    }))).toBe(true);
+    await Promise.resolve();
+    expect(holdReleases()).toBe(0);
+    expect(pageEvents).toEqual(["mousedown:0", "mouseup:0"]);
+
+    expect(canvas.dispatchEvent(new MouseEvent("mouseup", {
+      bubbles: true, button: 1, cancelable: true
+    }))).toBe(false);
+    await vi.waitFor(() => expect(holdReleases()).toBe(1));
+    expect(pageEvents).toEqual(["mousedown:0", "mouseup:0"]);
+  });
+
   it("preserves coordinate, shortcut, hold-release, canvas, editable, and dense queue behavior", async () => {
     await installCoordinateModuleUrl();
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });

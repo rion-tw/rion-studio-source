@@ -266,7 +266,6 @@ function addMacroOccurrence(options: AddMacroOccurrenceOptions): void {
       ? createMacroCallData({
           expandedOccurrenceIds,
           expandableOccurrenceIds,
-          index,
           macroById,
           occurrenceId,
           step,
@@ -335,7 +334,6 @@ function addMacroOccurrence(options: AddMacroOccurrenceOptions): void {
 function createMacroCallData({
   expandedOccurrenceIds,
   expandableOccurrenceIds,
-  index,
   macroById,
   occurrenceId,
   step,
@@ -344,7 +342,6 @@ function createMacroCallData({
 }: {
   expandedOccurrenceIds: ReadonlySet<string>;
   expandableOccurrenceIds: string[];
-  index: number;
   macroById: ReadonlyMap<string, MacroDefinition>;
   occurrenceId: string;
   step: Extract<MacroStep, { type: "macro" }>;
@@ -352,7 +349,9 @@ function createMacroCallData({
   visitedMacroIds: ReadonlySet<string>;
 }): MacroStepNodeData["call"] {
   const target = macroById.get(step.macroId);
-  const callOccurrenceId = `${occurrenceId}/call:${step.id}:${index}:${step.macroId}`;
+  // Keyed by the step's identity, not its position, so an expanded call stays
+  // expanded while the editor reorders, inserts, or removes other steps.
+  const callOccurrenceId = `${occurrenceId}/call:${step.id}:${step.macroId}`;
   const warnings = target ? getMacroWarnings(target, t) : [t("mindMap.warning.missingMacro")];
   if (target && visitedMacroIds.has(step.macroId)) {
     warnings.push(t("mindMap.warning.cycle"));

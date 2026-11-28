@@ -67,6 +67,7 @@ export function BrowserFontsSettingsRows({
   const isDirty = JSON.stringify(normalizeGameBrowserSettings(draft)) !== JSON.stringify(savedSettings);
   const selectedGoogleFonts = getSelectedBrowserGoogleFonts(draft);
   const selectedCatalogIds = selectedGoogleFonts.map((selection) => selection.catalogId);
+  const savedCatalogIds = new Set(getSelectedBrowserGoogleFonts(savedSettings).map((selection) => selection.catalogId));
   const installedCatalogIds = new Set(catalog.filter((font) => font.installed).map((font) => font.catalogId));
   const missingGoogleFonts = selectedGoogleFonts.filter(
     (selection) => !installedCatalogIds.has(selection.catalogId)
@@ -89,12 +90,15 @@ export function BrowserFontsSettingsRows({
     setSavedSettings(normalized);
     // Other rows on this page save the same settings object. Keep an unapplied
     // font draft and only adopt their font-smoothing choice.
-    setDraft((current) => JSON.stringify(current.fonts) === JSON.stringify(previousSavedFonts)
-      ? normalized
-      : {
-          ...normalized,
-          fonts: { ...current.fonts, fontSmoothingEnabled: normalized.fonts.fontSmoothingEnabled }
-        });
+    setDraft((current) => {
+      const nextFonts = JSON.stringify(current.fonts) === JSON.stringify(previousSavedFonts)
+        ? normalized.fonts
+        : { ...current.fonts, fontSmoothingEnabled: normalized.fonts.fontSmoothingEnabled };
+      // An unrelated save must not hand the preview effect a new fonts object:
+      // that would re-download and re-decode every preview face.
+      const fonts = JSON.stringify(nextFonts) === JSON.stringify(current.fonts) ? current.fonts : nextFonts;
+      return { ...normalized, fonts };
+    });
   }, [settings]);
 
   useEffect(() => {
@@ -622,7 +626,10 @@ export function BrowserFontsSettingsRows({
                 ) : (
                   <div className="browser-font-cache-grid grid gap-2">
                     {installedFonts.map((font) => {
-                      const isSelected = selectedCatalogIds.includes(font.catalogId);
+                      // The applied settings still use a font the draft swapped out;
+                      // removing it would silently strip it from running roles.
+                      const isSelected = selectedCatalogIds.includes(font.catalogId) ||
+                        savedCatalogIds.has(font.catalogId);
                       return (
                         <div key={font.catalogId} className="flex min-w-0 items-center justify-between gap-2 rounded-md bg-muted/20 px-2.5 py-2">
                           <div className="min-w-0">

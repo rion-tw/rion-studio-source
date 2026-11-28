@@ -229,7 +229,9 @@ export function PortableImportDialog({
               </p>
               <ul className="app-scroll-region max-h-36 space-y-1 overflow-auto text-control text-muted-foreground">
                 {selectedWarnings.map((warning, index) => (
-                  <li key={`${warning.code}-${warning.itemName ?? index}`}>
+                  // Core repeats code + itemName (one per same-named tab or role), so
+                  // the position keeps sibling keys unique; the rows hold no state.
+                  <li key={`${index}-${warning.code}-${warning.itemName ?? ""}`}>
                     {formatPortableWarning(warning, t)}
                   </li>
                 ))}

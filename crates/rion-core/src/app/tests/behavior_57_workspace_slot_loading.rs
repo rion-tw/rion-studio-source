@@ -165,3 +165,98 @@ fn workspace_slot_effects_are_event_bound() {
         crate::model::OperationCompletionPolicy::EventBound
     );
 }
+
+#[test]
+fn failed_workspace_slot_retry_effect_keeps_the_failed_slot_retryable() {
+    for platform in ["darwin", "win32"] {
+        let (_directory, core) = chromium_web_core(platform);
+        let workspace = create_web_only_workspace(&core, "Retry effect failure");
+        let (result, actions) = drive_command(
+            Arc::clone(&core),
+            web_workspace_launch(&workspace, "slot-retry-failure-window"),
+            None,
+        );
+        result.unwrap();
+        let tab = actions
+            .iter()
+            .find_map(|action| match action {
+                CoreEffectAction::EmbeddedCreateTab { tab } => Some(tab),
+                _ => None,
+            })
+            .unwrap();
+        let snapshot = core.browser_runtime.snapshot().unwrap();
+        let window = &snapshot.windows[&tab.target.window_id];
+        let loading = core
+            .report_workspace_slot_load(crate::model::WorkspaceSlotLoadRecord {
+                tab_id: tab.tab_id.clone(),
+                slot_id: tab.slots[0].slot_id.clone(),
+                surface_id: tab.slots[0].role.id.clone(),
+                window_id: tab.target.window_id.clone(),
+                attempt_generation: tab.attempt_generation.clone().unwrap(),
+                load_id: tab.attempt_generation.clone().unwrap(),
+                window_generation: window.window_generation,
+                owner_generation: 0,
+                surface_generation: 0,
+                revision: 0,
+                phase: "loading".to_owned(),
+                retryable: false,
+                loading_label: None,
+                failure_label: None,
+                retry_label: None,
+            })
+            .unwrap()
+            .unwrap();
+        let failed = core
+            .report_workspace_slot_load(crate::model::WorkspaceSlotLoadRecord {
+                phase: "failed".to_owned(),
+                surface_generation: 1,
+                retryable: true,
+                ..loading
+            })
+            .unwrap()
+            .unwrap();
+
+        let (rejected, _, _) = drive_async_command_with(
+            Arc::clone(&core),
+            CoreCommand::WorkspaceSlotRetry {
+                record: failed.clone(),
+            },
+            |effect| {
+                if matches!(
+                    effect.action,
+                    CoreEffectAction::EmbeddedRetryWorkspaceSlot { .. }
+                ) {
+                    CoreEffectResult {
+                        effect_id: effect.effect_id,
+                        operation_id: effect.operation_id,
+                        ok: false,
+                        value_json: None,
+                        error: Some(CoreErrorPayload {
+                            code: "WORKSPACE_SLOT_RETRY_REJECTED".to_owned(),
+                            message: "Injected retry rejection.".to_owned(),
+                        }),
+                    }
+                } else {
+                    effect_result(effect, None)
+                }
+            },
+        );
+        assert!(rejected.is_err(), "{platform}");
+
+        let (retried, effects, _) = drive_async_command(
+            Arc::clone(&core),
+            CoreCommand::WorkspaceSlotRetry {
+                record: failed.clone(),
+            },
+            None,
+        );
+        assert_eq!(retried.unwrap(), json!(true), "{platform}");
+        assert!(
+            effects.iter().any(|action| matches!(
+                action,
+                CoreEffectAction::EmbeddedRetryWorkspaceSlot { .. }
+            ))
+        );
+        core.shutdown();
+    }
+}

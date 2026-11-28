@@ -550,3 +550,30 @@ fn extension_permission_backfill_preserves_complete_catalogue_and_is_durable() {
         restarted.shutdown();
     }
 }
+
+#[test]
+fn extension_cancellation_tombstones_are_consumed_and_stale_cancels_stay_accepted() {
+    let (_directory, core) = core_for_platform_contract("darwin", 23);
+    let cancel = |operation_id: &str| {
+        core.extensions_command(crate::model::ExtensionCommand::Cancel {
+            operation_id: operation_id.to_owned(),
+        })
+    };
+    // The renderer cancels stale and already-terminal operation IDs on teardown.
+    for _ in 0..300 {
+        cancel(&uuid::Uuid::new_v4().to_string()).unwrap();
+    }
+    assert!(core.extensions.lock().unwrap().cancelled.len() <= 256);
+
+    let early = uuid::Uuid::new_v4().to_string();
+    cancel(&early).unwrap();
+    let error = core
+        .extensions_command(crate::model::ExtensionCommand::Prepare {
+            id: "a".repeat(32),
+            operation_id: early.clone(),
+        })
+        .unwrap_err();
+    assert_eq!(error.code(), "EXTENSIONS_CANCELLED");
+    assert!(!core.extensions.lock().unwrap().cancelled.contains(&early));
+    core.shutdown();
+}

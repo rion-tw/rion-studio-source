@@ -9,8 +9,10 @@ fn window_memory_bounds_valid(bounds: &crate::model::StatePixelBoundsRecord) -> 
         && bounds.height >= 150
         && bounds.width <= WINDOW_MEMORY_MAX_COORDINATE
         && bounds.height <= WINDOW_MEMORY_MAX_COORDINATE
-        && bounds.x.abs() <= WINDOW_MEMORY_MAX_COORDINATE
-        && bounds.y.abs() <= WINDOW_MEMORY_MAX_COORDINATE
+        // `unsigned_abs` keeps `i32::MIN` (reachable from deserialized input)
+        // out of range instead of overflowing `abs`.
+        && bounds.x.unsigned_abs() <= WINDOW_MEMORY_MAX_COORDINATE.unsigned_abs()
+        && bounds.y.unsigned_abs() <= WINDOW_MEMORY_MAX_COORDINATE.unsigned_abs()
 }
 
 fn window_memory_source_key_valid(key: &str) -> bool {

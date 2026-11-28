@@ -34,8 +34,6 @@ impl AppCore {
             || format!("role-stop:{role_id}:{}", uuid::Uuid::new_v4()),
             str::to_owned,
         );
-        let reload_admission =
-            self.supersede_controlled_role_reloads(&[role_id.to_owned()], "tabStop")?;
         self.cancel_embedded_operations(&[role_id.to_owned()])?;
         let lease = acquire_operation_lease
             .then(|| {
@@ -45,6 +43,19 @@ impl AppCore {
                 })
             })
             .transpose()?;
+        // Lock order is role lease before reload admission. A lease holder such
+        // as delete or browser-data clear stops the role under its lease, so
+        // waiting for the lease while holding admission would deadlock with it.
+        let reload_admission =
+            match self.supersede_controlled_role_reloads(&[role_id.to_owned()], "tabStop") {
+                Ok(admission) => admission,
+                Err(error) => {
+                    if let Some(lease) = lease.as_ref() {
+                        let _ = self.browser_operations.abort(&lease.id);
+                    }
+                    return Err(error);
+                }
+            };
         let result = (|| {
             let logical_close = if close_role_tab {
                 match (initial_tab_id.as_deref(), initial_window_id.as_deref()) {

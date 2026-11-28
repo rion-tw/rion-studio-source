@@ -195,12 +195,30 @@ impl AppCore {
             loads.insert(key, next.clone());
             next
         };
-        self.run_effect_plan(vec![effect_step(
+        let retry_load_id = next.load_id.clone();
+        if let Err(error) = self.run_effect_plan(vec![effect_step(
             &record.tab_id,
             CoreEffectAction::EmbeddedRetryWorkspaceSlot { record: next },
             EMBEDDED_ROLE_LOAD_DEADLINE,
             None,
-        )])?;
+        )]) {
+            // A failed retry effect is a failed retry: without this, the Core-minted
+            // loading record has no event left to settle it and the stale failed
+            // record can no longer be retried. Restore the failed, retryable record
+            // unless a newer authoritative load event already replaced this retry.
+            let _lane = self.embedded_runtime_sequence.acquire()?;
+            let mut loads = self
+                .workspace_slot_loads
+                .lock()
+                .map_err(|_| CoreError::Internal("slot load state poisoned".to_owned()))?;
+            let key = (record.tab_id.clone(), record.slot_id.clone());
+            if loads.get(&key).is_some_and(|current| {
+                current.load_id == retry_load_id && current.phase == "loading"
+            }) {
+                loads.insert(key, record);
+            }
+            return Err(error);
+        }
         Ok(true)
     }
 

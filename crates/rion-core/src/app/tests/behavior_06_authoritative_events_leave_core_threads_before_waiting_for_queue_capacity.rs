@@ -443,6 +443,65 @@
     }
 
     #[test]
+    fn unresolvable_legacy_chrome_import_stays_pending_without_aborting_other_recoveries() {
+        let (directory, core) = core();
+        let game_id = first_game_id(&core);
+        let broken_role_id = create_role(&core, &game_id, 1);
+        let healthy_role_id = create_role(&core, &game_id, 2);
+        let broken_browser = directory
+            .path()
+            .join("roles")
+            .join(&broken_role_id)
+            .join("browser");
+        fs::create_dir_all(&broken_browser).unwrap();
+        fs::write(broken_browser.join(".rion-session-choice"), b"short").unwrap();
+        let mut transfers = Vec::new();
+        for (journal_id, role_id) in [
+            ("chrome-recovery-a-broken", &broken_role_id),
+            ("chrome-recovery-b-healthy", &healthy_role_id),
+        ] {
+            let transaction_id = uuid::Uuid::new_v4().to_string();
+            let transfer = directory
+                .path()
+                .join(".session-transfers")
+                .join(&transaction_id);
+            fs::create_dir_all(&transfer).unwrap();
+            fs::write(transfer.join("backup.enc"), b"encrypted-backup-fixture").unwrap();
+            core.with_runtime(|runtime| {
+                runtime.state.put_operation_journal(OperationJournalRecord {
+                    id: journal_id.to_owned(),
+                    kind: "chrome_profile_import_v2".to_owned(),
+                    phase: "applying".to_owned(),
+                    payload: json!({
+                        "roleId": role_id,
+                        "transactionId": transaction_id,
+                        "launchUrl": "https://example.com/play",
+                        "createdRole": false
+                    }),
+                })
+            })
+            .unwrap();
+            transfers.push(transfer);
+        }
+
+        let (result, actions) = drive_chrome_import_recovery(Arc::clone(&core), false);
+        assert_eq!(result.unwrap(), json!({ "recovered": 1, "pending": 1 }));
+        assert!(actions.iter().any(|action| matches!(
+            action,
+            CoreEffectAction::ChromeProfileImportRollback { role_id: current, .. }
+                if current == &healthy_role_id
+        )));
+        let journals = core
+            .with_runtime(|runtime| runtime.state.operation_journals())
+            .unwrap();
+        assert_eq!(journals.len(), 1);
+        assert_eq!(journals[0].id, "chrome-recovery-a-broken");
+        assert!(transfers[0].join("backup.enc").is_file());
+        assert!(!transfers[1].exists());
+        core.shutdown();
+    }
+
+    #[test]
     fn runtime_game_window_save_accepts_a_detached_live_window_without_a_core_shell() {
         for platform in ["darwin", "win32"] {
             let (_directory, core) = core_for_platform(platform);

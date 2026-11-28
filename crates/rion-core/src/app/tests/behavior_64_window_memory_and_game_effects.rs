@@ -81,6 +81,31 @@ fn main_window_memory_is_validated_and_exposed_in_the_state_snapshot() {
 }
 
 #[test]
+fn window_memory_rejects_minimum_integer_coordinates_without_overflow() {
+    for (x, y) in [(i32::MIN, 0), (0, i32::MIN), (i32::MIN, i32::MIN)] {
+        let bounds = crate::model::StatePixelBoundsRecord { x, y, width: 800, height: 600 };
+        assert!(!window_memory_bounds_valid(&bounds), "{x},{y}");
+    }
+    let (_directory, core) = core_for_runtime_contract("win32", 23);
+    let error = core
+        .invoke(CoreCommand::MainWindowMemoryReplace {
+            record: crate::model::MainWindowMemoryRecord {
+                bounds: crate::model::StatePixelBoundsRecord {
+                    x: i32::MIN,
+                    y: 0,
+                    width: 800,
+                    height: 600,
+                },
+                maximized: false,
+            },
+        })
+        .unwrap_err();
+    assert_eq!(error.code(), "CORE_INPUT_INVALID");
+    assert!(core.window_memory().unwrap().main_window.is_none());
+    core.shutdown();
+}
+
+#[test]
 fn window_memory_normalization_drops_invalid_and_duplicate_sources_and_caps_its_size() {
     let entry = |key: &str, zoom: f64| crate::model::SourceWindowMemoryRecord {
         key: key.to_owned(),

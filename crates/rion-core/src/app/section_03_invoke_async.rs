@@ -671,7 +671,15 @@ impl AppCore {
                 let legacy_paths = if v23_chromium {
                     None
                 } else {
-                    Some(self.resolve_role_paths(role_id)?)
+                    // One unresolvable journal stays pending; it must not abort
+                    // recovery of the remaining journals.
+                    match self.resolve_role_paths(role_id) {
+                        Ok(paths) => Some(paths),
+                        Err(_) => {
+                            pending += 1;
+                            continue;
+                        }
+                    }
                 };
                 let webview2_user_data_dir = transaction_identity
                     .as_ref()

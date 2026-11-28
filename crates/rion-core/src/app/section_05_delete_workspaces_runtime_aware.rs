@@ -423,7 +423,15 @@ impl AppCore {
             }
         };
         let operation_id = format!("role-browser-clear-{}", uuid::Uuid::new_v4());
-        let role_paths = crate::role_browser_data::paths(&self.user_data_dir, &role_id)?;
+        // A malformed session-choice marker fails path resolution after the lease
+        // was admitted; release it like every other pre-mutation failure.
+        let role_paths = match crate::role_browser_data::paths(&self.user_data_dir, &role_id) {
+            Ok(paths) => paths,
+            Err(error) => {
+                let _ = self.browser_operations.abort(&lease.id);
+                return Err(error);
+            }
+        };
         let journal = OperationJournalRecord {
             id: operation_id.clone(),
             kind: "role_browser_data_clear_v1".to_owned(),

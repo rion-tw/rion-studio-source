@@ -537,19 +537,18 @@ impl AppCore {
         // explicit restore can reconstruct them. They are not members of the current crash
         // recovery cohort. Retain the shell-authored live set and add only the windows that
         // this visible UI action actually touched.
-        let mut live_window_ids = self
-            .runtime_restore_session()?
-            .live_window_ids
-            .unwrap_or_default();
-        live_window_ids.extend(window_ids.iter().cloned());
-        live_window_ids.sort();
-        live_window_ids.dedup();
-        let focused_window_id = window_ids
-            .iter()
-            .rev()
-            .find(|window_id| live_window_ids.contains(window_id))
-            .cloned();
+        // Read the live set inside the serialized update: a pre-read would let a
+        // concurrent window-close retirement be overwritten with stale membership.
         self.update_runtime_restore_session(|session| {
+            let mut live_window_ids = session.live_window_ids.take().unwrap_or_default();
+            live_window_ids.extend(window_ids.iter().cloned());
+            live_window_ids.sort();
+            live_window_ids.dedup();
+            let focused_window_id = window_ids
+                .iter()
+                .rev()
+                .find(|window_id| live_window_ids.contains(window_id))
+                .cloned();
             session.schema_version = 2;
             session.session_generation = session.session_generation.saturating_add(1);
             session.clean_exit = false;

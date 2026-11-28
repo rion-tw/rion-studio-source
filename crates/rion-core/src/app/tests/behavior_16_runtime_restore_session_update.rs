@@ -143,3 +143,52 @@ fn fatal_cleanup_submission_cannot_overtake_a_prior_clean_replace_waiting_for_st
     );
     core.shutdown();
 }
+
+#[test]
+fn marking_ui_windows_live_cannot_resurrect_a_concurrently_retired_window() {
+    let (_directory, core) = core();
+    core.update_runtime_restore_session(|session| {
+        session.live_window_ids = Some(vec!["window-1".to_owned(), "window-3".to_owned()]);
+    })
+    .unwrap();
+
+    let (retire_entered_sender, retire_entered_receiver) = std::sync::mpsc::channel();
+    let (release_retire_sender, release_retire_receiver) = std::sync::mpsc::channel::<()>();
+    let retire_core = Arc::clone(&core);
+    let retire = thread::spawn(move || {
+        retire_core
+            .update_runtime_restore_session(|session| {
+                if let Some(live) = session.live_window_ids.as_mut() {
+                    live.retain(|window_id| window_id != "window-3");
+                }
+                retire_entered_sender.send(()).unwrap();
+                release_retire_receiver.recv().unwrap();
+            })
+            .unwrap();
+    });
+    retire_entered_receiver.recv().unwrap();
+
+    let (submitted_sender, submitted_receiver) = std::sync::mpsc::channel();
+    core.runtime_restore_session_mutations
+        .set_submission_hook(Some(Arc::new(move |ticket| {
+            let _ = submitted_sender.send(ticket);
+        })));
+    let mark_core = Arc::clone(&core);
+    let mark = thread::spawn(move || {
+        mark_core
+            .mark_runtime_ui_windows_live(&["window-1".to_owned()])
+            .unwrap();
+    });
+    // The marker is queued behind the retirement before it is released.
+    submitted_receiver.recv().unwrap();
+    release_retire_sender.send(()).unwrap();
+    retire.join().unwrap();
+    mark.join().unwrap();
+    core.runtime_restore_session_mutations
+        .set_submission_hook(None);
+
+    let session = core.runtime_restore_session().unwrap();
+    assert_eq!(session.live_window_ids, Some(vec!["window-1".to_owned()]));
+    assert_eq!(session.last_focused_window_id.as_deref(), Some("window-1"));
+    core.shutdown();
+}

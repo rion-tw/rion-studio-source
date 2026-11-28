@@ -293,10 +293,17 @@ impl AppCore {
         event: &crate::model::BrowserWorkspaceDividerPointerRecord,
     ) -> CoreResult<crate::model::BrowserWorkspaceDividerPointerReceiptRecord> {
         let gesture = self.exact_workspace_divider_gesture(event)?;
-        let (_window, tab) = self.exact_workspace_divider_tab(
-            event,
-            gesture.current_topology_revision,
-        )?;
+        // A topology that moved on without this gesture (window zoom, placement,
+        // tab close) terminalizes the exact gesture instead of stranding it; a
+        // stranded gesture would reject every later Start on this divider.
+        let (_window, tab) =
+            match self.exact_workspace_divider_tab(event, gesture.current_topology_revision) {
+                Ok(exact) => exact,
+                Err(error) => {
+                    let code = error.code().to_owned();
+                    return self.supersede_workspace_divider_gesture(event, gesture, &code);
+                }
+            };
         if tab.workspace_slots != gesture.workspace_slots {
             return self.supersede_workspace_divider_gesture(
                 event,
@@ -414,7 +421,13 @@ impl AppCore {
     ) -> CoreResult<crate::model::BrowserWorkspaceDividerPointerReceiptRecord> {
         let gesture = self.exact_workspace_divider_gesture(event)?;
         let (window, tab) =
-            self.exact_workspace_divider_tab(event, gesture.current_topology_revision)?;
+            match self.exact_workspace_divider_tab(event, gesture.current_topology_revision) {
+                Ok(exact) => exact,
+                Err(error) => {
+                    let code = error.code().to_owned();
+                    return self.supersede_workspace_divider_gesture(event, gesture, &code);
+                }
+            };
         let persistence = if tab.workspace_slots == gesture.workspace_slots {
             self.persist_workspace_divider_window(&window)
         } else {
@@ -464,9 +477,8 @@ impl AppCore {
             .collect::<Vec<_>>();
         {
             let _guard = self.state_mutation_guard()?;
-            let state = self.read_typed_snapshot()?;
-            if !state
-                .game_windows
+            if !self
+                .read_typed_state_collection::<StateGameWindowRecord>("gameWindows")?
                 .iter()
                 .any(|saved| saved.id == window.window_id)
             {

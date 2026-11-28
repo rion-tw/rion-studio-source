@@ -115,7 +115,9 @@ impl AppCore {
                     .extensions
                     .lock()
                     .map_err(|_| CoreError::Internal("Extension lock poisoned".to_owned()))?;
-                if runtime.cancelled.contains(operation_id) {
+                // A cancel that arrived before Prepare is a one-shot tombstone:
+                // consume it so terminal operation IDs do not accumulate.
+                if runtime.cancelled.remove(operation_id) {
                     return Err(CoreError::Domain {
                         code: "EXTENSIONS_CANCELLED",
                         message: "Extension installation cancelled.".to_owned(),
@@ -188,10 +190,11 @@ impl AppCore {
                 if !runtime.downloads.contains_key(&operation_id)
                     && !runtime.prepared.contains_key(&operation_id)
                 {
+                    // The renderer cancels stale or already-terminal operation IDs,
+                    // so these tombstones are mostly dead. Bound them by dropping the
+                    // old generation instead of failing every later Cancel.
                     if runtime.cancelled.len() >= 256 {
-                        return Err(CoreError::InvalidInput(
-                            "Extension cancellation capacity reached".to_owned(),
-                        ));
+                        runtime.cancelled.clear();
                     }
                     runtime.cancelled.insert(operation_id.clone());
                 }

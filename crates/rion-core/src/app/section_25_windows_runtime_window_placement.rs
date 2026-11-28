@@ -82,8 +82,9 @@ impl AppCore {
         }
         // Like other runtime UI actions, placement of an unsaved live window
         // updates Core topology without creating a saved Game Window definition.
-        let state = self.read_typed_snapshot()?;
-        let Some(saved) = state.game_windows.iter()
+        let game_windows =
+            self.read_typed_state_collection::<StateGameWindowRecord>("gameWindows")?;
+        let Some(saved) = game_windows.iter()
             .find(|window| window.id == event.window_id) else {
                 // It still becomes its launch sources' remembered placement.
                 if let Some(window) = self.browser_runtime.snapshot()?.windows.get(&event.window_id)

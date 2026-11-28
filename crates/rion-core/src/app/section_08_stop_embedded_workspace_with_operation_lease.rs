@@ -62,8 +62,6 @@ impl AppCore {
             || format!("workspace-stop:{workspace_id}:{}", uuid::Uuid::new_v4()),
             str::to_owned,
         );
-        let reload_admission =
-            self.supersede_controlled_role_reloads(&initial_role_ids, "tabStop")?;
         self.cancel_embedded_operations(&initial_role_ids)?;
         let lease = acquire_operation_lease
             .then(|| {
@@ -75,6 +73,18 @@ impl AppCore {
                 })
             })
             .transpose()?;
+        // Lease before reload admission, matching lease holders that stop under
+        // their lease (workspace delete); the reverse order deadlocks with them.
+        let reload_admission =
+            match self.supersede_controlled_role_reloads(&initial_role_ids, "tabStop") {
+                Ok(admission) => admission,
+                Err(error) => {
+                    if let Some(lease) = lease.as_ref() {
+                        let _ = self.browser_operations.abort(&lease.id);
+                    }
+                    return Err(error);
+                }
+            };
         let result = (|| {
             let logical_close = match (initial_tab_id.as_deref(), initial_window_id.as_deref()) {
                 (Some(tab_id), Some(window_id)) => self.prepare_runtime_logical_close(
@@ -319,12 +329,12 @@ impl AppCore {
             .collect::<Vec<_>>();
         role_ids.sort();
         role_ids.dedup();
-        let reload_admission = self.supersede_controlled_role_reloads(&role_ids, "windowClose")?;
         self.cancel_embedded_operations(&role_ids)?;
         for role_id in &role_ids {
             self.macro_runtime.request_stop_role(role_id)?;
         }
 
+        let reload_role_ids = role_ids.clone();
         let mut operation_role_ids = role_ids;
         operation_role_ids.extend(
             initial_tabs
@@ -342,6 +352,18 @@ impl AppCore {
                 kind: "normal".to_owned(),
             })?)
         };
+        // Lease before reload admission: lease holders stop roles under their
+        // lease and then need admission, so the reverse order deadlocks.
+        let reload_admission =
+            match self.supersede_controlled_role_reloads(&reload_role_ids, "windowClose") {
+                Ok(admission) => admission,
+                Err(error) => {
+                    if let Some(lease) = lease {
+                        let _ = self.browser_operations.abort(&lease.id);
+                    }
+                    return Err(error);
+                }
+            };
 
         let admitted = (|| {
             let _window_sequence = self.embedded_window_sequence.acquire()?;

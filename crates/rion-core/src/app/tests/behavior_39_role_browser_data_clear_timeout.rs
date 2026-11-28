@@ -705,3 +705,35 @@ fn logical_windows_deferred_timeout_late_result_and_restart_preserve_the_source(
     );
     replacement.shutdown();
 }
+
+#[test]
+fn clear_with_unresolvable_role_paths_releases_its_role_lease() {
+    let (directory, core) = core_for_platform_contract("darwin", 23);
+    let role_id = create_role(&core, &first_game_id(&core), 1);
+    let browser = directory
+        .path()
+        .join("roles")
+        .join(&role_id)
+        .join("browser");
+    fs::create_dir_all(&browser).unwrap();
+    // A truncated session-choice marker makes role path resolution fail closed.
+    fs::write(browser.join(".rion-session-choice"), b"short").unwrap();
+
+    let error = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(core.clear_role_browser_data_with_effect_timeout(
+            role_id.clone(),
+            Duration::from_secs(3),
+        ))
+        .unwrap_err();
+    assert_eq!(error.code(), "RECOVERY_FRESH_EVIDENCE_INVALID");
+    assert_eq!(core.browser_operations.active_ticket_count(), 0);
+    assert!(
+        core.with_runtime(|runtime| runtime.state.operation_journals())
+            .unwrap()
+            .is_empty()
+    );
+    core.shutdown();
+}

@@ -1405,12 +1405,12 @@ impl AppCore {
         event: &crate::model::AppKitRuntimeEventRecord,
     ) -> CoreResult<crate::model::AppKitRuntimeProjectionEffectRecord> {
         let snapshot = self.browser_runtime.snapshot()?;
-        let settings = self
-            .read_typed_snapshot()?
-            .game_browser_settings
-            .ok_or_else(|| {
-                CoreError::StateDatabase("game browser settings are missing".to_owned())
-            })?;
+        // Only the settings scalar is needed; a full state snapshot would read and
+        // decode every collection on each AppKit event.
+        let settings = self.read_scalar_state::<GameBrowserSettingsRecord>(
+            "gameBrowserSettings",
+            "game browser settings are missing",
+        )?;
         let owner_by_role = snapshot
             .browser_runtime
             .roles

@@ -483,3 +483,111 @@ fn workspace_divider_cancel_and_host_replacement_terminalize_without_implicit_pe
     );
     core.shutdown();
 }
+
+#[test]
+fn unrelated_topology_change_terminalizes_a_divider_gesture_instead_of_stranding_it() {
+    let (_directory, core) = core_for_runtime_contract("win32", 23);
+    core.invoke(CoreCommand::BrowserRuntimeRegister {
+        registration: chromium_registration("win32", true),
+    })
+    .unwrap();
+    let role_id = create_role(&core, &first_game_id(&core), 1);
+    let workspace_id = create_mixed_divider_workspace(&core, &role_id);
+    let window_id = create_saved_window(&core, "Divider stale topology window");
+    let (tab_id, attempt_generation, window_generation) =
+        launch_divider_workspace(Arc::clone(&core), &workspace_id, &window_id);
+    for (phase, zoom_factor) in [
+        (crate::model::BrowserWorkspaceDividerPointerPhase::Move, 1.1),
+        (crate::model::BrowserWorkspaceDividerPointerPhase::End, 1.2),
+    ] {
+        let revision = core.browser_runtime.snapshot().unwrap().windows[&window_id].revision;
+        let gesture_id = uuid::Uuid::new_v4().to_string();
+        let gesture = DividerGesture {
+            window_id: &window_id,
+            tab_id: &tab_id,
+            attempt_generation: &attempt_generation,
+            gesture_id: &gesture_id,
+            host_generation: 1,
+            window_generation,
+        };
+        let start = drive_divider(
+            Arc::clone(&core),
+            gesture.event(
+                1,
+                crate::model::BrowserWorkspaceDividerPointerPhase::Start,
+                revision,
+                None,
+            ),
+        );
+        assert_eq!(
+            start.status,
+            crate::model::SystemRuntimeOperationStatus::Applied
+        );
+        // An unrelated window mutation advances the topology during the drag.
+        let zoom = core
+            .apply_runtime_intent(crate::RuntimeIntent::SetWindowZoomFactor {
+                expected_revision: Some(revision),
+                operation_id: uuid::Uuid::new_v4().to_string(),
+                window_id: window_id.clone(),
+                zoom_factor,
+            })
+            .unwrap();
+        assert_eq!(zoom.status, crate::RuntimeCommitStatus::Applied);
+        let zoomed_revision = core.browser_runtime.snapshot().unwrap().windows[&window_id].revision;
+        assert!(zoomed_revision > revision);
+        let requested_position =
+            (phase == crate::model::BrowserWorkspaceDividerPointerPhase::Move).then_some(0.6);
+        let stale = drive_divider(
+            Arc::clone(&core),
+            gesture.event(2, phase, start.topology_revision, requested_position),
+        );
+        assert_eq!(
+            stale.status,
+            crate::model::SystemRuntimeOperationStatus::Superseded
+        );
+        assert_eq!(
+            stale.failure_code.as_deref(),
+            Some("WORKSPACE_DIVIDER_TOPOLOGY_STALE")
+        );
+        assert!(
+            core.workspace_divider_runtime
+                .lock()
+                .unwrap()
+                .gestures
+                .is_empty()
+        );
+
+        let next_gesture_id = uuid::Uuid::new_v4().to_string();
+        let next = DividerGesture {
+            gesture_id: &next_gesture_id,
+            ..gesture
+        };
+        let restarted = drive_divider(
+            Arc::clone(&core),
+            next.event(
+                1,
+                crate::model::BrowserWorkspaceDividerPointerPhase::Start,
+                zoomed_revision,
+                None,
+            ),
+        );
+        assert_eq!(
+            restarted.status,
+            crate::model::SystemRuntimeOperationStatus::Applied
+        );
+        let cancelled = drive_divider(
+            Arc::clone(&core),
+            next.event(
+                2,
+                crate::model::BrowserWorkspaceDividerPointerPhase::Cancel,
+                restarted.topology_revision,
+                None,
+            ),
+        );
+        assert_eq!(
+            cancelled.status,
+            crate::model::SystemRuntimeOperationStatus::Cancelled
+        );
+    }
+    core.shutdown();
+}

@@ -7,7 +7,7 @@ below are not evidence of Netflix or Widevine playback.
 
 ## Boundary
 
-Electron 44.4.3 / Chromium 152 is the current runtime; recorded results below
+Electron 45.5.0 / Chromium 156 is the current runtime; recorded results below
 retain the versions on which they were observed. Contract 34 retains the v24 rule permitting `mediaKeySystem` only
 in the dedicated global-Web Session with HTTPS requesting and embedding origins.
 Journal policy version 2 records the permission callback stage, normalized

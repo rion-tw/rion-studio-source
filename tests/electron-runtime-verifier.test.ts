@@ -16,8 +16,6 @@ const validProbe = {
   appKitRuntimeAbi: process.platform === "darwin" ? EXPECTED_APPKIT_RUNTIME_ABI : 0,
   core: "0.1.0",
   cdmComponentApi: false,
-  modules: "149",
-  napi: "10",
   platform: process.platform
 };
 

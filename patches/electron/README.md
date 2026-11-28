@@ -1,7 +1,7 @@
 # Native DNR allocation candidate
 
 Status: historical Electron 43.7.0 source patch only; **not compiled or installed in the bundled runtime**.
-The current official Electron 44.4.3 upgrade does not apply this candidate or
+The current official Electron 45.5.0 runtime does not apply this candidate or
 reuse its source hashes. Rebase and validate the candidate against the selected
 engine before considering a custom runtime.
 Do not describe the native DNR restart regression as repaired until a patched

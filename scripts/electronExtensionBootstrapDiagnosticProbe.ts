@@ -272,7 +272,7 @@ async function finish(passed: boolean, error?: unknown): Promise<void> {
 }
 
 async function run(): Promise<void> {
-  if (process.versions.electron !== "44.4.3") throw new Error("DIAGNOSTIC_ELECTRON_VERSION_MISMATCH");
+  if (process.versions.electron !== "45.5.0") throw new Error("DIAGNOSTIC_ELECTRON_VERSION_MISMATCH");
   const bytes = readFileSync(join(packagePath!, "manifest.json"));
   const manifest = JSON.parse(bytes.toString("utf8")) as Record<string, unknown>;
   const derivedId = typeof manifest.key === "string"

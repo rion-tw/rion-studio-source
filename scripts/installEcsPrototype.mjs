@@ -12,7 +12,7 @@ const target = `${process.platform}-${process.arch}`;
 const expected = ECS_PROTOTYPE.hashes[target];
 if (!expected) throw new Error(`Unsupported ECS prototype target: ${target}`);
 const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
-if (packageJson.devDependencies.electron !== "44.4.3" || requireElectron("./package.json").version !== "44.4.3") {
+if (packageJson.devDependencies.electron !== "45.5.0" || requireElectron("./package.json").version !== "45.5.0") {
   throw new Error("The official Electron package pin has drifted.");
 }
 const filename = `electron-v${ECS_PROTOTYPE.version}-${target}.zip`;

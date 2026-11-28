@@ -12,7 +12,7 @@ and current platform signing policies. No public API, Rust contract or database
 migration is introduced. No external browser profiles, CDM extraction, ECS or EVS
 are used.
 
-The official baseline runtime is Electron 44.4.3. The results below were recorded on
+The official baseline runtime is Electron 45.5.0. The results below were recorded on
 43.7.0 and are not playback certification for the upgraded engine.
 
 On a native macOS or Windows checkout with desktop E2E prerequisites:

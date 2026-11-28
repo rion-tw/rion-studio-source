@@ -24,7 +24,7 @@ Invalid or unavailable metadata falls back to the Puzzle icon and localized
 missing-description or unavailable-size text without disabling management.
 Successful installation returns to the unfiltered catalogue; cancelling confirmation
 returns to the store. Empty and no-match states offer add and clear-search actions. The store is
-an isolated, unprivileged native WebContentsView. Electron 44.4.3 renders the complete remote detail document, including navigation
+an isolated, unprivileged native WebContentsView. Electron 45.5.0 renders the complete remote detail document, including navigation
 from search results and autocomplete. The current main-frame URL and native
 navigation history own the Rion toolbar state; there is no virtual detail selection.
 A Rion-owned install button uses the validated current detail ID; store DOM and
@@ -32,8 +32,8 @@ private Chrome APIs are not installation authorities. Electron 44.3.0 exposed
 `chrome.webstorePrivate` without its native delegate (upstream electron/electron#53752),
 so calling it from store details crashed the browser process. The previous anchor-click
 interception missed autocomplete navigation and was removed with the 43.7.0 rollback.
-The current 44.4.3 pin includes the upstream fix that keeps this unsupported API
-unavailable to store pages.
+The 44.4.3 and current 45.5.0 pins include the upstream fix that keeps this
+unsupported API unavailable to store pages.
 The store document, header, and main content use 100% of the embedded viewport width,
 overriding the upstream 1280px minimum without changing zoom. Horizontal document
 scrolling is disabled; vertical browsing remains available. A presentation-only
@@ -65,8 +65,8 @@ proof is valid; every other RSA proof requires at least 2048 bits. The verified
 developer SPKI is written to manifest `key` so Electron retains the same ID.
 Existing installed directories are not reverified. Their display metadata is
 backfilled from the already-managed files as described below; package identity
-and executable contents are not migrated. Electron 44.4.3 (bundled Chromium
-152.0.7977.130) loads each package in its assigned Role Session. An audited,
+and executable contents are not migrated. Electron 45.5.0 (bundled Chromium
+156.0.8078.109) loads each package in its assigned Role Session. An audited,
 vendored compatibility layer fills only the API surface listed below; native
 Chromium remains authoritative for declarativeNetRequest and scripting. A
 successful package load does not imply support for undeclared APIs. Popups,
@@ -81,9 +81,29 @@ by an active lease, and cleans them after the last native release. Extension
 storage remains in the role profile. Failed filesystem cleanup retains the
 tombstone; it is never treated as proof that files were deleted.
 
+## Electron 45.5.0 runtime (2026-11-28)
+
+The current runtime pin is Electron 45.5.0, Chromium 156.0.8078.109,
+Node 24.22.3, Node module ABI 150, and Node-API 10. The official
+[release record](https://releases.electronjs.org/release/v45.5.0) identifies the
+stable engine; `verify:electron-runtime` passed with the Rust Node-API addon and
+AppKit runtime ABI 11 on macOS arm64. Every sandboxed preload bundle requires only
+`electron`, so the removal of Node module shims, `Buffer`, `setImmediate` and
+`clearImmediate` from sandboxed preloads does not affect Rion. Permission
+handlers deny by default, so screen capture now reported as `display-capture`
+stays denied. No profile, extension package, or persisted user setting is reset
+for this upgrade.
+
+On macOS arm64, `verify:electron-extensions` passed (isolation, storage, native
+filtering and fresh-process persistence). The isolated DNR allocation probe
+still fails exactly as on 44.4.3: seed succeeds, and fresh-process restart
+rejects disabling the one-rule resource with `The set of enabled rulesets exceeds
+the rule count limit.` The upstream defect described below remains unresolved in
+Chromium 156. Windows still requires its native CI run.
+
 ## Electron 44.4.3 runtime (2026-09-22)
 
-The current runtime pin is Electron 44.4.3, Chromium 152.0.7977.130,
+The runtime pin at that validation was Electron 44.4.3, Chromium 152.0.7977.130,
 Node 24.21.0, and Node module ABI 149. The official
 [release record](https://releases.electronjs.org/release/v44.4.3) identifies the
 stable engine; `verify:electron-runtime` checks the installed binary and Rust

@@ -156,7 +156,7 @@ describe("extension diagnostic evidence", () => {
 
   it("requires the exact strict process verdict and never accepts native-only startup as product readiness", () => {
     const ready = { probe: "electron-extension-bootstrap-diagnostic", mode: "strict-compat",
-      ...ADMITTED_EXTENSION, extensionId: ADMITTED_EXTENSION.id, electronVersion: "44.4.3",
+      ...ADMITTED_EXTENSION, extensionId: ADMITTED_EXTENSION.id, electronVersion: "45.5.0",
       status: "passed", strictReady: true, nativeLoaded: true, nativeStartupObserved: true };
     expect(strictDiagnosticResultPassed(0, ready)).toBe(true);
     for (const changed of [{ mode: "native-only" }, { strictReady: false }, { nativeStartupObserved: false },

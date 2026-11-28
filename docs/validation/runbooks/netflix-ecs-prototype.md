@@ -4,7 +4,8 @@
 
 The original isolated experiment started at
 `193bc8701b813d8bef72e413f6a8ede063521a16`. Main keeps official Electron
-44.4.3 for ordinary development and distribution. ECS 44.1.0 is available only
+45.5.0 for ordinary development and distribution (44.4.3 when this runbook's
+results were recorded). ECS 44.1.0 is available only
 through the explicit prototype commands below. It predates the official runtime's
 Extension fixes; production adoption requires a maintained equivalent and Windows
 validation.
@@ -18,7 +19,8 @@ separate Netflix service change. The owner reports Chrome still plays full title
 
 ## Runtime and ownership
 
-The repository pins official Electron 44.4.3 in `package.json` and the lockfile.
+The repository pins official Electron 45.5.0 in `package.json` and the lockfile;
+the official-runtime results below were recorded on 44.4.3.
 The separate installer pins CastLabs `v44.1.0+wvcus`, commit
 `bbb3862120430db6fa3ffa1ce22c3b66fe99e0b8`. ECS runtime versions are Electron
 44.1.0, Chromium 152.0.7977.65, Node 24.19.0, modules 149, N-API 10. AppKit ABI

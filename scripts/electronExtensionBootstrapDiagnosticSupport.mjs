@@ -180,7 +180,7 @@ export function redactDiagnosticJson(value, environment = process.env) {
 export function strictDiagnosticResultPassed(exitCode, result) {
   return exitCode === 0 && result?.probe === "electron-extension-bootstrap-diagnostic" &&
     result.mode === "strict-compat" && result.extensionId === ADMITTED_EXTENSION.id &&
-    result.electronVersion === "44.4.3" && result.status === "passed" && result.strictReady === true &&
+    result.electronVersion === "45.5.0" && result.status === "passed" && result.strictReady === true &&
     result.nativeLoaded === true && result.nativeStartupObserved === true;
 }
 

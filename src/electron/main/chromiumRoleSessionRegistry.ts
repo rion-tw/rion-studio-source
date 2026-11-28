@@ -333,6 +333,31 @@ function roleChromiumPath(
   return chromiumPath;
 }
 
+const ROLE_SESSION_ATTEMPT_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+/** The role `browser` root of a validated `browser/chromium` or continuation key. */
+function roleBrowserRootKey(pathKey: string, platform: SupportedPlatform): string | null {
+  const paths = pathApi(platform);
+  if (paths.basename(pathKey) !== "chromium") return null;
+  const store = paths.dirname(pathKey);
+  const sessions = paths.dirname(store);
+  if (paths.basename(sessions) === "sessions" &&
+    ROLE_SESSION_ATTEMPT_ID.test(paths.basename(store))) {
+    return paths.dirname(sessions);
+  }
+  return paths.basename(store) === "browser" ? store : null;
+}
+
+function sameRoleBrowserRoot(
+  left: string,
+  right: string,
+  platform: SupportedPlatform
+): boolean {
+  const root = roleBrowserRootKey(left, platform);
+  return root !== null && root === roleBrowserRootKey(right, platform);
+}
+
 function nativeStoragePathKey(
   value: string | null,
   platform: SupportedPlatform
@@ -371,6 +396,22 @@ export class ChromiumRoleSessionRegistry {
     this.#factory = factory;
     this.#platform = platform;
     this.#ownership = ownership;
+  }
+
+  /**
+   * A role stays on one Chromium store while it has a live record. Without one
+   * it may move between its own Rust-owned stores in the same role tree: a
+   * browser-data clear quarantines a fresh-session continuation store and Rust
+   * then resolves the historical `browser/chromium` path (or restores the
+   * continuation on rollback). Another role's path or another data root stays
+   * a conflict, and every path remains permanently owned by one role.
+   */
+  #roleBindingAllows(roleId: string, pathKey: string): boolean {
+    const ownedPath = this.#ownedPathByRole.get(roleId);
+    return ownedPath === undefined || ownedPath === pathKey || (
+      !this.#recordsByRole.has(roleId) &&
+      sameRoleBrowserRoot(ownedPath, pathKey, this.#platform)
+    );
   }
 
   prepareExtensions(
@@ -444,8 +485,7 @@ export class ChromiumRoleSessionRegistry {
         "The role session is exclusively leased to a Chrome profile import."
       );
     }
-    const ownedPath = this.#ownedPathByRole.get(roleId);
-    if (ownedPath && ownedPath !== pathKey) {
+    if (!this.#roleBindingAllows(roleId, pathKey)) {
       registryError(
         "ELECTRON_ROLE_SESSION_OWNERSHIP_CONFLICT",
         "The role is already bound to a different Chromium session path."
@@ -525,10 +565,9 @@ export class ChromiumRoleSessionRegistry {
     if (this.#recordsByRole.has(input.roleId)) {
       return Object.freeze({ status: "rejected", reason: "active-surface" });
     }
-    const ownedPath = this.#ownedPathByRole.get(input.roleId);
     const pathOwner = this.#ownerRoleByPath.get(pathKey);
     if (
-      (ownedPath && ownedPath !== pathKey) ||
+      !this.#roleBindingAllows(input.roleId, pathKey) ||
       (pathOwner && pathOwner !== input.roleId)
     ) {
       return Object.freeze({ status: "rejected", reason: "path-conflict" });
@@ -622,10 +661,9 @@ export class ChromiumRoleSessionRegistry {
     if (this.#recordsByRole.has(input.roleId)) {
       return Object.freeze({ status: "rejected", reason: "active-surface" });
     }
-    const ownedPath = this.#ownedPathByRole.get(input.roleId);
     const pathOwner = this.#ownerRoleByPath.get(pathKey);
     if (
-      (ownedPath && ownedPath !== pathKey) ||
+      !this.#roleBindingAllows(input.roleId, pathKey) ||
       (pathOwner && pathOwner !== input.roleId)
     ) {
       return Object.freeze({ status: "rejected", reason: "path-conflict" });
@@ -755,10 +793,9 @@ export class ChromiumRoleSessionRegistry {
         "A live Chromium role session cannot be acquired for Chrome profile import."
       );
     }
-    const ownedPath = this.#ownedPathByRole.get(input.roleId);
     const pathOwner = this.#ownerRoleByPath.get(pathKey);
     if (
-      (ownedPath && ownedPath !== pathKey) ||
+      !this.#roleBindingAllows(input.roleId, pathKey) ||
       (pathOwner && pathOwner !== input.roleId)
     ) {
       registryError(
@@ -1022,9 +1059,8 @@ export class ChromiumRoleSessionRegistry {
     }
     const record = this.#recordsByRole.get(roleId);
     if (!record) {
-      const ownedPath = this.#ownedPathByRole.get(roleId);
       const owner = this.#ownerRoleByPath.get(pathKey);
-      if (ownedPath && ownedPath !== pathKey) {
+      if (!this.#roleBindingAllows(roleId, pathKey)) {
         return Promise.reject(new RionBridgeError({
           code: "ELECTRON_ROLE_SESSION_OWNERSHIP_CONFLICT",
           message: "The role is bound to a different Chromium session path."

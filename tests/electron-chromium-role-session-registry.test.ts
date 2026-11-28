@@ -584,6 +584,69 @@ describe("Electron Chromium role-session registry", () => {
     })).toEqual({ status: "rejected", reason: "path-conflict" });
   });
 
+  it.each(["darwin", "win32"] as const)(
+    "lets a released %s role move between its own continuation and historical stores",
+    async (platform) => {
+      const roleId = "11111111-1111-4111-8111-111111111111";
+      const otherRoleId = "22222222-2222-4222-8222-222222222222";
+      const paths = platform === "win32" ? win32 : posix;
+      const historical = rolePaths(platform, roleId);
+      const continuation = {
+        ...historical,
+        chromiumUserDataDir: paths.join(
+          historical.browserUserDataDir,
+          "sessions",
+          "44444444-4444-4444-8444-444444444444",
+          "chromium"
+        )
+      };
+      const fromPath = vi.fn((path: string) => {
+        const { session } = createSession();
+        Object.defineProperty(session, "storagePath", { value: path });
+        return session;
+      });
+      const registry = new ChromiumRoleSessionRegistry(
+        { fromPath } as ChromiumSessionFactoryPort,
+        platform
+      );
+
+      registry.ensure(roleId, continuation);
+      // A live record never changes store.
+      expect(() => registry.ensure(roleId, historical)).toThrow(
+        expect.objectContaining({ code: "ELECTRON_ROLE_SESSION_OWNERSHIP_CONFLICT" })
+      );
+      await registry.releaseRole(roleId, continuation.chromiumUserDataDir);
+
+      // The clear quarantined the continuation; Rust now resolves browser/chromium.
+      const clear = registry.acquireRoleBrowserDataMaintenance({
+        roleId,
+        operationId: "browser-clear-operation",
+        rolePaths: historical
+      });
+      if (clear.status !== "acquired") throw new Error(`clear rejected: ${clear.reason}`);
+      expect(clear.lease.chromiumUserDataDir).toBe(historical.chromiumUserDataDir);
+      await expect(registry.releaseRoleBrowserDataMaintenance(clear.lease)).resolves.toBe(true);
+
+      // A rolled-back clear restores the continuation, which stays this role's.
+      registry.ensure(roleId, continuation);
+      await registry.releaseRole(roleId, continuation.chromiumUserDataDir);
+      registry.ensure(roleId, historical);
+      await registry.releaseRole(roleId, historical.chromiumUserDataDir);
+
+      // Another role can never reach into this role's tree.
+      expect(() => registry.acquireRoleBrowserDataMaintenance({
+        roleId: otherRoleId,
+        operationId: "other-clear-operation",
+        rolePaths: { ...rolePaths(platform, otherRoleId), chromiumUserDataDir: historical.chromiumUserDataDir }
+      })).toThrow(expect.objectContaining({ code: "ELECTRON_ROLE_SESSION_PATH_MISMATCH" }));
+      expect(registry.acquireRoleBrowserDataMaintenance({
+        roleId,
+        operationId: "moved-root-operation",
+        rolePaths: rolePaths(platform, roleId, platform === "win32" ? "D:\\Moved" : "/Moved")
+      })).toEqual({ status: "rejected", reason: "path-conflict" });
+    }
+  );
+
   it("retains an exact maintenance lease when its release flush is unknown", async () => {
     const roleId = "11111111-1111-4111-8111-111111111111";
     const firstFlush = deferred();

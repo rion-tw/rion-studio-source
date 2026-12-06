@@ -149,6 +149,10 @@ interface PopupRecord {
   pendingReadyUrl: string | null;
   currentUrl: string;
   title: string;
+  /** Core-owned effective zoom; projected at every main-frame commit. */
+  zoomTarget: number | null;
+  /** Set by did-navigate: Chromium ignores setZoomFactor before it. */
+  documentCommitted: boolean;
 }
 
 interface AdmissionFlight {
@@ -399,7 +403,9 @@ implements ChromiumPopupOwnerLifecyclePort, ChromiumRuntimePopupZoomPort {
       pendingFailure: null,
       pendingReadyUrl: null,
       currentUrl: details.url,
-      title: trustedChromiumPopupTitle(details.url)
+      title: trustedChromiumPopupTitle(details.url),
+      zoomTarget: null,
+      documentCommitted: false
     };
     void record.terminal.promise.catch(() => undefined);
     this.#records.add(record);
@@ -467,18 +473,22 @@ implements ChromiumPopupOwnerLifecyclePort, ChromiumRuntimePopupZoomPort {
             "A controlled popup observed a different runtime-window multiplier."
           );
         }
-        const previousNativeZoom = record.contents.getZoomFactor();
         const expectedCurrent = effectiveZoom(context.base, currentWindowFactor);
-        if (!sameChromiumZoomFactor(previousNativeZoom, expectedCurrent)) {
+        if (
+          record.zoomTarget === null ||
+          !sameChromiumZoomFactor(record.zoomTarget, expectedCurrent) ||
+          (record.documentCommitted &&
+            !sameChromiumZoomFactor(record.contents.getZoomFactor(), expectedCurrent))
+        ) {
           throw popupError(
             "ELECTRON_CHROMIUM_POPUP_ZOOM_READBACK_STALE",
             "A controlled popup did not match its current Core-owned zoom projection."
           );
         }
         return [{
-          contents: record.contents,
-          previousNativeZoom,
-          nextNativeZoom: effectiveZoom(context.base, input.nextZoomFactor)
+          record,
+          previousZoom: record.zoomTarget,
+          nextZoom: effectiveZoom(context.base, input.nextZoomFactor)
         }];
       });
       const applied: typeof candidates = [];
@@ -489,21 +499,18 @@ implements ChromiumPopupOwnerLifecyclePort, ChromiumRuntimePopupZoomPort {
         apply: () => {
           if (appliedOnce) return;
           for (const candidate of candidates) {
-            if (candidate.contents.isDestroyed()) {
+            if (candidate.record.contents.isDestroyed()) {
               throw popupError(
                 "ELECTRON_CHROMIUM_POPUP_ZOOM_HANDLE_STALE",
                 "A controlled popup was destroyed during its zoom transaction."
               );
             }
-            if (!sameChromiumZoomFactor(candidate.previousNativeZoom, candidate.nextNativeZoom)) {
+            if (!sameChromiumZoomFactor(candidate.previousZoom, candidate.nextZoom)) {
               applied.push(candidate);
-              candidate.contents.setZoomFactor(candidate.nextNativeZoom);
-              if (!sameChromiumZoomFactor(candidate.contents.getZoomFactor(), candidate.nextNativeZoom)) {
-                throw popupError(
-                  "ELECTRON_CHROMIUM_POPUP_ZOOM_READBACK_FAILED",
-                  "The popup did not acknowledge its requested zoom factor."
-                );
-              }
+              candidate.record.zoomTarget = candidate.nextZoom;
+              // An uncommitted popup keeps only the target; its did-navigate
+              // projects the factor once Chromium accepts page zoom.
+              this.#projectZoom(candidate.record);
             }
           }
           appliedOnce = true;
@@ -525,11 +532,9 @@ implements ChromiumPopupOwnerLifecyclePort, ChromiumRuntimePopupZoomPort {
           try {
             for (const candidate of [...applied].reverse()) {
               try {
-                if (candidate.contents.isDestroyed()) throw new Error("destroyed");
-                candidate.contents.setZoomFactor(candidate.previousNativeZoom);
-                if (!sameChromiumZoomFactor(candidate.contents.getZoomFactor(), candidate.previousNativeZoom)) {
-                  throw new Error("readback");
-                }
+                candidate.record.zoomTarget = candidate.previousZoom;
+                if (candidate.record.contents.isDestroyed()) throw new Error("destroyed");
+                this.#projectZoom(candidate.record);
               } catch (error) {
                 failures.push(error);
               }
@@ -713,14 +718,10 @@ implements ChromiumPopupOwnerLifecyclePort, ChromiumRuntimePopupZoomPort {
       );
     }
     const context = popupZoomContext(this.#input.runtimeSnapshot(), admission);
-    const popupZoom = effectiveZoom(context.base, context.windowFactor);
-    record.contents.setZoomFactor(popupZoom);
-    if (!sameChromiumZoomFactor(record.contents.getZoomFactor(), popupZoom)) {
-      throw popupError(
-        "ELECTRON_CHROMIUM_POPUP_ZOOM_READBACK_FAILED",
-        "The Electron popup did not acknowledge its Core-owned zoom."
-      );
-    }
+    record.zoomTarget = effectiveZoom(context.base, context.windowFactor);
+    // EventBound: Chromium ignores setZoomFactor until the popup's first
+    // main-frame commit, so an uncommitted popup is projected by did-navigate.
+    this.#projectZoom(record);
     const nativeReceipt: ChromiumPopupNativeHostReceiptRecord = Object.freeze({
       platform: this.#input.platform === "darwin" ? "macos" : "windows",
       hostKind: "electronBrowserWindow",
@@ -808,8 +809,17 @@ implements ChromiumPopupOwnerLifecyclePort, ChromiumRuntimePopupZoomPort {
         this.#enqueue(record, () => this.#pageReady(record, finalUrl));
       },
       didNavigate: (_event, url) => {
+        if (record.window.isDestroyed() || record.contents.isDestroyed()) return;
+        // EventBound: each cross-document main-frame commit is where Chromium
+        // first accepts page zoom and where a new host may reset it.
+        record.documentCommitted = true;
+        try {
+          this.#projectZoom(record);
+        } catch (error) {
+          this.#enqueue(record, () => Promise.reject(error));
+        }
         const canonical = canonicalChromiumPopupRemoteUrl(url);
-        if (!canonical || record.window.isDestroyed()) return;
+        if (!canonical) return;
         record.currentUrl = canonical;
         record.title = trustedChromiumPopupTitle(canonical);
         record.window.setTitle(record.title);
@@ -841,6 +851,19 @@ implements ChromiumPopupOwnerLifecyclePort, ChromiumRuntimePopupZoomPort {
     record.contents.on("will-attach-webview", listeners.willAttachWebview);
     record.contents.on("will-navigate", listeners.willNavigate);
     record.contents.on("will-redirect", listeners.willRedirect);
+  }
+
+  #projectZoom(record: PopupRecord): void {
+    const target = record.zoomTarget;
+    if (target === null || !record.documentCommitted || record.contents.isDestroyed()) return;
+    if (sameChromiumZoomFactor(record.contents.getZoomFactor(), target)) return;
+    record.contents.setZoomFactor(target);
+    if (!sameChromiumZoomFactor(record.contents.getZoomFactor(), target)) {
+      throw popupError(
+        "ELECTRON_CHROMIUM_POPUP_ZOOM_READBACK_FAILED",
+        "The Electron popup did not acknowledge its Core-owned zoom."
+      );
+    }
   }
 
   async #pageReady(record: PopupRecord, finalUrl: string): Promise<void> {

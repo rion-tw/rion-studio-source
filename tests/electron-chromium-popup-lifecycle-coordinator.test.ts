@@ -186,6 +186,8 @@ class FakeContents implements ChromiumRoleSurfaceWebContentsPort {
   destroyed = false;
   url = "https://popup.example.test/start";
   zoomFactor = 1;
+  committedHost: string | null = null;
+  rejectZoom = false;
 
   constructor(
     readonly session: ChromiumRoleSessionPort,
@@ -197,7 +199,17 @@ class FakeContents implements ChromiumRoleSurfaceWebContentsPort {
   isAudioMuted(): boolean { return false; }
   isCurrentlyAudible(): boolean { return false; }
   isDestroyed(): boolean { return this.destroyed; }
-  setZoomFactor(factor: number): void { this.zoomFactor = factor; }
+  // Electron 45 ignores page zoom until the first main-frame commit (verified
+  // against a real noopener and connected-opener popup), and a commit to a new
+  // host starts from that host's zoom level.
+  setZoomFactor(factor: number): void {
+    if (this.committedHost !== null && !this.rejectZoom) this.zoomFactor = factor;
+  }
+
+  commit(url: string): void {
+    this.url = url;
+    this.emit("did-navigate", {}, url, 200, "OK");
+  }
 
   on<EventName extends keyof ChromiumRoleSurfaceEventMap>(
     event: EventName,
@@ -219,6 +231,11 @@ class FakeContents implements ChromiumRoleSurfaceWebContentsPort {
     event: EventName,
     ...arguments_: Parameters<ChromiumRoleSurfaceEventMap[EventName]>
   ): void {
+    if (event === "did-navigate") {
+      const host = new URL(String(arguments_[1])).host;
+      if (host !== this.committedHost) this.zoomFactor = 1;
+      this.committedHost = host;
+    }
     for (const listener of this.listeners.get(event) ?? []) {
       listener(...arguments_);
     }
@@ -309,7 +326,8 @@ function runtimeSnapshot() {
       windowGeneration: 1,
       topologyRevision: 9,
       parentNativeHostId: 41,
-      target: parentTarget
+      target: parentTarget,
+      windowZoomFactor: 1
     }],
     tabs: [{
       tabId: "tab-1",
@@ -487,9 +505,12 @@ describe("ChromiumPopupLifecycleCoordinator", () => {
     expect(window.setBounds).toHaveBeenCalledWith({
       x: 120, y: 100, width: 800, height: 600
     });
-    expect(window.webContents.zoomFactor).toBe(1.25);
+    expect(window.webContents.zoomFactor).toBe(1);
     expect(window.setFocusable).toHaveBeenCalledWith(true);
     expect(window.show).toHaveBeenCalledOnce();
+    window.webContents.commit(subject.details.url);
+    expect(window.webContents.zoomFactor).toBe(1.25);
+    expect(subject.onError).not.toHaveBeenCalled();
     await subject.coordinator.dispose();
   });
 
@@ -724,6 +745,7 @@ describe("ChromiumPopupLifecycleCoordinator", () => {
     const subject = harness();
     const { window } = createAllowedWindow(subject);
     await eventually(() => window.visible);
+    window.webContents.commit(subject.details.url);
     const transaction = await subject.coordinator.prepareWindowZoomTransaction({
       nextZoomFactor: 1.2,
       previousZoomFactor: 1,
@@ -736,5 +758,77 @@ describe("ChromiumPopupLifecycleCoordinator", () => {
     transaction.commit();
     expect(window.webContents.loadURL).not.toHaveBeenCalled();
     await subject.coordinator.dispose();
+  });
+
+  it("projects zoom at a commit that precedes Core admission", async () => {
+    const subject = harness();
+    const gate = controlledPromise();
+    subject.core.admissionGate = gate.promise;
+    const { window } = createAllowedWindow(subject);
+    window.webContents.commit(subject.details.url);
+    expect(window.webContents.zoomFactor).toBe(1);
+    gate.resolve();
+    await eventually(() => window.visible);
+    expect(window.webContents.zoomFactor).toBe(1.25);
+    expect(subject.onError).not.toHaveBeenCalled();
+    await subject.coordinator.dispose();
+  });
+
+  it("reprojects zoom when a commit to another host resets it", async () => {
+    const subject = harness();
+    const { window } = createAllowedWindow(subject);
+    await eventually(() => window.visible);
+    window.webContents.commit(subject.details.url);
+    window.webContents.commit("https://accounts.example.test/login");
+    expect(window.webContents.zoomFactor).toBe(1.25);
+    expect(subject.onError).not.toHaveBeenCalled();
+    await subject.coordinator.dispose();
+  });
+
+  it("retargets an uncommitted popup during a window zoom transaction", async () => {
+    const subject = harness();
+    const { window } = createAllowedWindow(subject);
+    await eventually(() => window.visible);
+    const transaction = await subject.coordinator.prepareWindowZoomTransaction({
+      nextZoomFactor: 1.2,
+      previousZoomFactor: 1,
+      topologyRevision: 9,
+      windowGeneration: 1,
+      windowId: "window-1"
+    });
+    transaction.apply();
+    transaction.commit();
+    expect(window.webContents.zoomFactor).toBe(1);
+    subject.snapshot.current = {
+      ...subject.snapshot.current,
+      windows: [{ ...subject.snapshot.current.windows[0]!, windowZoomFactor: 1.2 }]
+    };
+    window.webContents.commit(subject.details.url);
+    expect(window.webContents.zoomFactor).toBe(1.5);
+    const rollback = await subject.coordinator.prepareWindowZoomTransaction({
+      nextZoomFactor: 1,
+      previousZoomFactor: 1.2,
+      topologyRevision: 9,
+      windowGeneration: 1,
+      windowId: "window-1"
+    });
+    rollback.apply();
+    rollback.rollback();
+    expect(window.webContents.zoomFactor).toBe(1.5);
+    expect(subject.onError).not.toHaveBeenCalled();
+    await subject.coordinator.dispose();
+  });
+
+  it("fails the popup when a committed document rejects its zoom", async () => {
+    const subject = harness();
+    const { window } = createAllowedWindow(subject);
+    await eventually(() => window.visible);
+    window.webContents.rejectZoom = true;
+    window.webContents.commit(subject.details.url);
+    await eventually(() => subject.coordinator.activeCount === 0);
+    expect(subject.onError).toHaveBeenCalledWith(expect.objectContaining({
+      code: "ELECTRON_CHROMIUM_POPUP_ZOOM_READBACK_FAILED"
+    }));
+    expect(window.destroyed).toBe(true);
   });
 });

@@ -2,6 +2,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+#[cfg(not(test))]
+use rion_contract_derive::TS;
+#[cfg(test)]
 use ts_rs::TS;
 
 #[derive(Debug, Clone, Deserialize)]

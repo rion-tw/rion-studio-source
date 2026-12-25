@@ -140,6 +140,21 @@ def lock_profile(stack, profile, apply):
             raise RuntimeError("Cargo lock inode changed")
 
 
+def scanned_recently(marker, now, minutes):
+    if marker.is_symlink() or not marker.is_file():
+        return False
+    return 0 <= now - marker.stat().st_mtime < minutes * 60
+
+
+def mark_profile_used(target, mark):
+    if mark not in ("debug", "release"):
+        return
+    profile = target / mark
+    marker = profile / ".storage-last-used"
+    if profile.is_dir() and not profile.is_symlink() and not marker.is_symlink():
+        marker.touch(exist_ok=True)
+
+
 def run(request):
     root = Path(request["root"]).resolve()
     if Path(os.fsdecode(git(root, "rev-parse", "--show-toplevel")).strip()).resolve() != root:
@@ -167,6 +182,10 @@ def run(request):
     if pinned(target, root):
         return {**result, "skipped": "target pinned"}
     now = request.get("now", time.time())
+    last_scan = target / ".storage-last-scan"
+    if apply and scanned_recently(last_scan, now, request.get("scanIntervalMinutes", 0)):
+        mark_profile_used(target, request.get("markProfile"))
+        return {**result, "scannedRecently": True}
     worktrees = [Path(line[9:]).resolve() for line in os.fsdecode(git(root, "worktree", "list", "--porcelain")).splitlines() if line.startswith("worktree ")]
     others = [p for p in worktrees if p != root and within(root, p)]
     activity = snapshot(request)
@@ -299,12 +318,9 @@ def run(request):
                 result["overBudget"] = result["retainedBytes"] > policy["maxGiB"] * GIB
                 incremental_paths = [Path(p["path"]) / "incremental" for p in profiles]
                 result["incrementalRetainedBytes"] = inspect([p for p in incremental_paths if p.is_dir() and not p.is_symlink()])["bytes"]
-            mark = request.get("markProfile")
-            if mark in ("debug", "release"):
-                profile = target / mark
-                marker = profile / ".storage-last-used"
-                if profile.is_dir() and not profile.is_symlink() and not marker.is_symlink():
-                    marker.touch(exist_ok=True)
+            mark_profile_used(target, request.get("markProfile"))
+            if not last_scan.is_symlink():
+                last_scan.touch(exist_ok=True)
     result["incrementalOverBudget"] = result["incrementalRetainedBytes"] > result["incrementalBudgetBytes"]
     for entry in result["entries"]:
         entry.pop("_files", None)

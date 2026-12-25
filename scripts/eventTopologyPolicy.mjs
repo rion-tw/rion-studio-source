@@ -22,6 +22,7 @@ const timerSourcePrefixes = [
 ];
 const productSourcePrefixes = [
   "crates/rion-appkit/",
+  "crates/rion-contract-derive/src/",
   "crates/rion-core/src/",
   "crates/rion-node/src/",
   "crates/rion-platform/src/",

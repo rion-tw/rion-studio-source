@@ -43,7 +43,12 @@
             .filter(|status| status.macro_id == "x")
             .count();
         assert!(called <= 1, "{called} statuses remain for one called macro");
-        runtime.shutdown();
+        // The loop may already wait for its next key. Answer it, or shutdown
+        // drains only at the ten-second action deadline.
+        let stopping = runtime.clone();
+        let shutdown = thread::spawn(move || stopping.shutdown());
+        acknowledge_until(&runtime, &receiver, |_| shutdown.is_finished());
+        shutdown.join().unwrap();
     }
 
     #[test]

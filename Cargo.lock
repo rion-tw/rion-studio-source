@@ -1505,6 +1505,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "rion-contract-derive"
+version = "0.0.0"
+
+[[package]]
 name = "rion-core"
 version = "0.1.0"
 dependencies = [
@@ -1517,6 +1521,7 @@ dependencies = [
  "regex",
  "reqwest",
  "ring",
+ "rion-contract-derive",
  "rion-platform",
  "rusqlite",
  "rusty-leveldb",

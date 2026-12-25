@@ -4,9 +4,12 @@
 //! Encrypted cookie and storage values never enter SQLite or validation errors in this module.
 
 use chrono::{DateTime, SecondsFormat, Utc};
+#[cfg(not(test))]
+use rion_contract_derive::TS;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+#[cfg(test)]
 use ts_rs::TS;
 use uuid::Uuid;
 

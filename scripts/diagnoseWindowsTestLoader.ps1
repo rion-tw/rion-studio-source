@@ -3,8 +3,9 @@ $ErrorActionPreference = "Stop"
 $diagnosticsDirectory = Join-Path $PWD "diagnostics/windows-test-loader"
 New-Item -ItemType Directory -Force -Path $diagnosticsDirectory | Out-Null
 
+# Cargo 1.101 writes test executables to build/<package>/<hash>/out, older ones to deps.
 $testBinaries = @(
-  Get-ChildItem -Path "target/debug/deps" -Filter "rion_*.exe" -File |
+  Get-ChildItem -Path "target/debug/build", "target/debug/deps" -Filter "rion_*.exe" -File -Recurse -ErrorAction SilentlyContinue |
     Where-Object { $_.BaseName -match '^rion_(core|platform|node|updater|appkit)-[0-9a-f]+$' } |
     Sort-Object Name
 )

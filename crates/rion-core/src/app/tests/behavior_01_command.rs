@@ -51,18 +51,7 @@ use std::{
         platform: &str,
         runtime_contract_version: u32,
     ) -> (TempDir, Arc<AppCore>) {
-        let directory = tempfile::tempdir().unwrap();
-        let core = Arc::new(
-            AppCore::create(AppCoreOptions {
-                app_version: "2.1.0-test".to_owned(),
-                build_commit: None,
-                packaged: false,
-                platform: platform.to_owned(),
-                runtime_contract_version: Some(runtime_contract_version),
-                user_data_dir: directory.path().to_string_lossy().into_owned(),
-            })
-            .unwrap(),
-        );
+        let (directory, core) = core_for_runtime_contract(platform, runtime_contract_version);
         install_test_system_runtime_for_platform(&core, platform, supported_system_capabilities());
         (directory, core)
     }
@@ -379,7 +368,8 @@ use std::{
         let connection = rusqlite::Connection::open(cookie_path).unwrap();
         connection
             .execute_batch(
-                "CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
+                "PRAGMA synchronous=OFF;
+                 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
                  INSERT INTO meta(key, value) VALUES ('version', '23');
                  CREATE TABLE cookies(
                    host_key TEXT, name TEXT, value TEXT, path TEXT, expires_utc INTEGER,
@@ -432,56 +422,42 @@ use std::{
         let paths = core.resolve_role_paths(&role_id).unwrap();
         let game = core.state_game(&flyff_game_id(&core)).unwrap();
         let probe = chrome_import_auth_probe(&game).unwrap();
-        let invocation_core = Arc::clone(&core);
         let invocation_role_id = role_id.clone();
-        let invocation = thread::spawn(move || {
-            tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .unwrap()
-                .block_on(invocation_core.verify_chrome_import_auth_after_apply(
+        let fallback_auth_state = *auth_states.last().unwrap();
+        let mut auth_state_index = 0;
+        let mut actions = Vec::new();
+        let result = drive_until_returned(
+            &core,
+            &receiver,
+            move |core| {
+                block_on_current_thread(core.verify_chrome_import_auth_after_apply(
                     &invocation_role_id,
                     &paths,
                     probe,
                 ))
-        });
-        let fallback_auth_state = *auth_states.last().unwrap();
-        let mut auth_state_index = 0;
-        let mut actions = Vec::new();
-        while !invocation.is_finished() {
-            let Ok(events) = receiver.recv_timeout(Duration::from_millis(50)) else {
-                continue;
-            };
-            for event in events {
-                let CoreEvent::CoreEffects { effects } = event else {
-                    continue;
-                };
-                let results = effects
-                    .into_iter()
-                    .map(|effect| {
-                        assert!(matches!(
-                            &effect.action,
-                            CoreEffectAction::ChromeProfileImportVerify { .. }
-                        ));
-                        actions.push(effect.action.clone());
-                        let auth_state = auth_states
-                            .get(auth_state_index)
-                            .copied()
-                            .unwrap_or(fallback_auth_state);
-                        auth_state_index += 1;
-                        CoreEffectResult {
-                            effect_id: effect.effect_id,
-                            operation_id: effect.operation_id,
-                            ok: true,
-                            value_json: Some(json!({ "authState": auth_state }).to_string()),
-                            error: None,
-                        }
-                    })
-                    .collect();
-                core.dispatch_core_effect_results(results).unwrap();
-            }
-        }
-        (invocation.join().unwrap(), actions)
+            },
+            |events| {
+                answer_core_effects(&core, events, &mut actions, &mut |effect| {
+                    assert!(matches!(
+                        &effect.action,
+                        CoreEffectAction::ChromeProfileImportVerify { .. }
+                    ));
+                    let auth_state = auth_states
+                        .get(auth_state_index)
+                        .copied()
+                        .unwrap_or(fallback_auth_state);
+                    auth_state_index += 1;
+                    CoreEffectResult {
+                        effect_id: effect.effect_id,
+                        operation_id: effect.operation_id,
+                        ok: true,
+                        value_json: Some(json!({ "authState": auth_state }).to_string()),
+                        error: None,
+                    }
+                });
+            },
+        );
+        (result, actions)
     }
 
     fn supported_system_capabilities() -> crate::model::EngineCapabilitySnapshotRecord {
@@ -570,6 +546,56 @@ use std::{
             .collect())
     }
 
+    /// Runs `invocation` on its own thread and hands every Core event batch to
+    /// `handle` until the invocation has returned. Its end marker travels through
+    /// the same ordered dispatcher, so every event published before the return is
+    /// handled first and no driver sleeps through a finished command.
+    fn drive_until_returned<T: Send + 'static>(
+        core: &Arc<AppCore>,
+        receiver: &crossbeam_channel::Receiver<Vec<CoreEvent>>,
+        invocation: impl FnOnce(Arc<AppCore>) -> T + Send + 'static,
+        mut handle: impl FnMut(Vec<CoreEvent>),
+    ) -> T {
+        static NEXT_MARKER: std::sync::atomic::AtomicU32 =
+            std::sync::atomic::AtomicU32::new(u32::MAX);
+
+        /// Dropped on return and on panic, so a failed invocation still ends the drive.
+        struct Returned(Arc<AppCore>, u32);
+
+        impl Drop for Returned {
+            fn drop(&mut self) {
+                self.0.emit(vec![CoreEvent::Ready {
+                    schema_version: self.1,
+                }]);
+            }
+        }
+
+        let marker = NEXT_MARKER.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+        let invocation_core = Arc::clone(core);
+        let invocation = thread::spawn(move || {
+            let returned = Returned(invocation_core, marker);
+            invocation(Arc::clone(&returned.0))
+        });
+        while let Ok(events) = receiver.recv() {
+            if matches!(
+                events.as_slice(),
+                [CoreEvent::Ready { schema_version }] if *schema_version == marker
+            ) {
+                break;
+            }
+            handle(events);
+        }
+        invocation.join().unwrap()
+    }
+
+    fn block_on_current_thread<T>(future: impl std::future::Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(future)
+    }
+
     fn drive_command(
         core: Arc<AppCore>,
         command: CoreCommand,
@@ -584,31 +610,35 @@ use std::{
         mut result_for: impl FnMut(CoreEffectRequest) -> CoreEffectResult,
     ) -> (CoreResult<Value>, Vec<CoreEffectAction>) {
         let receiver = core.subscribe().unwrap();
-        let invocation_core = Arc::clone(&core);
-        let invocation = thread::spawn(move || invocation_core.invoke(command));
-        let actions = Arc::new(Mutex::new(Vec::new()));
-        while !invocation.is_finished() {
-            let Ok(events) = receiver.recv_timeout(Duration::from_millis(50)) else {
+        let mut actions = Vec::new();
+        let result = drive_until_returned(
+            &core,
+            &receiver,
+            move |core| core.invoke(command),
+            |events| answer_core_effects(&core, events, &mut actions, &mut result_for),
+        );
+        (result, actions)
+    }
+
+    fn answer_core_effects(
+        core: &AppCore,
+        events: Vec<CoreEvent>,
+        actions: &mut Vec<CoreEffectAction>,
+        result_for: &mut impl FnMut(CoreEffectRequest) -> CoreEffectResult,
+    ) {
+        for event in events {
+            let CoreEvent::CoreEffects { effects } = event else {
                 continue;
             };
-            for event in events {
-                let CoreEvent::CoreEffects { effects } = event else {
-                    continue;
-                };
-                let results = effects
-                    .into_iter()
-                    .map(|effect| {
-                        actions.lock().unwrap().push(effect.action.clone());
-                        result_for(effect)
-                    })
-                    .collect();
-                core.dispatch_core_effect_results(results).unwrap();
-            }
+            let results = effects
+                .into_iter()
+                .map(|effect| {
+                    actions.push(effect.action.clone());
+                    result_for(effect)
+                })
+                .collect();
+            core.dispatch_core_effect_results(results).unwrap();
         }
-        (
-            invocation.join().unwrap(),
-            Arc::try_unwrap(actions).unwrap().into_inner().unwrap(),
-        )
     }
 
     fn drive_async_command(
@@ -658,38 +688,14 @@ use std::{
         mut result_for: impl FnMut(CoreEffectRequest) -> CoreEffectResult,
     ) -> (CoreResult<Value>, Vec<CoreEffectAction>, Vec<()>) {
         let receiver = core.subscribe().unwrap();
-        let invocation_core = Arc::clone(&core);
-        let invocation = thread::spawn(move || {
-            tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .unwrap()
-                .block_on(invocation_core.invoke_async(command))
-        });
-        let actions = Arc::new(Mutex::new(Vec::new()));
-        let progress = Arc::new(Mutex::new(Vec::<()>::new()));
-        while !invocation.is_finished() {
-            let Ok(events) = receiver.recv_timeout(Duration::from_millis(50)) else {
-                continue;
-            };
-            for event in events {
-                if let CoreEvent::CoreEffects { effects } = event {
-                    let results = effects
-                        .into_iter()
-                        .map(|effect| {
-                            actions.lock().unwrap().push(effect.action.clone());
-                            result_for(effect)
-                        })
-                        .collect();
-                    core.dispatch_core_effect_results(results).unwrap();
-                }
-            }
-        }
-        (
-            invocation.join().unwrap(),
-            Arc::try_unwrap(actions).unwrap().into_inner().unwrap(),
-            Arc::try_unwrap(progress).unwrap().into_inner().unwrap(),
-        )
+        let mut actions = Vec::new();
+        let result = drive_until_returned(
+            &core,
+            &receiver,
+            move |core| block_on_current_thread(core.invoke_async(command)),
+            |events| answer_core_effects(&core, events, &mut actions, &mut result_for),
+        );
+        (result, actions, Vec::new())
     }
 
     fn drive_accepted_launch_to_completion(core: Arc<AppCore>, command: CoreCommand) -> Value {
@@ -712,21 +718,21 @@ use std::{
 
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
-            if let Ok(completion) = completion_receiver.try_recv() {
-                assert!(
-                    completion.error.is_none(),
-                    "accepted launch failed in the background: {:?}",
-                    completion.error
-                );
-                return statuses;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "accepted launch did not finish; metrics={:?}",
-                core.operation_actor.metrics()
-            );
-            let Ok(events) = effects.recv_timeout(Duration::from_millis(50)) else {
-                continue;
+            let events = crossbeam_channel::select! {
+                recv(completion_receiver) -> completion => {
+                    let completion = completion.unwrap();
+                    assert!(
+                        completion.error.is_none(),
+                        "accepted launch failed in the background: {:?}",
+                        completion.error
+                    );
+                    return statuses;
+                }
+                recv(effects) -> events => events.unwrap(),
+                default(deadline.saturating_duration_since(Instant::now())) => panic!(
+                    "accepted launch did not finish; metrics={:?}",
+                    core.operation_actor.metrics()
+                ),
             };
             let results = events
                 .into_iter()
@@ -748,48 +754,32 @@ use std::{
         fail_rollback: bool,
     ) -> (CoreResult<Value>, Vec<CoreEffectAction>) {
         let receiver = core.subscribe().unwrap();
-        let invocation_core = Arc::clone(&core);
-        let invocation = thread::spawn(move || {
-            tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .unwrap()
-                .block_on(invocation_core.recover_pending_chrome_profile_imports())
-        });
         let mut actions = Vec::new();
-        while !invocation.is_finished() {
-            let Ok(events) = receiver.recv_timeout(Duration::from_millis(100)) else {
-                continue;
-            };
-            for event in events {
-                let CoreEvent::CoreEffects { effects } = event else {
-                    continue;
-                };
-                let results = effects
-                    .into_iter()
-                    .map(|effect| {
-                        let failed = fail_rollback
-                            && matches!(
-                                effect.action,
-                                CoreEffectAction::ChromeProfileImportRollback { .. }
-                            );
-                        actions.push(effect.action.clone());
-                        CoreEffectResult {
-                            effect_id: effect.effect_id,
-                            operation_id: effect.operation_id,
-                            ok: !failed,
-                            value_json: None,
-                            error: failed.then(|| CoreErrorPayload {
-                                code: "SESSION_IMPORT_ROLLBACK_FAILED".to_owned(),
-                                message: "Injected rollback failure.".to_owned(),
-                            }),
-                        }
-                    })
-                    .collect();
-                core.dispatch_core_effect_results(results).unwrap();
-            }
-        }
-        (invocation.join().unwrap(), actions)
+        let result = drive_until_returned(
+            &core,
+            &receiver,
+            |core| block_on_current_thread(core.recover_pending_chrome_profile_imports()),
+            |events| {
+                answer_core_effects(&core, events, &mut actions, &mut |effect| {
+                    let failed = fail_rollback
+                        && matches!(
+                            effect.action,
+                            CoreEffectAction::ChromeProfileImportRollback { .. }
+                        );
+                    CoreEffectResult {
+                        effect_id: effect.effect_id,
+                        operation_id: effect.operation_id,
+                        ok: !failed,
+                        value_json: None,
+                        error: failed.then(|| CoreErrorPayload {
+                            code: "SESSION_IMPORT_ROLLBACK_FAILED".to_owned(),
+                            message: "Injected rollback failure.".to_owned(),
+                        }),
+                    }
+                });
+            },
+        );
+        (result, actions)
     }
 
     fn effect_result(effect: CoreEffectRequest, fail_action: Option<&str>) -> CoreEffectResult {

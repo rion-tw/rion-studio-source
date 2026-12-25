@@ -20,7 +20,10 @@ mod legal;
 mod log_capture;
 mod macro_graph;
 mod macro_runtime;
-#[cfg(feature = "session-migration-diagnostics")]
+#[cfg(any(
+    feature = "session-migration-diagnostics",
+    all(test, not(target_os = "linux"))
+))]
 pub mod migration_diagnostics;
 mod model;
 pub mod operation_actor;

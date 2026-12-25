@@ -579,10 +579,16 @@ fn contains_control(value: &str) -> bool {
         .chars()
         .any(|character| character <= '\u{1f}' || character == '\u{7f}')
 }
-#[cfg(feature = "session-migration-diagnostics")]
+#[cfg(any(
+    feature = "session-migration-diagnostics",
+    all(test, not(target_os = "linux"))
+))]
 use serde_json::{Value, json};
 
-#[cfg(feature = "session-migration-diagnostics")]
+#[cfg(any(
+    feature = "session-migration-diagnostics",
+    all(test, not(target_os = "linux"))
+))]
 pub(crate) fn assess(root: &Path) -> Result<Value> {
     if !root.join("Local Storage/leveldb").is_dir() {
         return Err("WEBVIEW2_LOCAL_STORAGE_MISSING_UNPROVEN");
@@ -733,7 +739,8 @@ mod tests {
         let connection = Connection::open(&path).unwrap();
         connection
             .execute_batch(
-                "CREATE TABLE meta(key TEXT PRIMARY KEY,value INTEGER);\
+                "PRAGMA synchronous=OFF;\
+                 CREATE TABLE meta(key TEXT PRIMARY KEY,value INTEGER);\
                  INSERT INTO meta VALUES('version',23);\
                  CREATE TABLE cookies(\
                    host_key TEXT,name TEXT,value TEXT,path TEXT,expires_utc INTEGER,\

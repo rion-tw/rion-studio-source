@@ -139,7 +139,7 @@
     {
       "id": "shared-contracts",
       "intentAliases": ["bridge", "contract", "ipc", "shared"],
-      "pathGlobs": ["src/shared/**", "crates/rion-core/src/contract_generation/**"],
+      "pathGlobs": ["src/shared/**", "crates/rion-contract-derive/**", "crates/rion-core/src/contract_generation/**"],
       "contextFiles": [".agents/context/architecture.md", ".agents/context/testing.md"],
       "canonicalDocs": ["docs/system-webview-runtime-contract.md", "docs/contracts/system-runtime/operations-and-receipts.md"],
       "risks": ["cross-boundary-contract", "generated-output", "cross-platform"],

@@ -1,22 +1,43 @@
 use super::{Result, paths};
-#[cfg(feature = "session-migration-diagnostics")]
+#[cfg(any(
+    feature = "session-migration-diagnostics",
+    all(test, not(target_os = "linux"))
+))]
 use super::{webkit, windows};
-#[cfg(feature = "session-migration-diagnostics")]
+#[cfg(any(
+    feature = "session-migration-diagnostics",
+    all(test, not(target_os = "linux"))
+))]
 use base64::{Engine, engine::general_purpose::STANDARD};
-#[cfg(feature = "session-migration-diagnostics")]
+#[cfg(any(
+    feature = "session-migration-diagnostics",
+    all(test, not(target_os = "linux"))
+))]
 use fs2::FileExt;
-#[cfg(feature = "session-migration-diagnostics")]
+#[cfg(any(
+    feature = "session-migration-diagnostics",
+    all(test, not(target_os = "linux"))
+))]
 use serde_json::{Value, json};
-#[cfg(feature = "session-migration-diagnostics")]
+#[cfg(any(
+    feature = "session-migration-diagnostics",
+    all(test, not(target_os = "linux"))
+))]
 use sha2::{Digest, Sha256};
-#[cfg(feature = "session-migration-diagnostics")]
+#[cfg(any(
+    feature = "session-migration-diagnostics",
+    all(test, not(target_os = "linux"))
+))]
 use std::{fs, io::Read};
 use std::{
     fs::{File, OpenOptions},
     path::Path,
 };
 
-#[cfg(feature = "session-migration-diagnostics")]
+#[cfg(any(
+    feature = "session-migration-diagnostics",
+    all(test, not(target_os = "linux"))
+))]
 pub(crate) fn source_lock(user_data: &Path) -> Result<File> {
     let path = paths::existing(&user_data.join("rion-studio.instance.lock"))?;
     // Existing lock only; do not create/truncate a production file or rewrite its PID.
@@ -77,7 +98,10 @@ pub(crate) fn released(root: &Path, platform: rion_platform::Platform) -> Result
     Ok(())
 }
 
-#[cfg(feature = "session-migration-diagnostics")]
+#[cfg(any(
+    feature = "session-migration-diagnostics",
+    all(test, not(target_os = "linux"))
+))]
 pub(crate) fn capture(
     root: &Path,
     output: &Path,
@@ -172,7 +196,10 @@ pub(crate) fn capture(
     )
 }
 
-#[cfg(feature = "session-migration-diagnostics")]
+#[cfg(any(
+    feature = "session-migration-diagnostics",
+    all(test, not(target_os = "linux"))
+))]
 fn assess_webkit(root: &Path) -> Result<Value> {
     let files = paths::files(root)?;
     let mut origins = 0;

@@ -4,6 +4,9 @@ import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = resolve(import.meta.dirname, "..");
+// Every Rust command runs retention first. Only output unused for a day can be
+// removed, so a second full scan within the hour would find nothing new.
+const AUTOMATIC_SCAN_INTERVAL_MINUTES = 60;
 
 export function runRustRetention(repositoryRoot = root, options = {}) {
   const platform = options.platform ?? process.platform;
@@ -19,6 +22,7 @@ export function runRustRetention(repositoryRoot = root, options = {}) {
     activityModule: new URL("./storage-retention.mjs", import.meta.url).href,
     ...(options.activity ? { activity: options.activity } : {}),
     ...(options.now !== undefined ? { now: options.now } : {}),
+    ...(options.scanIntervalMinutes ? { scanIntervalMinutes: options.scanIntervalMinutes } : {}),
     ...(options.markProfile ? { markProfile: options.markProfile } : {})
   };
   const child = spawnSync("python3", ["-B", fileURLToPath(new URL("./rust_storage_retention.py", import.meta.url))], {
@@ -32,7 +36,11 @@ export function runRustRetention(repositoryRoot = root, options = {}) {
 
 export function maintainRustStorage({ release = false } = {}) {
   try {
-    const result = runRustRetention(root, { apply: true, markProfile: release ? "release" : "debug" });
+    const result = runRustRetention(root, {
+      apply: true,
+      markProfile: release ? "release" : "debug",
+      scanIntervalMinutes: AUTOMATIC_SCAN_INTERVAL_MINUTES
+    });
     reportRustRetention(result);
   } catch (error) {
     console.warn(`[rust-storage] retained outputs: ${error.message}`);
@@ -55,7 +63,8 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
     }
     const result = runRustRetention(root, {
       apply: args.includes("--apply") || args.includes("--before-build"),
-      ...(args.includes("--before-build") ? { markProfile: args.includes("--release") ? "release" : "debug" } : {})
+      ...(args.includes("--before-build") ? { markProfile: args.includes("--release") ? "release" : "debug" } : {}),
+      ...(args.includes("--auto") ? { scanIntervalMinutes: AUTOMATIC_SCAN_INTERVAL_MINUTES } : {})
     });
     if (args.includes("--json")) console.log(JSON.stringify(result, null, 2));
     else reportRustRetention(result);

@@ -1,5 +1,8 @@
+#[cfg(not(test))]
+use rion_contract_derive::TS;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+#[cfg(test)]
 use ts_rs::TS;
 
 #[derive(Debug, Error)]

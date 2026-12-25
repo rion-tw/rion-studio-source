@@ -163,12 +163,13 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.sha }}
 
-      - name: Install nightly Rust sanitizer toolchain
-        run: rustup toolchain install nightly --profile minimal --component rust-src
+      - name: Resolve pinned Rust toolchain
+        run: rustup show active-toolchain
 
-      # This job had no Rust cache, so it compiled rion-core from scratch twice per
-      # run: once sanitized and once plain. One cache covers both, because the two
+      # One cache covers the sanitized and the plain build, because the two
       # RUSTFLAGS variants occupy separate fingerprint directories in the same target.
+      # A nightly toolchain gave this cache a new key every day: no run could reuse
+      # it, and each copy pushed the platform caches towards the repository limit.
       - name: Restore Rust build cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -176,9 +177,11 @@ jobs:
           shared-key: sanitizer-${{ runner.os }}-${{ runner.arch }}
 
       - name: Run macro runtime under AddressSanitizer
-        run: cargo +nightly test -p rion-core --lib macro_runtime::tests --target x86_64-unknown-linux-gnu -- --test-threads=1
+        run: cargo test -p rion-core --lib macro_runtime::tests --target x86_64-unknown-linux-gnu -- --test-threads=1
         env:
           ASAN_OPTIONS: detect_leaks=1
+          # The pinned toolchain ships the sanitizer runtime but keeps the flag unstable.
+          RUSTC_BOOTSTRAP: "1"
           RUSTFLAGS: -Zsanitizer=address
 
       - name: Repeat race-sensitive macro and health tests
@@ -281,14 +284,14 @@ jobs:
 
       # One command per step: the Windows default shell reports only the last
       # command of a multi-line step, which hid a failing lint behind its test.
-      - name: Lint isolated session migration diagnostic fixtures
-        run: cargo clippy --locked -p rion-core --features session-migration-diagnostics --all-targets --no-deps -- -D warnings
+      # These select the whole workspace, not one package: a package on its own
+      # resolves other dependency features and compiled `windows`, the HTTP stack
+      # and the platform crate again.
+      - name: Lint isolated diagnostic and native integration features
+        run: pnpm run lint:rust:isolated-features
 
       - name: Test isolated session migration diagnostic fixtures
         run: pnpm run test:session-migration-diagnostics
-
-      - name: Lint native Electron startup and compatibility probes
-        run: pnpm run lint:electron:native-integration-fixture
 
       - name: Test native Electron startup and compatibility probes
         run: pnpm run test:electron:native-integration

@@ -1,8 +1,28 @@
+/// Gives `directory` its own copy of the databases `bootstrap_databases` builds.
+/// They are built once per test process; tests that create a Core directly still
+/// bootstrap from an empty directory.
+fn install_bootstrapped_databases(directory: &std::path::Path) {
+    static DATABASES: std::sync::OnceLock<Vec<(std::ffi::OsString, Vec<u8>)>> =
+        std::sync::OnceLock::new();
+    let databases = DATABASES.get_or_init(|| {
+        let source = tempfile::tempdir().unwrap();
+        let paths = bootstrap_databases(source.path()).unwrap();
+        [paths.state, paths.logs]
+            .into_iter()
+            .map(|path| (path.file_name().unwrap().to_owned(), fs::read(path).unwrap()))
+            .collect()
+    });
+    for (name, bytes) in databases {
+        fs::write(directory.join(name), bytes).unwrap();
+    }
+}
+
 fn core_for_runtime_contract(
     platform: &str,
     runtime_contract_version: u32,
 ) -> (TempDir, Arc<AppCore>) {
     let directory = tempfile::tempdir().unwrap();
+    install_bootstrapped_databases(directory.path());
     let core = Arc::new(
         AppCore::create(AppCoreOptions {
             app_version: "2.1.0-test".to_owned(),

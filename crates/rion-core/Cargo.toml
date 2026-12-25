@@ -5,8 +5,9 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+# No `default` feature: rion-node depends on this crate with default features
+# off, so even an empty one gives workspace commands a second build of it.
 [features]
-default = []
 session-migration-diagnostics = []
 
 [[bin]]
@@ -25,6 +26,7 @@ fs2.workspace = true
 getrandom.workspace = true
 regex.workspace = true
 reqwest.workspace = true
+rion-contract-derive = { path = "../rion-contract-derive" }
 rion-platform = { path = "../rion-platform", default-features = false }
 rusqlite.workspace = true
 rusty-leveldb.workspace = true
@@ -34,6 +36,8 @@ sha2.workspace = true
 tempfile = "3.27.0"
 thiserror.workspace = true
 tokio.workspace = true
-ts-rs.workspace = true
 url.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+ts-rs.workspace = true

@@ -126,7 +126,7 @@ Focused checks:
 
 ```sh
 pnpm run test:session-migration-diagnostics
-cargo clippy --locked -p rion-core --features session-migration-diagnostics --all-targets --no-deps -- -D warnings
+pnpm run lint:rust:isolated-features
 pnpm exec vitest run tests/session-migration-diagnostics.test.ts
 pnpm exec vitest run --config vitest.native-integration.config.mjs tests/electron-session-maintenance.native-integration.ts
 ```

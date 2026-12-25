@@ -1,12 +1,18 @@
 //! Bounded decoder for the macOS 26 public export's observed version-1 format.
 //! References and OS evidence are in docs/validation/session-migration-diagnostics.md.
 use super::Result;
-#[cfg(feature = "session-migration-diagnostics")]
+#[cfg(any(
+    feature = "session-migration-diagnostics",
+    all(test, not(target_os = "linux"))
+))]
 use crate::session_transfer::{
     RoleSessionTransferBytesRecord as Bytes, RoleSessionTransferLocalStorageEntryRecord as Entry,
     RoleSessionTransferLocalStorageOriginRecord as Origin,
 };
-#[cfg(feature = "session-migration-diagnostics")]
+#[cfg(any(
+    feature = "session-migration-diagnostics",
+    all(test, not(target_os = "linux"))
+))]
 use std::collections::BTreeSet;
 
 pub(crate) struct Cursor<'a> {
@@ -34,7 +40,10 @@ impl<'a> Cursor<'a> {
             self.take(4)?.try_into().map_err(|_| "WEBKIT_TRUNCATED")?,
         ))
     }
-    #[cfg(feature = "session-migration-diagnostics")]
+    #[cfg(any(
+        feature = "session-migration-diagnostics",
+        all(test, not(target_os = "linux"))
+    ))]
     fn u64(&mut self) -> Result<u64> {
         Ok(u64::from_le_bytes(
             self.take(8)?.try_into().map_err(|_| "WEBKIT_TRUNCATED")?,
@@ -96,7 +105,10 @@ impl<'a> Cursor<'a> {
     }
 }
 
-#[cfg(feature = "session-migration-diagnostics")]
+#[cfg(any(
+    feature = "session-migration-diagnostics",
+    all(test, not(target_os = "linux"))
+))]
 pub(crate) fn decode_export(bytes: &[u8]) -> Result<Vec<Origin>> {
     if bytes.len() > 64 * 1024 * 1024 {
         return Err("WEBKIT_EXPORT_LIMIT");

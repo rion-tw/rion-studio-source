@@ -213,6 +213,8 @@ describe("desktop shell migration workflows", () => {
     expect(electronChecks).toContain(
       "!.desktop-e2e-artifacts/**/user-data/**"
     );
+    // The pinned Cargo keeps test executables in the new build directory layout.
+    expect(windowsLoaderDiagnostic).toContain('-Path "target/debug/build", "target/debug/deps"');
     expect(windowsLoaderDiagnostic).toContain('Filter "rion_*.exe"');
     expect(windowsLoaderDiagnostic).toContain("/imports $testBinary.FullName");
     expect(windowsLoaderDiagnostic).toContain("/dependents $testBinary.FullName");

@@ -1,4 +1,7 @@
+#[cfg(not(test))]
+use rion_contract_derive::TS;
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
 use ts_rs::TS;
 
 #[derive(Debug, Clone, Deserialize, Serialize, TS)]

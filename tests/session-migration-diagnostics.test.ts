@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { exactResponse, runProcess } from "../scripts/migrationDiagnostics/process.mjs";
 
@@ -44,9 +44,31 @@ describe("migration diagnostic production isolation", () => {
       readFile("electron.vite.config.ts", "utf8")
     ]);
     expect(cargo).toContain('required-features = ["session-migration-diagnostics"]');
-    expect(core).toContain('#[cfg(feature = "session-migration-diagnostics")]\npub mod migration_diagnostics;');
+    expect(core.replace(/\s+/gu, "")).toContain(
+      '#[cfg(any(feature="session-migration-diagnostics",all(test,not(target_os="linux"))))]pubmodmigration_diagnostics;'
+    );
     expect(build).not.toContain("session-migration-diagnostics");
     for (const source of [builder, vite]) expect(source).not.toContain("migrationDiagnostics");
+  });
+  it("gives the desktop Rust tests the same code with and without the feature", async () => {
+    // macOS and Windows CI run these cases once, in the default test binary, and
+    // lint the feature without its test target. Feature-only code would escape both.
+    const root = "crates/rion-core/src";
+    let gates = 0;
+    for (const name of (await readdir(root, { recursive: true })).filter((entry) => entry.endsWith(".rs"))) {
+      const source = await readFile(`${root}/${name}`, "utf8");
+      const gated = [...source.matchAll(/#\[cfg\(([^\]]*"session-migration-diagnostics"[^\]]*)\)\]/gu)]
+        .map((match) => match[1]!.replace(/\s+/gu, ""));
+      expect(source.split('"session-migration-diagnostics"'), name).toHaveLength(gated.length + 1);
+      for (const gate of gated) {
+        expect([
+          'any(test,feature="session-migration-diagnostics")',
+          'any(feature="session-migration-diagnostics",all(test,not(target_os="linux")))'
+        ], name).toContain(gate);
+      }
+      gates += gated.length;
+    }
+    expect(gates).toBeGreaterThan(10);
   });
 });
 

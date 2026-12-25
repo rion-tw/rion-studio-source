@@ -57,7 +57,10 @@ pub(crate) fn existing(path: &Path) -> Result<PathBuf> {
     fs::canonicalize(path).map_err(|_| "SOURCE_PATH_UNAVAILABLE")
 }
 
-#[cfg(feature = "session-migration-diagnostics")]
+#[cfg(any(
+    feature = "session-migration-diagnostics",
+    all(test, not(target_os = "linux"))
+))]
 pub(crate) fn create_output(output: &Path, sources: &[PathBuf]) -> Result<PathBuf> {
     if !output.is_absolute() || output.exists() || fs::symlink_metadata(output).is_ok() {
         return Err("NEW_ABSOLUTE_OUTPUT_REQUIRED");
@@ -102,7 +105,10 @@ pub(crate) fn create_output(output: &Path, sources: &[PathBuf]) -> Result<PathBu
     Ok(destination)
 }
 
-#[cfg(feature = "session-migration-diagnostics")]
+#[cfg(any(
+    feature = "session-migration-diagnostics",
+    all(test, not(target_os = "linux"))
+))]
 pub(crate) fn role_id(value: &str) -> Result<()> {
     if uuid::Uuid::parse_str(value).is_ok_and(|id| id.to_string() == value) {
         Ok(())

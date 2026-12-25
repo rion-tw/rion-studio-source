@@ -232,6 +232,24 @@ safeTest("pre-build use is recorded without changing Cargo lock identity", t => 
   assert.ok(existsSync(join(root, "target/debug/.storage-last-used")));
   assert.equal(statSync(join(root, "target/debug/.cargo-lock")).ino, inode);
 });
+safeTest("automatic runs scan once per interval, and still record the profile use", t => {
+  const root = fixture(t);
+  const interval = { apply: true, markProfile: "debug", scanIntervalMinutes: 60 };
+  assert.equal(run(root, { ...interval, now: Date.now() / 1000 }).scannedRecently, undefined);
+  const artifact = profile(root);
+  const used = file(root, "debug/.storage-last-used", 20, 0);
+  const skipped = run(root, { ...interval, now: Date.now() / 1000 + 59 * 60 });
+  assert.equal(skipped.scannedRecently, true);
+  assert.ok(existsSync(artifact));
+  assert.ok(statSync(used).mtimeMs / 1000 > now - 60);
+  // A clock that went back, an elapsed interval and a manual run all scan again.
+  assert.equal(run(root, { ...interval, now: Date.now() / 1000 - 60 }).scannedRecently, undefined);
+  utimesSync(used, now - 20 * DAY, now - 20 * DAY);
+  assert.equal(run(root, { apply: true, scanIntervalMinutes: 60, now: Date.now() / 1000 + 61 * 60 }).scannedRecently, undefined);
+  assert.ok(!existsSync(artifact));
+  profile(root, "release");
+  assert.ok(run(root, { apply: true }).removedBytes > 0);
+});
 safeTest("native inspection does not mistake the cleaner's own Cargo locks for an active build", t => {
   const root = fixture(t), artifact = profile(root);
   const result = run(root, { apply: true, activity: undefined });

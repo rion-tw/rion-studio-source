@@ -365,43 +365,32 @@ fn appkit_workspace_appearance_without_live_windows_skips_native_observation() {
     // The live-workspace check ran on an earlier snapshot; a concurrent close
     // can retire the last workspace tab before the projection reads topology.
     let receiver = core.subscribe().unwrap();
-    let projection_core = Arc::clone(&core);
-    let projection = thread::spawn(move || {
-        let mut quarantine = None;
-        let result = projection_core.project_workspace_appearance(None, &mut quarantine);
-        (result, quarantine.is_some())
-    });
     let mut actions = Vec::new();
-    while !projection.is_finished() {
-        let Ok(events) = receiver.recv_timeout(Duration::from_millis(100)) else {
-            continue;
-        };
-        for event in events {
-            let CoreEvent::CoreEffects { effects } = event else {
-                continue;
-            };
-            let results = effects
-                .into_iter()
-                .map(|effect| {
-                    actions.push(effect.action.clone());
-                    // Electron rejects an empty AppKit observation target set.
-                    CoreEffectResult {
-                        effect_id: effect.effect_id,
-                        operation_id: effect.operation_id,
-                        ok: false,
-                        value_json: None,
-                        error: Some(CoreErrorPayload {
-                            code: "ELECTRON_MACOS_APPKIT_WORKSPACE_APPEARANCE_TARGET_INVALID"
-                                .to_owned(),
-                            message: "Injected empty observation target rejection.".to_owned(),
-                        }),
-                    }
-                })
-                .collect();
-            core.dispatch_core_effect_results(results).unwrap();
-        }
-    }
-    let (result, quarantined) = projection.join().unwrap();
+    let (result, quarantined) = drive_until_returned(
+        &core,
+        &receiver,
+        |core| {
+            let mut quarantine = None;
+            let result = core.project_workspace_appearance(None, &mut quarantine);
+            (result, quarantine.is_some())
+        },
+        |events| {
+            answer_core_effects(&core, events, &mut actions, &mut |effect| {
+                // Electron rejects an empty AppKit observation target set.
+                CoreEffectResult {
+                    effect_id: effect.effect_id,
+                    operation_id: effect.operation_id,
+                    ok: false,
+                    value_json: None,
+                    error: Some(CoreErrorPayload {
+                        code: "ELECTRON_MACOS_APPKIT_WORKSPACE_APPEARANCE_TARGET_INVALID"
+                            .to_owned(),
+                        message: "Injected empty observation target rejection.".to_owned(),
+                    }),
+                }
+            });
+        },
+    );
     assert!(result.is_ok(), "{result:?}");
     assert!(!quarantined);
     assert!(actions.is_empty(), "{actions:?}");

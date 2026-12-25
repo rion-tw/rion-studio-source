@@ -46,10 +46,8 @@ describe("CI workflow integrity", () => {
       /shared-key: ([a-z-]+)-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}/gu
     )].map((match) => match[1]!);
     const keepWarm = read("rust-cache-keep-warm.yml");
-    // The nightly sanitizer key changes with each toolchain, so nothing can keep it.
-    const expected = [...sharedKeys("ci.yml"), ...sharedKeys("desktop-release-build.yml")]
-      .filter((key) => key !== "sanitizer");
-    expect(expected).toHaveLength(5);
+    const expected = [...sharedKeys("ci.yml"), ...sharedKeys("desktop-release-build.yml")];
+    expect(expected).toHaveLength(6);
     const listed = [
       ...keepWarm.match(/\n {8}key: \[([^\]]+)\]/u)![1]!.split(", "),
       ...[...keepWarm.matchAll(/\n {12}key: ([a-z-]+)/gu)].map((match) => match[1]!)
@@ -61,6 +59,35 @@ describe("CI workflow integrity", () => {
     expect(keepWarm).not.toContain("lookup-only");
     expect(keepWarm).toContain('save-if: "false"');
     expect(keepWarm).toContain("run: rustup show active-toolchain");
+  });
+
+  it("runs AddressSanitizer on the pinned toolchain, so its cache key can repeat", () => {
+    const job = ci.slice(ci.indexOf("  rust-concurrency-sanitizer:"), ci.indexOf("  platform-validation:"));
+    const asan = steps(job).find((step) => step.includes("RUSTFLAGS: -Zsanitizer=address"))!;
+    expect(asan).toContain("run: cargo test -p rion-core --lib macro_runtime::tests --target x86_64-unknown-linux-gnu -- --test-threads=1");
+    expect(asan).toContain("ASAN_OPTIONS: detect_leaks=1");
+    expect(asan).toContain('RUSTC_BOOTSTRAP: "1"');
+    expect(job).toContain("run: rustup show active-toolchain");
+    expect(job).not.toContain("nightly --");
+    expect(job).not.toContain("+nightly");
+    expect(job).toContain("for iteration in $(seq 1 20); do");
+  });
+
+  it("lints and tests isolated Rust features with the workspace's dependency features", () => {
+    const { scripts } = JSON.parse(readFileSync("package.json", "utf8")) as { scripts: Record<string, string> };
+    const isolated = "--features rion-core/session-migration-diagnostics,rion-node/native-integration-fixture";
+    // Selecting one package resolves other dependency features and recompiles them.
+    expect(scripts["lint:rust:isolated-features"]).toContain(
+      `cargo clippy --locked --workspace --lib --bins --no-deps ${isolated} -- -D warnings`
+    );
+    expect(scripts["test:session-migration-diagnostics"]).toContain(
+      "cargo test --locked --workspace --lib migration_diagnostics && " +
+      "cargo build --locked --workspace --features rion-core/session-migration-diagnostics --bin rion-session-migration-diagnostics"
+    );
+    const job = ci.slice(ci.indexOf("  platform-validation:"), ci.indexOf("  electron-platform-validation:"));
+    for (const script of ["lint:rust", "test:rust", "lint:rust:isolated-features", "test:session-migration-diagnostics"]) {
+      expect(job).toContain(`run: pnpm run ${script}\n`);
+    }
   });
 
   it("never lets the Windows default shell hide an earlier command's failure", () => {

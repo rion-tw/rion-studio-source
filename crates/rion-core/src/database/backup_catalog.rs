@@ -250,7 +250,9 @@ fn set_writable(path: &Path) -> CoreResult<()> {
     fs::set_permissions(path, fs::Permissions::from_mode(mode)).map_err(backup_io)
 }
 
+// Clearing the Windows read-only attribute grants no one new access.
 #[cfg(not(unix))]
+#[allow(clippy::permissions_set_readonly_false)]
 fn set_writable(path: &Path) -> CoreResult<()> {
     let mut permissions = fs::symlink_metadata(path).map_err(backup_io)?.permissions();
     permissions.set_readonly(false);

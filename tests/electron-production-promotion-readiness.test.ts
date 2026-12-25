@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
+import { cpSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { serializeCanonicalJson } from "../scripts/canonicalJson.mjs";
 import {
   assembleElectronProductionCandidate,
@@ -83,11 +84,12 @@ import {
   type MutableEvidenceInput
 } from "./support/electronProductionPromotionReadinessFixtureConstants";
 const temporaryDirectories: string[] = [];
-afterEach(async () => {
-  await Promise.all(temporaryDirectories.splice(0).map((directory) =>
-    rm(directory, { force: true, recursive: true })
-  ));
-});
+const templateDirectories: string[] = [];
+const removeAll = (directories: string[]) => Promise.all(directories.splice(0).map((directory) =>
+  rm(directory, { force: true, recursive: true })
+));
+afterEach(() => removeAll(temporaryDirectories));
+afterAll(() => removeAll(templateDirectories));
 describe("Electron production promotion readiness", () => {
   it("rebuilds the exact candidate and aggregates four independent terminal receipts", async () => {
     const fixture = await createReadinessFixture();
@@ -563,13 +565,30 @@ describe("Electron production promotion readiness", () => {
     expect(receipt.candidate.version).toBe(targetVersion);
   });
 });
-async function createReadinessFixture(options: {
-  priorElectronVersion?: string;
-  targetVersion?: string;
-} = {}) {
+type ReadinessFixtureOptions = { priorElectronVersion?: string; targetVersion?: string };
+// The same versions always produce the same signed candidates and evidence, so each
+// variant is built once per file and every test mutates its own copy.
+const readinessTemplates = new Map<string, ReturnType<typeof buildReadinessFixture>>();
+async function createReadinessFixture(options: ReadinessFixtureOptions = {}) {
+  const key = JSON.stringify(options);
+  const template = readinessTemplates.get(key) ?? buildReadinessFixture(options);
+  readinessTemplates.set(key, template);
+  const { root: templateRoot, ...fixture } = await template;
+  const root = await temporaryDirectory();
+  cpSync(templateRoot, root, { recursive: true, verbatimSymlinks: true });
+  return relocate(fixture, templateRoot, root);
+}
+function relocate<T>(value: T, from: string, to: string): T {
+  if (typeof value === "string") return value.replace(from, () => to) as T;
+  if (Array.isArray(value)) return value.map((entry) => relocate(entry, from, to)) as T;
+  if (value === null || typeof value !== "object" || value instanceof Date) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) =>
+    [key, relocate(entry, from, to)])) as T;
+}
+async function buildReadinessFixture(options: ReadinessFixtureOptions) {
   const priorElectronVersion = options.priorElectronVersion ?? PRIOR_ELECTRON_VERSION;
   const targetVersion = options.targetVersion ?? VERSION;
-  const root = await temporaryDirectory();
+  const root = await temporaryDirectory(templateDirectories);
   const candidate = await createCandidate(join(root, "target"), targetVersion, SOURCE_SHA);
   const priorCandidate = await createCandidate(
     join(root, "prior"),
@@ -688,6 +707,7 @@ async function createReadinessFixture(options: {
   }
   const outputPath = join(root, "readiness-receipt.json");
   return {
+    root,
     candidateReceiptSha256,
     evidenceDirectory,
     provisionalPublicationReceiptSha256,
@@ -863,6 +883,9 @@ async function createCandidate(root: string, version: string, sourceSha: string)
     receiptPath,
     windowsDirectory: windowsCandidate
   });
+  // Verification reads only the staged candidates, so copies leave their inputs out.
+  await removeAll([macSource, windowsSource,
+    dirname(macBlackBox.reportPath), dirname(windowsBlackBox.reportPath)]);
   return { candidateDirectory, macCandidate, receiptPath, windowsCandidate };
 }
 async function writeTauriLineageReceipt(
@@ -1547,9 +1570,9 @@ async function rewriteEndpointObservation(
   await writeFile(receiptPath, `${JSON.stringify(receipt, null, 2)}\n`);
   input.evidenceReceiptSha256[transition][platform] = sha256(await readFile(receiptPath));
 }
-async function temporaryDirectory() {
+async function temporaryDirectory(owned = temporaryDirectories) {
   const directory = await mkdtemp(join(tmpdir(), "rion-promotion-readiness-"));
-  temporaryDirectories.push(directory);
+  owned.push(directory);
   return directory;
 }
 function sha256(value: string | Buffer) {

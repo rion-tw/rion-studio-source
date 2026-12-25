@@ -71,7 +71,7 @@ export default tseslint.config(
     }
   },
   {
-    files: ["scripts/**/*.cjs", "tests/fixtures/**/*.cjs"],
+    files: ["scripts/**/*.cjs", "tests/{fixtures,support}/**/*.cjs"],
     languageOptions: {
       globals: globals.node,
       sourceType: "commonjs"

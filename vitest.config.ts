@@ -1,4 +1,46 @@
+import { availableParallelism } from "node:os";
+import { fileURLToPath } from "node:url";
 import { defineConfig, defaultExclude } from "vitest/config";
+
+// Every file here starts PowerShell, C# compilers, or process trees on Windows.
+// tests/vitest-suite-topology.test.ts fails when a Windows-only file is missing.
+export const windowsNativeProcessTests = [
+  "tests/electron-updater-windows-process-terminal.test.ts",
+  "tests/electron-updater-windows-termination-event.test.ts",
+  "tests/encoded-powershell-native.test.ts",
+  "tests/packaged-electron-windows-close.test.ts",
+  "tests/packaged-electron-windows-foreground.test.ts",
+  "tests/packaged-electron-windows-main-window.test.ts",
+  "tests/windows-inline-powershell.test.ts",
+  "tests/windows-job-process-diagnostics.test.ts"
+];
+
+// Two isolated workers keep the external processes of those files within the
+// hosted-runner Job/memory envelope without changing test authority. They run as
+// their own group before the rest, so nothing else competes with them; the other
+// files start no such processes and use one worker per remaining core.
+export function windowsProjects(parallelism = availableParallelism()) {
+  return [
+    {
+      extends: true as const,
+      test: {
+        name: "windows-native-process",
+        include: windowsNativeProcessTests,
+        maxWorkers: 2,
+        sequence: { groupOrder: 0 }
+      }
+    },
+    {
+      extends: true as const,
+      test: {
+        name: "portable",
+        exclude: windowsNativeProcessTests,
+        maxWorkers: Math.max(2, parallelism - 1),
+        sequence: { groupOrder: 1 }
+      }
+    }
+  ];
+}
 
 export default defineConfig({
   test: {
@@ -17,10 +59,11 @@ export default defineConfig({
     // stays on: tests/renderer-visual-foundation.test.tsx depends on a fresh jsdom
     // global per file and fails without it.
     pool: "threads",
-    // Windows native tests launch PowerShell, C# compilers, and process-tree
-    // fixtures. Two isolated workers keep those external processes within the
-    // hosted-runner Job/memory envelope without changing test authority.
-    ...(process.platform === "win32" ? { maxWorkers: 2 } : {}),
+    // Every file gets a fresh worker, so each one compiles Vitest, jsdom, React and
+    // the icon set again. V8's on-disk code cache keeps that work after the first.
+    execArgv: ["--require", fileURLToPath(new URL("./tests/support/workerCompileCache.cjs", import.meta.url))],
+    setupFiles: ["./tests/support/waitForPolling.ts"],
+    ...(process.platform === "win32" ? { projects: windowsProjects() } : {}),
     // Measured on an idle 4-core Windows host: the slowest honest tests take
     // 5.7-7.3s (macro editor, macro mind map, promotion readiness), so a 10s budget
     // left 1.37x headroom. Wall time here is decided by contention rather than by the

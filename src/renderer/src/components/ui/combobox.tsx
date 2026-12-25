@@ -1,4 +1,4 @@
-import { Combobox as ComboboxPrimitive } from "@base-ui/react";
+import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import { Check, X } from "lucide-react";
 import { type ComponentPropsWithRef, type JSX } from "react";
 

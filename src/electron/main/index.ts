@@ -5,7 +5,7 @@ import { startChromiumDrm } from "./chromiumDrmStartup";
 import { executeWindowsRuntimeTabShortcut } from "./windowsRuntimeTabShortcut";
 import { installWindowsRuntimeTabInput } from "./windowsRuntimeTabInput";
 import { createElectronApplicationMenuDispatch } from "./electronApplicationMenuDispatch";
-import { capturePassiveAppKitHosts, closeAppKitInputHost } from "./macosAppKitRuntimeEventPorts";
+import { appKitActiveSpace, capturePassiveAppKitHosts, closeAppKitInputHost } from "./macosAppKitRuntimeEventPorts";
 import { createRuntimeTabDragBootstrap } from "./runtimeTabDragBootstrap";
 import { requireChromiumRuntimeSnapshot } from "./chromiumRuntimeSnapshotCapture";
 import { coreRendererPublishers } from "./coreRendererPublishers";
@@ -35,6 +35,7 @@ import {
   screen,
   session,
   shell,
+  systemPreferences,
   WebContentsView,
   webContents
 } from "electron";
@@ -263,6 +264,7 @@ function createMacosAppKitAdapter(
       BaseWindow,
       {
         displays: appKitDisplays(screen),
+        activeSpace: appKitActiveSpace(systemPreferences),
         onAction: (event) => {
           logMacosAppKitWindowPlacement(runtimeLogs, event);
           eventBridge.receiveAction(event);

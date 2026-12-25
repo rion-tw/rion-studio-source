@@ -235,6 +235,7 @@ export class FakeNativeHost implements RawNativeAppKitRuntimeHost {
   throwTabClosePolicyFor: boolean | undefined;
   readonly windowNameFailures = new Set<string>();
   onSetFullscreenPolicy: (() => void) | undefined;
+  readActiveFullscreenSpace: () => boolean = () => false;
   fullscreenPolicy = false;
   tabCloseButtonsHidden = false;
   windowName = "";
@@ -410,6 +411,11 @@ export class FakeNativeHost implements RawNativeAppKitRuntimeHost {
   ): void {
     expect(expected.nativeGeneration).toBe(this.nativeGeneration);
     this.order.push(`controller-prepare-fullscreen-${fullscreen}`);
+  }
+
+  occupiesActiveFullscreenSpace(expected: AppKitRuntimeHostIdentity): boolean {
+    expect(expected.nativeGeneration).toBe(this.nativeGeneration);
+    return this.readActiveFullscreenSpace();
   }
 
   setFullscreenPolicy(
@@ -615,7 +621,9 @@ export class Fixture {
     isPrimary: true,
     isInternal: true
   };
+  activeSpaceChanged: () => void = () => undefined;
   readonly factory = new MacosAppKitChromiumRuntimeHostFactory({
+    activeSpace: { subscribe: listener => { this.activeSpaceChanged = listener; } },
     addon: this.addon,
     displays: {
       displayMatching: () => this.display

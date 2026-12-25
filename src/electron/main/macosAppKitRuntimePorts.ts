@@ -113,6 +113,8 @@ export interface RawNativeAppKitRuntimeHost {
     expected: AppKitRuntimeHostIdentity,
     fullscreen: boolean
   ) => void;
+  /** True while closing this host takes the active fullscreen Space with it. */
+  occupiesActiveFullscreenSpace: (expected: AppKitRuntimeHostIdentity) => boolean;
   setFullscreenPolicy: (
     expected: AppKitRuntimeHostIdentity,
     alwaysShow: boolean

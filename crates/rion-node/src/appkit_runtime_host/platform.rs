@@ -467,6 +467,19 @@ pub(super) fn prepare_fullscreen(_controller: NonNull<c_void>, _fullscreen: bool
 }
 
 #[cfg(target_os = "macos")]
+pub(super) fn occupies_active_fullscreen_space(controller: NonNull<c_void>) -> Result<bool> {
+    // SAFETY: `with_live_controller` validates exact identity, window
+    // ownership, and AppKit-main execution before this call.
+    unsafe { rion_appkit::runtime_tabs_occupies_active_fullscreen_space(controller) }
+        .map_err(native_controller_error)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn occupies_active_fullscreen_space(_controller: NonNull<c_void>) -> Result<bool> {
+    Err(appkit_platform_unavailable())
+}
+
+#[cfg(target_os = "macos")]
 pub(super) fn set_fullscreen_policy(controller: NonNull<c_void>, always_show: bool) -> Result<()> {
     // SAFETY: inherited from `with_live_controller`.
     unsafe { rion_appkit::runtime_tabs_set_fullscreen_policy(controller, always_show) }

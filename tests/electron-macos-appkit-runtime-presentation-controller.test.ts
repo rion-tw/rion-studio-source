@@ -5,6 +5,9 @@ import { MacosAppKitRuntimePresentationController } from
 import type { ChromiumRuntimeWindowPresentationRequest } from
   "../src/electron/main/chromiumRuntimeFullscreenToolbar";
 
+import { deferred, type Deferred } from
+  "../src/electron/main/macosAppKitRuntimeHostSupport";
+
 type CapturedPresentation = ChromiumRuntimeWindowPresentationRequest["presentation"] | null;
 
 async function expectPending(promise: Promise<unknown>): Promise<void> {
@@ -13,7 +16,7 @@ async function expectPending(promise: Promise<unknown>): Promise<void> {
     () => { settled = true; },
     () => { settled = true; }
   );
-  await Promise.resolve();
+  await new Promise<void>(resolve => { setImmediate(resolve); });
   expect(settled).toBe(false);
 }
 
@@ -48,13 +51,15 @@ function fixture() {
       : native.maximized ? "maximized" as const : "normal" as const,
     visible: true
   }));
+  const space: { departure: Deferred<void> | null } = { departure: null };
   const controller = new MacosAppKitRuntimePresentationController({
     native,
     prepareFullscreen,
     readFence: () => ({ ...fence }),
-    readProjection
+    readProjection,
+    readSpaceDeparture: () => space.departure?.promise ?? null
   });
-  return { controller, fence, native, prepareFullscreen, readProjection };
+  return { controller, fence, native, prepareFullscreen, readProjection, space };
 }
 
 describe("macOS AppKit runtime presentation controller", () => {
@@ -505,5 +510,131 @@ describe("macOS AppKit runtime presentation controller", () => {
     await expect(first).rejects.toMatchObject({
       code: "ELECTRON_MACOS_APPKIT_PRESENTATION_CLOSED"
     });
+  });
+});
+
+describe("macOS AppKit fullscreen entry while a closed window's Space is leaving", () => {
+  const request = {
+    presentation: "fullscreen", topologyRevision: 4, windowGeneration: 3, windowId: "window-1"
+  } as const;
+  const lanes = ["setInitialPresentation", "setPresentation"] as const;
+
+  it.each(lanes)("%s submits once, only after the last departure ends", async lane => {
+    const { controller, native, prepareFullscreen, space } = fixture();
+    const first = space.departure = deferred<void>();
+    const operation = controller[lane](request);
+    await expectPending(operation);
+    expect(prepareFullscreen).not.toHaveBeenCalled();
+    expect(native.setFullScreen).not.toHaveBeenCalled();
+
+    // Another fullscreen window closed before the first Space was gone.
+    const second = space.departure = deferred<void>();
+    first.resolve();
+    await expectPending(operation);
+    expect(native.setFullScreen).not.toHaveBeenCalled();
+
+    space.departure = null;
+    second.resolve();
+    await expectPending(operation);
+    expect(prepareFullscreen).toHaveBeenCalledExactlyOnceWith(true);
+    expect(native.setFullScreen).toHaveBeenCalledExactlyOnceWith(true);
+
+    native.fullScreen = true;
+    expect(controller.observeWindowPlacement("fullscreen")).toBe(true);
+    await expect(operation).resolves.toMatchObject({ presentation: "fullscreen" });
+    expect(native.setFullScreen).toHaveBeenCalledOnce();
+  });
+
+  it.each(lanes)("%s never submits for a host that closed during the wait", async lane => {
+    const { controller, native, prepareFullscreen, space } = fixture();
+    const departure = space.departure = deferred<void>();
+    const operation = controller[lane](request);
+    controller.close();
+    await expect(operation).rejects.toMatchObject({
+      code: "ELECTRON_MACOS_APPKIT_PRESENTATION_CLOSED"
+    });
+    space.departure = null;
+    departure.resolve();
+    await departure.promise;
+    expect(prepareFullscreen).not.toHaveBeenCalled();
+    expect(native.setFullScreen).not.toHaveBeenCalled();
+  });
+
+  it.each(lanes)("%s re-reads its Core fence after the wait", async lane => {
+    const { controller, fence, native, prepareFullscreen, space } = fixture();
+    const departure = space.departure = deferred<void>();
+    const operation = controller[lane](request);
+    fence.topologyRevision = 5;
+    space.departure = null;
+    departure.resolve();
+    await expect(operation).rejects.toMatchObject({
+      code: "ELECTRON_MACOS_APPKIT_PRESENTATION_FENCE_STALE"
+    });
+    expect(prepareFullscreen).not.toHaveBeenCalled();
+    expect(native.setFullScreen).not.toHaveBeenCalled();
+  });
+
+  it.each(lanes)("%s accepts an entry AppKit made by itself during the wait", async lane => {
+    const { controller, native, space } = fixture();
+    const departure = space.departure = deferred<void>();
+    const operation = controller[lane](request);
+    native.fullScreen = true;
+    expect(controller.observeWindowPlacement("fullscreen")).toBe(true);
+    space.departure = null;
+    departure.resolve();
+    await expect(operation).resolves.toMatchObject({ presentation: "fullscreen" });
+    expect(native.setFullScreen).not.toHaveBeenCalled();
+  });
+
+  it("does not hold back maximize or a fullscreen exit", async () => {
+    const maximize = fixture();
+    maximize.space.departure = deferred<void>();
+    const maximized = maximize.controller.setInitialPresentation({ ...request, presentation: "maximized" });
+    expect(maximize.native.maximize).toHaveBeenCalledOnce();
+    maximize.controller.close();
+    await expect(maximized).rejects.toThrow();
+
+    const exit = fixture();
+    exit.native.fullScreen = true;
+    exit.space.departure = deferred<void>();
+    const exited = exit.controller.setPresentation({ ...request, presentation: "normal" });
+    expect(exit.native.setFullScreen).toHaveBeenCalledExactlyOnceWith(false);
+    exit.controller.close();
+    await expect(exited).rejects.toThrow();
+  });
+
+  it.each(lanes)("%s ends on a refused entry without submitting again", async lane => {
+    const { controller, native } = fixture();
+    const refused = controller[lane](request);
+    controller.observeFullscreenEntryFailure();
+    await expect(refused).rejects.toMatchObject({
+      code: "ELECTRON_MACOS_APPKIT_FULLSCREEN_ENTRY_REJECTED"
+    });
+    expect(native.setFullScreen).toHaveBeenCalledOnce();
+    expect(controller.suppressWindowStateEvent()).toBe(false);
+    expect(controller.observeWindowPlacement("normal")).toBe(false);
+
+    const next = controller[lane](request);
+    native.fullScreen = true;
+    controller.observeWindowPlacement("fullscreen");
+    await expect(next).resolves.toMatchObject({ presentation: "fullscreen" });
+    expect(native.setFullScreen).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores a refused entry that no submitted fullscreen request owns", async () => {
+    const { controller, native, space } = fixture();
+    controller.observeFullscreenEntryFailure();
+    expect(controller.suppressWindowStateEvent()).toBe(false);
+
+    const departure = space.departure = deferred<void>();
+    const operation = controller.setPresentation(request);
+    controller.observeFullscreenEntryFailure();
+    await expectPending(operation);
+    space.departure = null;
+    departure.resolve();
+    await expectPending(operation);
+    native.fullScreen = true;
+    controller.observeWindowPlacement("fullscreen");
+    await expect(operation).resolves.toMatchObject({ presentation: "fullscreen" });
   });
 });

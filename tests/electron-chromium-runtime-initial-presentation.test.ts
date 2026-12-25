@@ -77,6 +77,31 @@ describe.each(["maximized", "fullscreen"] as const)("staged initial Windows %s",
     expect(subject.executor.snapshot().windows[0]!.presentation).toBe(presentation);
   });
 
+  it("closes the empty saved window's provisional host when its staged mode fails", async () => {
+    const subject = harness(undefined, "windows");
+    const target = { ...tab("unused-tab", "empty-window", []).target, presentation };
+    const create = subject.createEmptyHost.getMockImplementation() as (...args: unknown[]) => Promise<FakeHost>;
+    subject.createEmptyHost.mockImplementationOnce(async (...args) => {
+      const host = await create(...args);
+      host.projection = { ...host.projection, presentation: "normal" };
+      Object.defineProperties(host, {
+        readPendingInitialPresentation: { value: () => presentation },
+        completeInitialPresentation: { value: async () => { throw new Error("native mode refused"); } }
+      });
+      return host;
+    });
+    const result = await subject.executor.execute(effect("embedded-runtime", {
+      type: "embeddedFollowRoleOwnership", lifecycleEpoch: 1, roles: [],
+      windows: [{ windowId: "empty-window", windowGeneration: 4, topologyRevision: 9,
+        tabIds: [], tabPhases: [], hiddenTabIds: [] }],
+      target, revealWindowIds: ["empty-window"], focusWindowIds: ["empty-window"]
+    }, "empty-refused-window"));
+    if (!isCoreEffectEventContinuation(result)) throw new Error("Expected event-bound continuation.");
+    await expect(result.completion).rejects.toThrow("native mode refused");
+    expect(subject.hosts[0]!.isDestroyed()).toBe(true);
+    expect(subject.executor.snapshot().windows).toEqual([]);
+  });
+
   it("keeps populated staged-mode hydration hidden and awaits background reveal without focus", async () => {
     const subject = harness(undefined, "windows");
     const specification = tab();

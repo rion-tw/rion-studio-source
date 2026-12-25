@@ -187,6 +187,7 @@ RionRuntimeContentLayout RionRuntimeContentLayoutForRects(
 - (RionRuntimeContentLayout)contentLayout;
 - (void)destroy;
 - (void)prepareForFullscreenTransition:(BOOL)fullScreen;
+- (BOOL)occupiesActiveFullscreenSpace;
 - (void)setAlwaysShowInFullScreen:(BOOL)alwaysShow;
 - (void)setAlwaysHideTabCloseButton:(BOOL)alwaysHide;
 - (void)setRevealLocked:(BOOL)locked;
@@ -363,6 +364,10 @@ bool rion_runtime_tabs_shortcut_self_test(void);
 bool rion_runtime_tabs_modifier_focus_self_test(void);
 bool rion_runtime_tabs_workspace_divider_self_test(void);
 bool rion_runtime_tabs_metadata_self_test(void);
+// True while closing this window would take the active fullscreen Space away.
+bool rion_runtime_tabs_occupies_active_fullscreen_space(
+    void * _Nullable controller);
+bool rion_runtime_tabs_fullscreen_entry_failure_self_test(void);
 
 #ifdef __cplusplus
 }

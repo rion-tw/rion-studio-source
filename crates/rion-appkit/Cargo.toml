@@ -15,5 +15,9 @@ default = []
 desktop-e2e = []
 
 [[test]]
+name = "fullscreen_entry_failure"
+harness = false
+
+[[test]]
 name = "tab_metadata"
 harness = false

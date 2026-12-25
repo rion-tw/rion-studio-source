@@ -157,7 +157,7 @@ describe("Chromium native tab exact replacements", () => {
     expect(native).toContain("_tabItems[index].activeTab !=");
     expect(native).toContain("item.activeTab = active");
     expect(presentation).toContain("phase: tab.phase");
-    expect(factory).toContain("RION_APPKIT_RUNTIME_ABI_VERSION = 12");
+    expect(factory).toContain("RION_APPKIT_RUNTIME_ABI_VERSION = 13");
     expect(eventBridge).toContain('case "modifierHandoffStarted":');
     expect(eventBridge).toContain("#recordModifierHandoffTransition");
     expect(factory).toContain("#applyPhaseProjection");

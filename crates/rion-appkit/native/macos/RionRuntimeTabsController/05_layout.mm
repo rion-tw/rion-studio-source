@@ -461,6 +461,11 @@ NS_ASSUME_NONNULL_BEGIN
   _actionHandler(action);
 }
 
+// AppKit posts this beside -windowDidFailToEnterFullScreen:, which only reaches
+// Electron's window delegate. The SDK headers do not declare its name.
+static NSNotificationName const RionWindowDidFailToEnterFullScreenNotification =
+    @"NSWindowDidFailToEnterFullScreenNotification";
+
 - (void)installWindowObservers {
   [_window addObserver:self
             forKeyPath:@"contentLayoutRect"
@@ -483,6 +488,7 @@ NS_ASSUME_NONNULL_BEGIN
     NSWindowDidResignKeyNotification,
     NSWindowWillEnterFullScreenNotification,
     NSWindowDidEnterFullScreenNotification,
+    RionWindowDidFailToEnterFullScreenNotification,
     NSWindowWillExitFullScreenNotification,
     NSWindowDidExitFullScreenNotification
   ];
@@ -581,6 +587,9 @@ NS_ASSUME_NONNULL_BEGIN
         [strongSelf scheduleLiquidGlassTitlebarRehost];
         [strongSelf scheduleFullscreenHostRefresh];
         [strongSelf emitWindowPlacementObservation];
+      } else if ([notification.name isEqualToString:
+                     RionWindowDidFailToEnterFullScreenNotification]) {
+        [strongSelf settleFailedFullscreenEntry];
       } else if ([notification.name
                      isEqualToString:NSWindowWillExitFullScreenNotification]) {
         strongSelf->_fullscreenHostReady = NO;

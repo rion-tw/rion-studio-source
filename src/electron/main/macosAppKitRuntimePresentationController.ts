@@ -16,10 +16,10 @@ interface MacosAppKitRuntimePresentationFence {
 interface PendingPresentation {
   readonly completion: Deferred<ChromiumRuntimeHostProjection>;
   readonly request: ChromiumRuntimeWindowPresentationRequest;
+  submitted: boolean;
   readonly initial?: {
     readonly readProjection: () => ChromiumRuntimeHostProjection;
     readonly requireCurrent: () => void;
-    submitted: boolean;
     acknowledged: boolean;
   };
 }
@@ -33,6 +33,8 @@ export interface MacosAppKitRuntimePresentationControllerInput {
   readonly prepareFullscreen: (fullscreen: boolean) => void;
   readonly readFence: () => MacosAppKitRuntimePresentationFence;
   readonly readProjection: () => ChromiumRuntimeHostProjection;
+  /** Pending while a closed host's fullscreen Space is still leaving. */
+  readonly readSpaceDeparture: () => Promise<void> | null;
 }
 
 function presentationError(code: string, message: string): RionBridgeError {
@@ -98,21 +100,31 @@ export class MacosAppKitRuntimePresentationController {
     const pending: PendingPresentation = {
       completion: deferred<ChromiumRuntimeHostProjection>(),
       request: Object.freeze({ ...request }),
-      initial: { readProjection, requireCurrent, submitted: false, acknowledged: false }
+      submitted: false,
+      initial: { readProjection, requireCurrent, acknowledged: false }
     };
     this.#pending = pending;
+    this.#afterSpaceDeparture(pending, () => this.#submitInitial(pending));
+    return pending.completion.promise;
+  }
+
+  #submitInitial(pending: PendingPresentation): void {
+    const fullscreen = pending.request.presentation === "fullscreen";
     try {
-      if (request.presentation === "fullscreen") this.#input.prepareFullscreen(true);
       this.#requireInitialPending(pending);
-      if (request.presentation === "fullscreen") this.#input.native.setFullScreen(true);
-      else this.#input.native.maximize();
-      pending.initial!.submitted = true;
+      // AppKit may already have entered the mode while the Space was leaving.
+      if (!pending.initial!.acknowledged) {
+        if (fullscreen) this.#input.prepareFullscreen(true);
+        this.#requireInitialPending(pending);
+        if (fullscreen) this.#input.native.setFullScreen(true);
+        else this.#input.native.maximize();
+      }
+      pending.submitted = true;
       if (pending.initial!.acknowledged) this.#completePlacement(pending);
     } catch (error) {
       // Unknown native delivery never authorizes a compensating fullscreen exit.
       this.#rejectPending(pending, error);
     }
-    return pending.completion.promise;
   }
 
   setPresentation(
@@ -157,31 +169,71 @@ export class MacosAppKitRuntimePresentationController {
 
     const pending: PendingPresentation = {
       completion: deferred<ChromiumRuntimeHostProjection>(),
-      request: admittedRequest
+      request: admittedRequest,
+      submitted: false
     };
     this.#pending = pending;
-    try {
-      if (request.presentation === "fullscreen") {
-        this.#input.prepareFullscreen(true);
+    this.#afterSpaceDeparture(pending, () => {
+      if (this.#matchesAdmissionFence(admittedRequest, this.#input.readFence(), supersedesAwaiting)) {
+        this.#submitOrdinary(pending);
+      } else {
+        this.#rejectPending(pending, presentationError(
+          "ELECTRON_MACOS_APPKIT_PRESENTATION_FENCE_STALE",
+          "The AppKit presentation request lost its exact Core and native host fence."
+        ));
       }
-      this.#input.native.setFullScreen(request.presentation === "fullscreen");
+    });
+    return pending.completion.promise;
+  }
+
+  #submitOrdinary(pending: PendingPresentation): void {
+    const fullscreen = pending.request.presentation === "fullscreen";
+    try {
+      if (fullscreen) this.#input.prepareFullscreen(true);
+      this.#input.native.setFullScreen(fullscreen);
+      pending.submitted = true;
     } catch (error) {
       this.#pending = null;
-      if (request.presentation === "fullscreen") {
+      if (fullscreen) {
         try {
           this.#input.prepareFullscreen(false);
         } catch {
-          const compensation = presentationError(
+          pending.completion.reject(presentationError(
             "ELECTRON_MACOS_APPKIT_PRESENTATION_COMPENSATION_FAILED",
             "The AppKit fullscreen submission could not restore its native chrome."
-          );
-          pending.completion.reject(compensation);
-          return pending.completion.promise;
+          ));
+          return;
         }
       }
       pending.completion.reject(error);
     }
-    return pending.completion.promise;
+  }
+
+  /** Submits once, and only when no closed host's fullscreen Space is leaving. */
+  #afterSpaceDeparture(pending: PendingPresentation, submit: () => void): void {
+    const departure = pending.request.presentation === "fullscreen"
+      ? this.#input.readSpaceDeparture()
+      : null;
+    if (!departure) {
+      submit();
+      return;
+    }
+    void departure.then(() => {
+      if (this.#pending === pending) this.#afterSpaceDeparture(pending, submit);
+    });
+  }
+
+  /**
+   * AppKit refused the submitted entry and already restored the window, so the
+   * request ends here. It is never submitted again.
+   */
+  observeFullscreenEntryFailure(): void {
+    const pending = this.#pending;
+    if (!pending?.submitted || pending.request.presentation !== "fullscreen") return;
+    this.#rejectPending(pending, presentationError(
+      "ELECTRON_MACOS_APPKIT_FULLSCREEN_ENTRY_REJECTED",
+      "macOS refused to enter fullscreen for the AppKit runtime window."
+    ));
   }
 
   /** Claims programmatic placement callbacks for the requesting Core effect. */
@@ -199,7 +251,7 @@ export class MacosAppKitRuntimePresentationController {
         nativePresentation(this.#input.native) !== pending.request.presentation) {
       return true;
     }
-    if (pending.initial && !pending.initial.submitted) {
+    if (pending.initial && !pending.submitted) {
       pending.initial.acknowledged = true;
       return true;
     }

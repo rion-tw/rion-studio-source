@@ -1,7 +1,17 @@
 import { RionBridgeError } from "../ipc/errors";
 import type { AppKitRuntimeHostObservationRecord } from "../../shared/generated";
+import type { MacosAppKitActiveSpacePort } from "./macosAppKitRuntimeHostSupport";
 import type { MacosAppKitRuntimeHostFactoryPort } from "./chromiumRuntimeHostFactory";
 import type { MacosAppKitInputSurfaceAttachmentCoordinator } from "./macosAppKitInputSurfaceAttachmentCoordinator";
+
+export function appKitActiveSpace(
+  preferences: Pick<Electron.SystemPreferences, "subscribeWorkspaceNotification">
+): MacosAppKitActiveSpacePort {
+  return {
+    subscribe: listener => void preferences.subscribeWorkspaceNotification(
+      "NSWorkspaceActiveSpaceDidChangeNotification", () => listener())
+  };
+}
 
 export async function capturePassiveAppKitHosts(factory: MacosAppKitRuntimeHostFactoryPort | null,
   captured: readonly AppKitRuntimeHostObservationRecord[]) {

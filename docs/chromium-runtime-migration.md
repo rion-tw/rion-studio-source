@@ -135,7 +135,7 @@ load completion cannot restore launch-time selection, geometry, or visibility.
 Cancellation revokes attachment evidence immediately, and both failed and
 cancelled mounts require exact native retirement before another attempt.
 
-The current runtime contract 41/AppKit ABI 12 retains the existing background
+The current runtime contract 41/AppKit ABI 13 retains the existing background
 projection. Each workspace has one content-area background owner. AppKit uses a
 retained container created with the native host, with an internal NSVisualEffectView
 for material or a solid black fill. The initial Core-provided mode is applied via
@@ -1049,6 +1049,14 @@ That acknowledgement completes at the already-admitted Core revision; ordinary
 programmatic presentation still waits for its own newer Core projection. Before
 initial completion, normal-mode placement/layout observations cannot overwrite the
 saved target. Close or a superseding Core fence rejects the pending operation.
+Closing the window that owns the active fullscreen Space starts that Space's
+departure, and macOS 27 refuses any other fullscreen entry until it ends. The
+native host reports before teardown whether it owns that Space; a later staged or
+programmatic entry then waits for `NSWorkspaceActiveSpaceDidChangeNotification`,
+re-reads its fence and submits once. AppKit's failed-entry notification rejects a
+submitted request with `ELECTRON_MACOS_APPKIT_FULLSCREEN_ENTRY_REJECTED` and
+restores windowed chrome. It is never resubmitted. A rejected empty saved-window
+Show closes its provisional host, so the row can be shown again.
 An AppKit fullscreen Space can change the admitted monitor's usable work area
 while preserving its physical identity. Empty registration retains strict
 pre-submission topology checks. After the exact native fullscreen acknowledgement,

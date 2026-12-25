@@ -20,7 +20,12 @@ import type {
   RawNativeAppKitRuntimeHost
 } from "./macosAppKitRuntimePorts";
 
+export interface MacosAppKitActiveSpacePort {
+  readonly subscribe: (listener: () => void) => void;
+}
+
 export interface MacosAppKitRuntimeHostFactoryInput {
+  readonly activeSpace: MacosAppKitActiveSpacePort;
   readonly addon: RawAppKitRuntimeAddon;
   readonly displays: MacosAppKitDisplayResolverPort;
   readonly lifecycleEpoch?: () => number;

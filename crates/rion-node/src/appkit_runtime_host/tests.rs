@@ -411,6 +411,20 @@ fn native_action_serialization_retains_only_fields_owned_by_the_action_type() {
             "placementDiagnostics": diagnostics
         })
     );
+
+    let mut refused_entry = dense();
+    refused_entry.insert(
+        "type".to_owned(),
+        serde_json::Value::String("windowFullscreenEntryFailed".to_owned()),
+    );
+    retain_native_action_fields("windowFullscreenEntryFailed", &mut refused_entry);
+    assert_eq!(
+        serde_json::Value::Object(refused_entry),
+        serde_json::json!({
+            "type": "windowFullscreenEntryFailed",
+            "sourceWindowId": "window-1"
+        })
+    );
 }
 
 #[cfg(feature = "desktop-e2e")]

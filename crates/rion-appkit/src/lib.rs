@@ -9,7 +9,7 @@ use std::ffi::c_void;
 #[cfg(target_os = "macos")]
 use std::{ffi::CStr, ptr::NonNull};
 
-pub const RUNTIME_TABS_ABI_VERSION: u32 = 12;
+pub const RUNTIME_TABS_ABI_VERSION: u32 = 13;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ElectronViewWindowResolutionError {
@@ -1801,6 +1801,10 @@ mod tests {
     }
 }
 
+#[cfg(target_os = "macos")]
+mod fullscreen_space;
+#[cfg(target_os = "macos")]
+pub use fullscreen_space::runtime_tabs_occupies_active_fullscreen_space;
 #[cfg(all(test, target_os = "macos"))]
 mod native_self_tests;
 mod tab_drag;

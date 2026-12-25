@@ -418,6 +418,12 @@ export async function followChromiumRuntimeOwnership(
         if (!input.signal?.aborted) handoffChromiumContentFocus(input, input.projectedWindows, input.projectedRoles);
       }
       return receipt;
+    }).catch(async (error: unknown) => {
+      // Core drops the window it could not show. Its native host leaves with it,
+      // so the saved row can be shown again. A Core cancellation is not a native
+      // failure and keeps the admitted host.
+      if (provisioned && !input.signal?.aborted) await compensateEmptySavedWindow(input, provisioned);
+      throw error;
     }),
     continuation.cancel
   );

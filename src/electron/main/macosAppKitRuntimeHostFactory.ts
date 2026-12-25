@@ -48,6 +48,10 @@ import {
 } from "./macosAppKitRuntimeHostPresentationGate";
 import { MacosAppKitRuntimePresentationController } from
   "./macosAppKitRuntimePresentationController";
+import {
+  MacosAppKitFullscreenSpaceDeparture,
+  occupiesActiveMacosFullscreenSpace
+} from "./macosAppKitFullscreenSpaceDeparture";
 import { completeMacosAppKitRuntimeInitialPresentation } from
   "./macosAppKitRuntimeInitialPresentation";
 import {
@@ -112,7 +116,7 @@ export type {
   RawNativeAppKitRuntimeHost
 } from "./macosAppKitRuntimePorts";
 
-export const RION_APPKIT_RUNTIME_ABI_VERSION = 12;
+export const RION_APPKIT_RUNTIME_ABI_VERSION = 13;
 const MAX_NATIVE_EVENT_BYTES = 96 * 1024;
 function requireNativeController(
   record: HostRecord,
@@ -158,6 +162,7 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
   readonly #ownerByNativeId = new Map<number, HostRecord>();
   readonly #ownerByNativeWindow = new WeakMap<object, HostRecord>();
   readonly #lastNativeGeneration = new Map<string, number>();
+  readonly #spaceDeparture: MacosAppKitFullscreenSpaceDeparture;
   #readTabAudio: ChromiumRuntimeTabAudioReader = () => null;
   #windowPreferences: RuntimeWindowPreferencesRecord = Object.freeze({
     alwaysHideTabCloseButton: false,
@@ -173,6 +178,7 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
         "The Electron addon does not contain the required AppKit runtime ABI."
       );
     }
+    this.#spaceDeparture = new MacosAppKitFullscreenSpaceDeparture(input.activeSpace);
   }
 
   captureChromiumSurfaceFocusLease(): Readonly<{ restore: () => void }> | null {
@@ -596,6 +602,7 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
         windowGeneration: record.windowGeneration,
         windowId: record.identity.logicalWindowId
       }),
+      readSpaceDeparture: () => this.#spaceDeparture.pending,
       readProjection: () => {
         // A claimed normal-placement ACK must carry the actual native fit.
         // The consumed callback cannot wait for the ordinary observation path
@@ -1141,6 +1148,14 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
             .catch(this.#input.onError);
           return;
         }
+        if (action.type === "windowFullscreenEntryFailed") {
+          if (action.sourceWindowId !== record.identity.logicalWindowId) fail(
+            "ELECTRON_MACOS_APPKIT_FULLSCREEN_ENTRY_SOURCE_STALE",
+            "The refused fullscreen entry lost its exact native window identity."
+          );
+          record.presentation.observeFullscreenEntryFailure();
+          return;
+        }
         if (action.type === "windowFocusChanged") {
           if (action.sourceWindowId !== record.identity.logicalWindowId) {
             fail(
@@ -1385,13 +1400,15 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
     if (record.state === "closed") return record.closed.promise;
     record.presentation.close();
     record.state = "closing";
+    let leavesFullscreenSpace = false;
     const close = (async () => {
       if (record.inputBinding && this.#input.onHostClosing) {
         await this.#input.onHostClosing(record.inputBinding);
       }
       if (!record.controllerDetached) {
-        const destroyed = requireNativeController(record, "exact native teardown")
-          .destroy(record.identity);
+        const controller = requireNativeController(record, "exact native teardown");
+        leavesFullscreenSpace = occupiesActiveMacosFullscreenSpace(controller, record.identity);
+        const destroyed = controller.destroy(record.identity);
         if (!destroyed) {
           fail(
             "ELECTRON_MACOS_APPKIT_CONTROLLER_STALE",
@@ -1403,6 +1420,7 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
         record.inputBinding = null;
       }
       record.native.destroy();
+      if (leavesFullscreenSpace) this.#spaceDeparture.begin();
       await record.closed.promise;
     })();
     record.closePromise = close.catch((error: unknown) => {

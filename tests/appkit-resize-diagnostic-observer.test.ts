@@ -62,7 +62,7 @@ async function admittedFactory(observed: boolean) {
     constructor() { super(8, fixture.order); windows.push(this); }
   }
   const addon = new FakeAddon(fixture.order);
-  const observers = { displays: { displayMatching: () => fixture.display }, lifecycleEpoch: () => 1,
+  const observers = { activeSpace: { subscribe: () => undefined }, displays: { displayMatching: () => fixture.display }, lifecycleEpoch: () => 1,
     onAction: fixture.onAction, onCloseRequested: fixture.onCloseRequested, onError: fixture.onError };
   const factory = observed ? MacosAppKitChromiumRuntimeHostFactory.fromElectronBaseWindow(
     addon, Constructor as never, observers

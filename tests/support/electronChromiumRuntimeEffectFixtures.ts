@@ -181,6 +181,7 @@ export function effect(
     action.type === "embeddedInstallOverlays" ||
     action.type === "embeddedApplyAppKitProjection" ||
     action.type === "embeddedFollowRoleOwnership" ||
+    action.type === "embeddedRetireProvisionedWindow" ||
     action.type === "embeddedSetRuntimeWindowVisibility" ||
     action.type.startsWith("chromeProfileImport");
   return {

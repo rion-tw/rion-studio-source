@@ -23,6 +23,7 @@ use napi_derive::napi;
 #[cfg(feature = "desktop-e2e")]
 mod desktop_e2e_types;
 mod errors;
+mod fullscreen_space;
 mod platform;
 mod tab_metadata;
 mod trusted_input;
@@ -1603,6 +1604,7 @@ fn retain_native_action_fields(
             &["type", "tabId", "sourceWindowId"]
         }
         "windowPlacementChanged" => &["type", "sourceWindowId", "placementDiagnostics"],
+        "windowFullscreenEntryFailed" => &["type", "sourceWindowId"],
         "windowFocusChanged" => &["type", "sourceWindowId", "focused", "minimized", "visible"],
         _ => &["type"],
     };

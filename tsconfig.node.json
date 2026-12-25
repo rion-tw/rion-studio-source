@@ -6,6 +6,7 @@
   },
   "include": [
     "scripts/migrationDiagnostics/*.ts",
+    "e2e/desktop/support/coherent-inspection.ts",
     "e2e/desktop/support/platform.ts",
     "e2e/desktop/support/primary-navigation.ts",
     "e2e/desktop/support/workspace-create-action.ts",

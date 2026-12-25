@@ -1,3 +1,4 @@
+import { readCoherentInspection } from "./coherent-inspection";
 import { browser } from "@wdio/globals";
 import { readElectronDesktopE2eRoleSessionMigration } from
   "./roleSessionMigrationInspection";
@@ -825,7 +826,11 @@ export async function electronDesktopE2eRolePlaceholderRuntime(
   return result.value;
 }
 
-export async function electronDesktopE2eGameWindowRuntime(
+export function electronDesktopE2eGameWindowRuntime(windowId: string): Promise<ElectronDesktopE2eGameWindowRuntimeInspection> {
+  return readCoherentInspection(() => readGameWindowRuntime(windowId));
+}
+
+async function readGameWindowRuntime(
   windowId: string
 ): Promise<ElectronDesktopE2eGameWindowRuntimeInspection> {
   const token = required("RION_STUDIO_E2E_SESSION_TOKEN");
@@ -947,7 +952,11 @@ export async function electronDesktopE2eArmApplicationShortcutFullscreenExit(
   }
 }
 
-export async function electronDesktopE2eFullscreenToolbarRuntime(
+export function electronDesktopE2eFullscreenToolbarRuntime(windowId: string): Promise<ElectronDesktopE2eFullscreenToolbarRuntimeInspection> {
+  return readCoherentInspection(() => readFullscreenToolbarRuntime(windowId));
+}
+
+async function readFullscreenToolbarRuntime(
   windowId: string
 ): Promise<ElectronDesktopE2eFullscreenToolbarRuntimeInspection> {
   const token = required("RION_STUDIO_E2E_SESSION_TOKEN");

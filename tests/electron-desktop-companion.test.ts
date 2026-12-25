@@ -242,8 +242,11 @@ describe("desktop companion preferences", () => {
   });
 
   it("answers its own methods and forwards the rest", async () => {
-    const { call } = setup();
-    expect(await call("undoDeletion")).toEqual({ type: "deletionUndo" });
+    const { call, invoke } = setup();
+    for (const waitingForRoom of [undefined, false, true]) await call("undoDeletion", waitingForRoom);
+    expect(invoke.mock.calls.map(([command]) => command)).toEqual([
+      { type: "deletionUndo" }, { type: "deletionUndo" }, { type: "deletionUndo", waitingForRoom: true }
+    ]);
     expect(await call("getPlayTimeSummary")).toEqual({ type: "playTimeSummary" });
     expect(await call("getResourceUsage")).toMatchObject({
       roles: [{ roleId: "a", cpuPercent: 3, memoryBytes: 10_240 }]

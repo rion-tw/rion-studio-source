@@ -204,8 +204,13 @@ pub enum CoreCommand {
         preferences: DesktopPreferencesRecord,
     },
     PlayTimeSummary,
-    /// Reverses the most recent deletion made since the application started.
-    DeletionUndo,
+    /// Reverses the most recent deletion made since the application started, or
+    /// the earlier one that could not be reversed until a Game Window made room.
+    DeletionUndo {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional, rename = "waitingForRoom")]
+        waiting_for_room: Option<bool>,
+    },
     /// Core owns the filesystem write; the shell only supplies the PNG bytes.
     RoleScreenshotSave {
         #[ts(rename = "roleId")]

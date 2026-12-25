@@ -408,8 +408,7 @@ pub struct AppCore {
     overlay_language: Mutex<Option<String>>,
     overlay_refresh: crate::overlay::OverlayRefreshRuntime,
     play_companion: crate::play_companion::PlayCompanion,
-    /// What the most recent deletion removed, kept only while the app runs.
-    deletion_undo: Mutex<Option<crate::database::DeletionUndoRecord>>,
+    deletion_undo: Mutex<DeletionUndoOffers>,
     resolved_theme: Mutex<String>,
     platform: rion_platform::Platform,
     runtime_contract_version: u32,
@@ -610,7 +609,7 @@ impl AppCore {
             overlay_language: Mutex::new(None),
             overlay_refresh,
             play_companion,
-            deletion_undo: Mutex::new(None),
+            deletion_undo: Mutex::new(DeletionUndoOffers::default()),
             resolved_theme: Mutex::new("light".to_owned()),
             platform,
             runtime_contract_version,

@@ -89,6 +89,7 @@ function localizedErrorKey(code: unknown) {
     IMPORT_NOT_FOUND: "error.chromeImportExpired",
     PROFILE_INVALID: "error.chromeImportProfileInvalid",
     SOURCE_INVALID: "error.chromeImportSourceInvalid",
+    DELETION_UNDO_WINDOW_LIMIT: "error.deletionUndoWindowLimit",
     DESKTOP_NOTIFICATION_FAILED: "error.desktopNotificationFailed",
     ELECTRON_CHROMIUM_SAVED_WINDOW_RESTORE_UNSUPPORTED: "error.savedWindowLaunchRequiresShow",
     // Core validates every name and URL with one shared message; only the code

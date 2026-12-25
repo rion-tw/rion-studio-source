@@ -209,9 +209,13 @@ export class ElectronDesktopCompanion {
         case "getPlayTimeSummary":
           result = await this.#input.core.invoke({ type: "playTimeSummary" });
           break;
-        case "undoDeletion":
-          result = await this.#input.core.invoke({ type: "deletionUndo" });
+        case "undoDeletion": {
+          const [waitingForRoom] = args as unknown as RionApiArgs<"undoDeletion">;
+          result = await this.#input.core.invoke({
+            type: "deletionUndo", ...(waitingForRoom === true ? { waitingForRoom } : {})
+          });
           break;
+        }
         default: return fallback.invoke(identity, method, args);
       }
       return result as RionApiResult<Method>;

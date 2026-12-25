@@ -69,8 +69,12 @@ export function App(): JSX.Element {
   });
   const { gameBrowserSettings, macroSettings, setGameBrowserSettings, setMacroSettings } = storedSettings;
   const [notice, setNoticeState] = useState<AppNotice | null>(null);
+  // Core keeps an undo that found no room for another Game Window.
+  const earlierUndoWaits = useRef(false);
   const setNotice = useCallback<NotifyUser>((message, options) => {
-    setNoticeState(message === null ? null : { message, canUndo: options?.canUndo === true });
+    const canUndo = options?.canUndo === true;
+    setNoticeState(message === null ? null
+      : { message, canUndo, canUndoEarlier: canUndo && earlierUndoWaits.current });
   }, []);
   const [quickAccessPreferences, setQuickAccessPreferences] = useState<QuickAccessPreferences>(
     data.quickAccessPreferences ?? EMPTY_QUICK_ACCESS_PREFERENCES
@@ -596,6 +600,7 @@ export function App(): JSX.Element {
             t={preferences.t}
             onError={data.setError}
             onNotify={setNotice}
+            onUndoWaits={(waits) => { earlierUndoWaits.current = waits; }}
           />
         ) : null}
 

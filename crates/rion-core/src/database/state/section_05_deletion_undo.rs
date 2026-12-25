@@ -28,6 +28,8 @@ struct DeletionUndoEntity {
 
 pub(crate) const ROLE_DELETE_JOURNAL_KIND: &str = "role_delete_v1";
 
+pub(crate) const DELETION_UNDO_WINDOW_LIMIT: &str = "DELETION_UNDO_WINDOW_LIMIT";
+
 const MAX_NAME_CHARACTERS: usize = 80;
 
 const DELETION_UNDO_COLLECTIONS: [&str; 5] =
@@ -271,7 +273,16 @@ fn restore_deletion(
                 }
             }
             "gameWindows" => {
-                crate::domain::validate_game_window_collection(&typed_values(&values)?)?;
+                crate::domain::validate_game_window_collection(&typed_values(&values)?).map_err(
+                    |error| match error.code() {
+                        "GAME_WINDOW_LIMIT_REACHED" => CoreError::Domain {
+                            code: DELETION_UNDO_WINDOW_LIMIT,
+                            message: "There is no room to restore the deleted game window."
+                                .to_owned(),
+                        },
+                        _ => error,
+                    },
+                )?;
             }
             _ => {}
         }

@@ -118,6 +118,60 @@ fn only_the_latest_deletion_can_be_undone() {
 }
 
 #[test]
+fn an_undo_that_waits_for_room_survives_the_deletion_that_makes_room() {
+    for platform in ["darwin", "win32"] {
+        let (_directory, core) = chromium_web_core(platform);
+        let create = |name: &str| {
+            invoke_json(&core, json!({"type": "gameWindowCreate", "input": {
+                "name": name,
+                "targetDisplay": {"id": 1, "name": "Display"},
+                "placement": {
+                    "normalBounds": {"x": 0, "y": 0, "width": 900, "height": 700},
+                    "savedWorkArea": {"x": 0, "y": 0, "width": 1920, "height": 1040},
+                    "presentation": "normal"
+                }
+            }}))["id"].clone()
+        };
+        let delete = |id: &Value| invoke_json(&core, json!({"type": "gameWindowDelete", "id": id}));
+        let undo = |waiting: bool| {
+            core.invoke(command(json!({"type": "deletionUndo", "waitingForRoom": waiting})))
+                .map_err(|error| error.code().to_owned())
+        };
+        let names = || {
+            invoke_json(&core, json!({"type": "gameWindowsList"}))
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|window| window["name"].as_str().unwrap().to_owned())
+                .collect::<std::collections::HashSet<_>>()
+        };
+        let lost = create("Lost");
+        let ids = (1..32).map(|index| create(&format!("Window {index}"))).collect::<Vec<_>>();
+        delete(&lost);
+        create("Newer");
+
+        assert_eq!(undo(true).unwrap_err(), "DELETION_UNDO_UNAVAILABLE");
+        for _ in 0..2 {
+            assert_eq!(undo(false).unwrap_err(), "DELETION_UNDO_WINDOW_LIMIT");
+        }
+        delete(&ids[0]);
+        // Undoing the newer deletion takes the room back, and the older one keeps waiting.
+        assert_eq!(undo(false).unwrap()["restoredCount"], 1);
+        assert_eq!(undo(true).unwrap_err(), "DELETION_UNDO_WINDOW_LIMIT");
+        delete(&ids[1]);
+        assert_eq!(undo(true).unwrap()["restoredCount"], 1);
+        assert_eq!(names().len(), 32);
+        assert!(names().contains("Lost") && !names().contains("Window 2"));
+        // The deletion that made room is still the latest one.
+        assert_eq!(undo(true).unwrap_err(), "DELETION_UNDO_UNAVAILABLE");
+        delete(&ids[2]);
+        assert_eq!(undo(false).unwrap()["restoredCount"], 1);
+        assert!(names().contains("Window 3"));
+        core.shutdown();
+    }
+}
+
+#[test]
 fn desktop_preferences_are_validated_device_local_and_persistent() {
     let (_directory, core) = chromium_web_core("win32");
     let get = || invoke_json(&core, json!({"type": "desktopPreferencesGet"}));

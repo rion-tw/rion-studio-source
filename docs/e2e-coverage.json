@@ -3545,7 +3545,7 @@
         "success",
         "restart"
       ],
-      "description": "Through the visible Role editor and list, add notes and a tag, narrow the list to that tag, open and then stop two selected Roles, reopen a stopped Role, and undo a Role deletion from its notice. The undone Role keeps its exact identity and opens again in the same process; notes and tags survive a fresh process. Core tests cover its retained sign-in and the later erasure."
+      "description": "Through the visible Role editor and list, add notes and a tag, narrow the list to that tag, open and then stop two selected Roles, reopen a stopped Role, undo a Role deletion from its notice, and restore a deleted Game Window that found all 32 places taken after deleting another one. The undone Role keeps its exact identity and opens again in the same process; notes and tags survive a fresh process. Core tests cover its retained sign-in and the later erasure."
     },
     {
       "id": "CHROMIUM-MACOS-APPKIT-MACRO-LIMIT-HISTORY-SHARE-097",
@@ -3660,7 +3660,7 @@
         "success",
         "restart"
       ],
-      "description": "Through the visible Role editor and list, add notes and a tag, narrow the list to that tag, open and then stop two selected Roles, reopen a stopped Role, and undo a Role deletion from its notice. The undone Role keeps its exact identity and opens again in the same process; notes and tags survive a fresh process. Core tests cover its retained sign-in and the later erasure."
+      "description": "Through the visible Role editor and list, add notes and a tag, narrow the list to that tag, open and then stop two selected Roles, reopen a stopped Role, undo a Role deletion from its notice, and restore a deleted Game Window that found all 32 places taken after deleting another one. The undone Role keeps its exact identity and opens again in the same process; notes and tags survive a fresh process. Core tests cover its retained sign-in and the later erasure."
     },
     {
       "id": "CHROMIUM-WINDOWS-MACRO-LIMIT-HISTORY-SHARE-097",

@@ -45,7 +45,7 @@ fn an_undo_that_would_exceed_the_window_limit_changes_nothing() {
     }
 
     let error = undo_deletion(&mut connection, record.clone()).unwrap_err();
-    assert_eq!(error.code(), "GAME_WINDOW_LIMIT_REACHED");
+    assert_eq!(error.code(), DELETION_UNDO_WINDOW_LIMIT);
     assert_eq!(prune_saved_windows(&connection).len(), 32);
 
     let room = StateMutation::GameWindowDelete { id: PRUNE_WINDOW_OTHER.to_owned() };

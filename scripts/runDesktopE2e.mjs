@@ -17,6 +17,7 @@ import {
   ownDesktopE2eProcessGroup,
   releaseDesktopE2eProcessGroup
 } from "./desktopE2eProcessGroup.mjs";
+import { prepareDesktopE2eMacosNativeHelpers } from "./desktopE2eMacosNativeHelpers.mjs";
 import { parseDesktopE2eShard, partitionDesktopE2ePhases } from "./desktopE2eShards.mjs";
 import { createMacosGameModeDevelopmentBundle } from
   "./electronMacosGameModeBundle.mjs";
@@ -1062,6 +1063,7 @@ const report = {
 let fixture;
 let failure;
 let macosGameModeBundle;
+let nativeHelperDirectory;
 try {
   if (requestedCommit && requestedCommit.toLowerCase() !== checkoutCommit.toLowerCase()) {
     throw new Error(
@@ -1086,6 +1088,10 @@ try {
     macosGameModeBundle = await createMacosGameModeDevelopmentBundle(
       selectedExecutable
     );
+    nativeHelperDirectory = await prepareDesktopE2eMacosNativeHelpers({
+      directory: resolve(artifactRoot, "native-helpers"),
+      sourceDirectory: resolve(root, "e2e/desktop/support")
+    });
   }
   fixture = await startFixture();
   for (const phase of phases) {
@@ -1105,6 +1111,7 @@ try {
         RION_STUDIO_E2E_RUNTIME_TARGET: executionPlan.runtimeTargetName,
         RION_STUDIO_E2E_SESSION_TOKEN: token,
         ...(ecsPrototypeProfile ? { RION_STUDIO_E2E_ECS_PROTOTYPE: "1" } : {}),
+        ...(nativeHelperDirectory ? { RION_STUDIO_E2E_NATIVE_HELPER_DIR: nativeHelperDirectory } : {}),
         ...(macosGameModeBundle
           ? {
               RION_STUDIO_E2E_ELECTRON_EXEC_PATH:

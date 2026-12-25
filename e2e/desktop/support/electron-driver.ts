@@ -523,11 +523,10 @@ export async function electronDesktopE2eProbe(): Promise<ElectronDesktopE2eProbe
       timeoutMsg: "Electron desktop E2E preload bridge did not become ready"
     }
   );
-  const result = await browser.executeAsync(
+  const result = await browser.execute(
     (
-      sessionToken: string,
-      done: (result: ElectronBridgeResult<ElectronDesktopE2eProbe>) => void
-    ) => {
+      sessionToken: string
+    ) => new Promise<ElectronBridgeResult<ElectronDesktopE2eProbe>>((done) => {
       const api = (window as typeof window & {
         rionStudioDesktopE2e?: {
           probe: (token: string) => Promise<ElectronDesktopE2eProbe>;
@@ -544,7 +543,7 @@ export async function electronDesktopE2eProbe(): Promise<ElectronDesktopE2eProbe
           ok: false
         })
       );
-    },
+    }),
     token
   ) as ElectronBridgeResult<ElectronDesktopE2eProbe>;
   if (!result.ok || !result.value) {
@@ -557,15 +556,12 @@ export async function electronDesktopE2eDiagnosticsExportJournal(): Promise<
   ElectronDesktopE2eDiagnosticsExportJournalInspection
 > {
   const token = required("RION_STUDIO_E2E_SESSION_TOKEN");
-  const result = await browser.executeAsync(
+  const result = await browser.execute(
     (
-      sessionToken: string,
-      done: (
-        result: ElectronBridgeResult<
+      sessionToken: string
+    ) => new Promise<ElectronBridgeResult<
           ElectronDesktopE2eDiagnosticsExportJournalInspection
-        >
-      ) => void
-    ) => {
+        >>((done) => {
       const api = (window as typeof window & {
         rionStudioDesktopE2e?: {
           diagnosticsExportJournal: (
@@ -584,7 +580,7 @@ export async function electronDesktopE2eDiagnosticsExportJournal(): Promise<
           ok: false
         })
       );
-    },
+    }),
     token
   ) as ElectronBridgeResult<ElectronDesktopE2eDiagnosticsExportJournalInspection>;
   if (!result.ok || !result.value) {
@@ -597,13 +593,10 @@ export async function electronDesktopE2eRetainedV22Precondition(): Promise<
   ElectronDesktopE2eRetainedV22Precondition | null
 > {
   const token = required("RION_STUDIO_E2E_SESSION_TOKEN");
-  const result = await browser.executeAsync(
+  const result = await browser.execute(
     (
-      sessionToken: string,
-      done: (
-        result: ElectronBridgeResult<ElectronDesktopE2eRetainedV22Precondition | null>
-      ) => void
-    ) => {
+      sessionToken: string
+    ) => new Promise<ElectronBridgeResult<ElectronDesktopE2eRetainedV22Precondition | null>>((done) => {
       const api = (window as typeof window & {
         rionStudioDesktopE2e?: {
           retainedV22Precondition: (
@@ -622,7 +615,7 @@ export async function electronDesktopE2eRetainedV22Precondition(): Promise<
           ok: false
         })
       );
-    },
+    }),
     token
   ) as ElectronBridgeResult<ElectronDesktopE2eRetainedV22Precondition | null>;
   if (!result.ok || result.value === undefined) {
@@ -635,14 +628,11 @@ export async function electronDesktopE2eRoleSessionMigration(
   roleId: string
 ): Promise<ElectronDesktopE2eRoleSessionMigrationInspection> {
   const token = required("RION_STUDIO_E2E_SESSION_TOKEN");
-  const result = await browser.executeAsync(
+  const result = await browser.execute(
     (
       sessionToken: string,
-      targetRoleId: string,
-      done: (
-        result: ElectronBridgeResult<ElectronDesktopE2eRoleSessionMigrationInspection["receipt"]>
-      ) => void
-    ) => {
+      targetRoleId: string
+    ) => new Promise<ElectronBridgeResult<ElectronDesktopE2eRoleSessionMigrationInspection["receipt"]>>((done) => {
       const api = (window as typeof window & {
         rionStudioDesktopE2e?: {
           roleBrowserDataClearReceipt: (
@@ -662,7 +652,7 @@ export async function electronDesktopE2eRoleSessionMigration(
           ok: false
         })
       );
-    },
+    }),
     token,
     roleId
   ) as ElectronBridgeResult<ElectronDesktopE2eRoleSessionMigrationInspection["receipt"]>;
@@ -683,14 +673,11 @@ export async function electronDesktopE2eRoleSessionRuntime(
   roleId: string
 ): Promise<ElectronDesktopE2eRoleSessionRuntimeInspection> {
   const token = required("RION_STUDIO_E2E_SESSION_TOKEN");
-  const result = await browser.executeAsync(
+  const result = await browser.execute(
     (
       sessionToken: string,
-      targetRoleId: string,
-      done: (
-        result: ElectronBridgeResult<ElectronDesktopE2eRoleSessionRuntimeInspection>
-      ) => void
-    ) => {
+      targetRoleId: string
+    ) => new Promise<ElectronBridgeResult<ElectronDesktopE2eRoleSessionRuntimeInspection>>((done) => {
       const api = (window as typeof window & {
         rionStudioDesktopE2e?: {
           roleSessionRuntime: (
@@ -710,7 +697,7 @@ export async function electronDesktopE2eRoleSessionRuntime(
           ok: false
         })
       );
-    },
+    }),
     token,
     roleId
   ) as ElectronBridgeResult<ElectronDesktopE2eRoleSessionRuntimeInspection>;
@@ -724,16 +711,13 @@ export async function electronDesktopE2eApplicationLifecycleSignal(
   event: "resume" | "suspend"
 ): Promise<ElectronDesktopE2eApplicationLifecycleSignalReceipt> {
   const token = required("RION_STUDIO_E2E_SESSION_TOKEN");
-  const result = await browser.executeAsync(
+  const result = await browser.execute(
     (
       sessionToken: string,
-      powerEvent: "resume" | "suspend",
-      done: (
-        result: ElectronBridgeResult<
+      powerEvent: "resume" | "suspend"
+    ) => new Promise<ElectronBridgeResult<
           ElectronDesktopE2eApplicationLifecycleSignalReceipt
-        >
-      ) => void
-    ) => {
+        >>((done) => {
       const api = (window as typeof window & {
         rionStudioDesktopE2e?: {
           applicationLifecycleSignal: (
@@ -753,7 +737,7 @@ export async function electronDesktopE2eApplicationLifecycleSignal(
           ok: false
         })
       );
-    },
+    }),
     token,
     event
   ) as ElectronBridgeResult<ElectronDesktopE2eApplicationLifecycleSignalReceipt>;
@@ -767,14 +751,11 @@ export async function electronDesktopE2eTrustedInputRuntime(
   roleId: string
 ): Promise<readonly ElectronDesktopE2eTrustedInputObservation[]> {
   const token = required("RION_STUDIO_E2E_SESSION_TOKEN");
-  const result = await browser.executeAsync(
+  const result = await browser.execute(
     (
       sessionToken: string,
-      targetRoleId: string,
-      done: (
-        result: ElectronBridgeResult<readonly ElectronDesktopE2eTrustedInputObservation[]>
-      ) => void
-    ) => {
+      targetRoleId: string
+    ) => new Promise<ElectronBridgeResult<readonly ElectronDesktopE2eTrustedInputObservation[]>>((done) => {
       const api = (window as typeof window & {
         rionStudioDesktopE2e?: {
           trustedInputRuntime: (
@@ -794,7 +775,7 @@ export async function electronDesktopE2eTrustedInputRuntime(
           ok: false
         })
       );
-    },
+    }),
     token,
     roleId
   ) as ElectronBridgeResult<readonly ElectronDesktopE2eTrustedInputObservation[]>;
@@ -808,14 +789,11 @@ export async function electronDesktopE2eRolePlaceholderRuntime(
   roleId: string
 ): Promise<ElectronDesktopE2eRolePlaceholderInspection> {
   const token = required("RION_STUDIO_E2E_SESSION_TOKEN");
-  const result = await browser.executeAsync(
+  const result = await browser.execute(
     (
       sessionToken: string,
-      targetRoleId: string,
-      done: (
-        result: ElectronBridgeResult<ElectronDesktopE2eRolePlaceholderInspection>
-      ) => void
-    ) => {
+      targetRoleId: string
+    ) => new Promise<ElectronBridgeResult<ElectronDesktopE2eRolePlaceholderInspection>>((done) => {
       const api = (window as typeof window & {
         rionStudioDesktopE2e?: {
           rolePlaceholderRuntime: (
@@ -835,7 +813,7 @@ export async function electronDesktopE2eRolePlaceholderRuntime(
           ok: false
         })
       );
-    },
+    }),
     token,
     roleId
   ) as ElectronBridgeResult<ElectronDesktopE2eRolePlaceholderInspection>;
@@ -851,14 +829,11 @@ export async function electronDesktopE2eGameWindowRuntime(
   windowId: string
 ): Promise<ElectronDesktopE2eGameWindowRuntimeInspection> {
   const token = required("RION_STUDIO_E2E_SESSION_TOKEN");
-  const result = await browser.executeAsync(
+  const result = await browser.execute(
     (
       sessionToken: string,
-      targetWindowId: string,
-      done: (
-        result: ElectronBridgeResult<ElectronDesktopE2eGameWindowRuntimeInspection>
-      ) => void
-    ) => {
+      targetWindowId: string
+    ) => new Promise<ElectronBridgeResult<ElectronDesktopE2eGameWindowRuntimeInspection>>((done) => {
       const api = (window as typeof window & {
         rionStudioDesktopE2e?: {
           gameWindowRuntime: (
@@ -878,7 +853,7 @@ export async function electronDesktopE2eGameWindowRuntime(
           ok: false
         })
       );
-    },
+    }),
     token,
     windowId
   ) as ElectronBridgeResult<ElectronDesktopE2eGameWindowRuntimeInspection>;
@@ -892,16 +867,13 @@ export async function electronDesktopE2eApplicationShortcutRuntime(
   windowId: string
 ): Promise<ElectronDesktopE2eApplicationShortcutRuntimeInspection> {
   const token = required("RION_STUDIO_E2E_SESSION_TOKEN");
-  const result = await browser.executeAsync(
+  const result = await browser.execute(
     (
       sessionToken: string,
-      targetWindowId: string,
-      done: (
-        result: ElectronBridgeResult<
+      targetWindowId: string
+    ) => new Promise<ElectronBridgeResult<
           ElectronDesktopE2eApplicationShortcutRuntimeInspection
-        >
-      ) => void
-    ) => {
+        >>((done) => {
       const api = (window as typeof window & {
         rionStudioDesktopE2e?: {
           applicationShortcutRuntime: (
@@ -921,7 +893,7 @@ export async function electronDesktopE2eApplicationShortcutRuntime(
           ok: false
         })
       );
-    },
+    }),
     token,
     windowId
   ) as ElectronBridgeResult<ElectronDesktopE2eApplicationShortcutRuntimeInspection>;
@@ -937,12 +909,11 @@ export async function electronDesktopE2eArmApplicationShortcutFullscreenExit(
   windowId: string
 ): Promise<void> {
   const token = required("RION_STUDIO_E2E_SESSION_TOKEN");
-  const result = await browser.executeAsync(
+  const result = await browser.execute(
     (
       sessionToken: string,
-      targetWindowId: string,
-      done: (result: ElectronBridgeResult<void>) => void
-    ) => {
+      targetWindowId: string
+    ) => new Promise<ElectronBridgeResult<void>>((done) => {
       const api = (window as typeof window & {
         rionStudioDesktopE2e?: {
           armApplicationShortcutFullscreenExit: (
@@ -965,7 +936,7 @@ export async function electronDesktopE2eArmApplicationShortcutFullscreenExit(
           ok: false
         })
       );
-    },
+    }),
     token,
     windowId
   ) as ElectronBridgeResult<void>;
@@ -980,16 +951,13 @@ export async function electronDesktopE2eFullscreenToolbarRuntime(
   windowId: string
 ): Promise<ElectronDesktopE2eFullscreenToolbarRuntimeInspection> {
   const token = required("RION_STUDIO_E2E_SESSION_TOKEN");
-  const result = await browser.executeAsync(
+  const result = await browser.execute(
     (
       sessionToken: string,
-      targetWindowId: string,
-      done: (
-        result: ElectronBridgeResult<
+      targetWindowId: string
+    ) => new Promise<ElectronBridgeResult<
           ElectronDesktopE2eFullscreenToolbarRuntimeInspection
-        >
-      ) => void
-    ) => {
+        >>((done) => {
       const api = (window as typeof window & {
         rionStudioDesktopE2e?: {
           fullscreenToolbarRuntime: (
@@ -1009,7 +977,7 @@ export async function electronDesktopE2eFullscreenToolbarRuntime(
           ok: false
         })
       );
-    },
+    }),
     token,
     windowId
   ) as ElectronBridgeResult<ElectronDesktopE2eFullscreenToolbarRuntimeInspection>;
@@ -1025,14 +993,11 @@ export async function electronDesktopE2eWorkspaceWebRuntime(
   windowId: string
 ): Promise<ElectronDesktopE2eWorkspaceWebRuntimeInspection> {
   const token = required("RION_STUDIO_E2E_SESSION_TOKEN");
-  const result = await browser.executeAsync(
+  const result = await browser.execute(
     (
       sessionToken: string,
-      targetWindowId: string,
-      done: (
-        result: ElectronBridgeResult<ElectronDesktopE2eWorkspaceWebRuntimeInspection>
-      ) => void
-    ) => {
+      targetWindowId: string
+    ) => new Promise<ElectronBridgeResult<ElectronDesktopE2eWorkspaceWebRuntimeInspection>>((done) => {
       const api = (window as typeof window & {
         rionStudioDesktopE2e?: {
           workspaceWebRuntime: (
@@ -1052,7 +1017,7 @@ export async function electronDesktopE2eWorkspaceWebRuntime(
           ok: false
         })
       );
-    },
+    }),
     token,
     windowId
   ) as ElectronBridgeResult<ElectronDesktopE2eWorkspaceWebRuntimeInspection>;
@@ -1066,14 +1031,11 @@ export async function electronDesktopE2ePopupLifecycleJournal(
   windowId: string
 ): Promise<ElectronDesktopE2ePopupLifecycleJournalInspection> {
   const token = required("RION_STUDIO_E2E_SESSION_TOKEN");
-  const result = await browser.executeAsync(
+  const result = await browser.execute(
     (
       sessionToken: string,
-      targetWindowId: string,
-      done: (
-        result: ElectronBridgeResult<ElectronDesktopE2ePopupLifecycleJournalInspection>
-      ) => void
-    ) => {
+      targetWindowId: string
+    ) => new Promise<ElectronBridgeResult<ElectronDesktopE2ePopupLifecycleJournalInspection>>((done) => {
       const api = (window as typeof window & {
         rionStudioDesktopE2e?: {
           popupLifecycleJournal: (
@@ -1093,7 +1055,7 @@ export async function electronDesktopE2ePopupLifecycleJournal(
           ok: false
         })
       );
-    },
+    }),
     token,
     windowId
   ) as ElectronBridgeResult<ElectronDesktopE2ePopupLifecycleJournalInspection>;
@@ -1107,14 +1069,11 @@ export async function electronDesktopE2eRuntimeTabReload(
   windowId: string
 ): Promise<ElectronDesktopE2eRuntimeTabReloadInspection> {
   const token = required("RION_STUDIO_E2E_SESSION_TOKEN");
-  const result = await browser.executeAsync(
+  const result = await browser.execute(
     (
       sessionToken: string,
-      targetWindowId: string,
-      done: (
-        result: ElectronBridgeResult<ElectronDesktopE2eRuntimeTabReloadInspection>
-      ) => void
-    ) => {
+      targetWindowId: string
+    ) => new Promise<ElectronBridgeResult<ElectronDesktopE2eRuntimeTabReloadInspection>>((done) => {
       const api = (window as typeof window & {
         rionStudioDesktopE2e?: {
           runtimeTabReload: (
@@ -1134,7 +1093,7 @@ export async function electronDesktopE2eRuntimeTabReload(
           ok: false
         })
       );
-    },
+    }),
     token,
     windowId
   ) as ElectronBridgeResult<ElectronDesktopE2eRuntimeTabReloadInspection>;
@@ -1149,9 +1108,8 @@ export async function failNextElectronDesktopE2eRoleCreation(
   roleId: string
 ): Promise<void> {
   const token = required("RION_STUDIO_E2E_SESSION_TOKEN");
-  const result = await browser.executeAsync(
-    (sessionToken: string, targetRoleId: string,
-      done: (result: ElectronBridgeResult<true>) => void) => {
+  const result = await browser.execute(
+    (sessionToken: string, targetRoleId: string) => new Promise<ElectronBridgeResult<true>>((done) => {
       const api = (window as typeof window & {
         rionStudioDesktopE2e?: {
           failNextRoleCreation: (token: string, roleId: string) => Promise<void>;
@@ -1168,7 +1126,7 @@ export async function failNextElectronDesktopE2eRoleCreation(
           ok: false
         })
       );
-    }, token, roleId
+    }), token, roleId
   ) as ElectronBridgeResult<true>;
   if (!result.ok) {
     throw new Error(result.error ?? "Electron desktop E2E Role creation failure arm failed");
@@ -1180,9 +1138,8 @@ export async function electronDesktopE2eRoleCreationFailureConsumed(
   roleId: string
 ): Promise<boolean> {
   const token = required("RION_STUDIO_E2E_SESSION_TOKEN");
-  const result = await browser.executeAsync(
-    (sessionToken: string, targetRoleId: string,
-      done: (result: ElectronBridgeResult<boolean>) => void) => {
+  const result = await browser.execute(
+    (sessionToken: string, targetRoleId: string) => new Promise<ElectronBridgeResult<boolean>>((done) => {
       const api = (window as typeof window & {
         rionStudioDesktopE2e?: {
           roleCreationFailureConsumed: (token: string, roleId: string) => Promise<boolean>;
@@ -1198,7 +1155,7 @@ export async function electronDesktopE2eRoleCreationFailureConsumed(
           error: error instanceof Error ? error.message : String(error), ok: false
         })
       );
-    }, token, roleId
+    }), token, roleId
   ) as ElectronBridgeResult<boolean>;
   if (!result.ok) throw new Error(result.error ?? "Role creation failure evidence unavailable");
   return result.value === true;
@@ -1210,13 +1167,12 @@ export async function failNextElectronDesktopE2eRuntimeTabReload(
   tabId: string
 ): Promise<void> {
   const token = required("RION_STUDIO_E2E_SESSION_TOKEN");
-  const result = await browser.executeAsync(
+  const result = await browser.execute(
     (
       sessionToken: string,
       targetWindowId: string,
-      targetTabId: string,
-      done: (result: ElectronBridgeResult<true>) => void
-    ) => {
+      targetTabId: string
+    ) => new Promise<ElectronBridgeResult<true>>((done) => {
       const api = (window as typeof window & {
         rionStudioDesktopE2e?: {
           failNextRuntimeTabReload: (
@@ -1237,7 +1193,7 @@ export async function failNextElectronDesktopE2eRuntimeTabReload(
           ok: false
         })
       );
-    },
+    }),
     token,
     windowId,
     tabId
@@ -1253,13 +1209,12 @@ export async function showElectronDesktopE2eAppKitRuntimeTabMenu(
   tabId: string
 ): Promise<void> {
   const token = required("RION_STUDIO_E2E_SESSION_TOKEN");
-  const result = await browser.executeAsync(
+  const result = await browser.execute(
     (
       sessionToken: string,
       targetWindowId: string,
-      targetTabId: string,
-      done: (result: ElectronBridgeResult<true>) => void
-    ) => {
+      targetTabId: string
+    ) => new Promise<ElectronBridgeResult<true>>((done) => {
       const api = (window as typeof window & {
         rionStudioDesktopE2e?: {
           showAppKitRuntimeTabMenu: (
@@ -1284,7 +1239,7 @@ export async function showElectronDesktopE2eAppKitRuntimeTabMenu(
           ok: false
         })
       );
-    },
+    }),
     token,
     windowId,
     tabId
@@ -1298,16 +1253,13 @@ export async function electronDesktopE2eWorkspaceWebSecurityPolicy(
   windowId: string
 ): Promise<ElectronDesktopE2eWorkspaceWebSecurityPolicyInspection> {
   const token = required("RION_STUDIO_E2E_SESSION_TOKEN");
-  const result = await browser.executeAsync(
+  const result = await browser.execute(
     (
       sessionToken: string,
-      targetWindowId: string,
-      done: (
-        result: ElectronBridgeResult<
+      targetWindowId: string
+    ) => new Promise<ElectronBridgeResult<
           ElectronDesktopE2eWorkspaceWebSecurityPolicyInspection
-        >
-      ) => void
-    ) => {
+        >>((done) => {
       const api = (window as typeof window & {
         rionStudioDesktopE2e?: {
           workspaceWebSecurityPolicy: (
@@ -1327,7 +1279,7 @@ export async function electronDesktopE2eWorkspaceWebSecurityPolicy(
           ok: false
         })
       );
-    },
+    }),
     token,
     windowId
   ) as ElectronBridgeResult<ElectronDesktopE2eWorkspaceWebSecurityPolicyInspection>;
@@ -1341,11 +1293,10 @@ export async function electronDesktopE2eWorkspaceWebSecurityPolicy(
 
 export async function electronDesktopE2eFocusMainWindow(): Promise<void> {
   const token = required("RION_STUDIO_E2E_SESSION_TOKEN");
-  const result = await browser.executeAsync(
+  const result = await browser.execute(
     (
-      sessionToken: string,
-      done: (result: ElectronBridgeResult<void>) => void
-    ) => {
+      sessionToken: string
+    ) => new Promise<ElectronBridgeResult<void>>((done) => {
       const api = (window as typeof window & {
         rionStudioDesktopE2e?: {
           focusMainWindow: (token: string) => Promise<void>;
@@ -1362,7 +1313,7 @@ export async function electronDesktopE2eFocusMainWindow(): Promise<void> {
           ok: false
         })
       );
-    },
+    }),
     token
   ) as ElectronBridgeResult<void>;
   if (!result.ok) {
@@ -1372,11 +1323,10 @@ export async function electronDesktopE2eFocusMainWindow(): Promise<void> {
 
 export async function requestElectronDesktopE2eClose(): Promise<ElectronDesktopE2eCloseReceipt> {
   const token = required("RION_STUDIO_E2E_SESSION_TOKEN");
-  const result = await browser.executeAsync(
+  const result = await browser.execute(
     (
-      sessionToken: string,
-      done: (result: ElectronBridgeResult<ElectronDesktopE2eCloseReceipt>) => void
-    ) => {
+      sessionToken: string
+    ) => new Promise<ElectronBridgeResult<ElectronDesktopE2eCloseReceipt>>((done) => {
       const api = (window as typeof window & {
         rionStudioDesktopE2e?: {
           close: (token: string) => Promise<ElectronDesktopE2eCloseReceipt>;
@@ -1393,7 +1343,7 @@ export async function requestElectronDesktopE2eClose(): Promise<ElectronDesktopE
           ok: false
         })
       );
-    },
+    }),
     token
   ) as ElectronBridgeResult<ElectronDesktopE2eCloseReceipt>;
   if (!result.ok || !result.value) {

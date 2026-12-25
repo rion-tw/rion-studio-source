@@ -261,7 +261,7 @@ export async function readVisibleElectronRoleVerificationPoint(
     const frame = await $("#verification-frame");
     await frame.waitForDisplayed({ timeout: 10_000 });
     const frameGeometry = await visiblePageElementGeometry("#verification-frame");
-    await browser.switchToFrame(frame);
+    await browser.switchFrame(frame);
     try {
       const control = geometryCenter(
         await visiblePageElementGeometry("#verification-complete")
@@ -274,7 +274,7 @@ export async function readVisibleElectronRoleVerificationPoint(
         y: frameGeometry.bounds.y + control.y * scaleY
       });
     } finally {
-      await browser.switchToParentFrame();
+      await browser.switchFrame(null);
     }
   });
 }
@@ -580,13 +580,13 @@ export async function completeVisibleElectronRoleVerification(
   await withRolePageTarget(expectedUrl, mainWindowHandle, async () => {
     const frame = await $("#verification-frame");
     await frame.waitForDisplayed({ timeout: 10_000 });
-    await browser.switchToFrame(frame);
+    await browser.switchFrame(frame);
     try {
       const complete = await $("#verification-complete");
       await complete.waitForClickable({ timeout: 10_000 });
       await complete.click();
     } finally {
-      await browser.switchToParentFrame();
+      await browser.switchFrame(null);
     }
   });
 }

@@ -4,14 +4,14 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const approvedActions = new Map([
-  ["Swatinem/rust-cache", "6323deb102c322ba6fcbdcafc7e3dddab59af2b6"],
+  ["Swatinem/rust-cache", "d1527c8f67ef9af357290475d4af4b0fab8f12e0"],
   ["actions/attest-build-provenance", "4d101475d8b20a2381f78447822ac1eab6504dd8"],
   ["actions/checkout", "3d3c42e5aac5ba805825da76410c181273ba90b1"],
-  ["actions/create-github-app-token", "bcd2ba49218906704ab6c1aa796996da409d3eb1"],
-  ["actions/download-artifact", "3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c"],
-  ["actions/setup-node", "820762786026740c76f36085b0efc47a31fe5020"],
-  ["actions/upload-artifact", "043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"],
-  ["pnpm/action-setup", "ea17c68df8912ef543352723c149a84f56e3d413"]
+  ["actions/create-github-app-token", "acaece7d8da19e4b5d04e168913c70a76932682e"],
+  ["actions/download-artifact", "9000827ccba6bdab643e8b6fd33ac0654aef8333"],
+  ["actions/setup-node", "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce"],
+  ["actions/upload-artifact", "cf430e030ddbb5b0abf93d22962f4752f3646cd9"],
+  ["pnpm/action-setup", "73e46992e05b19abd31f2f3c20e0e7370d762115"]
 ]);
 
 describe("GitHub Actions supply chain", () => {

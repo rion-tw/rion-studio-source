@@ -17,7 +17,7 @@ required-features = ["session-migration-diagnostics"]
 [dependencies]
 hex.workspace = true
 ring = "0.17.14"
-zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
 base64.workspace = true
 chrono.workspace = true
 crossbeam-channel.workspace = true

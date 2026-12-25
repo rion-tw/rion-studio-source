@@ -71,7 +71,7 @@ fn singleton_markers_in_use(source: &Path) -> bool {
         Ok(target) => {
             return singleton_lock_target_in_use(
                 &target,
-                sysinfo::System::host_name().as_deref(),
+                sysinfo::System::host_name().ok().as_deref(),
                 process_is_running,
             );
         }
@@ -114,7 +114,10 @@ fn process_is_running(process_id: u32) -> bool {
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
     let pid = Pid::from_u32(process_id);
-    let mut system = System::new();
+    // An unreadable process table cannot prove the lock stale, so it stays in use.
+    let Ok(mut system) = System::new() else {
+        return true;
+    };
     system.refresh_processes_specifics(
         ProcessesToUpdate::Some(&[pid]),
         true,
@@ -442,7 +445,7 @@ mod tests {
     fn a_crashed_chrome_singleton_lock_does_not_report_the_source_in_use() {
         use std::os::unix::fs::symlink;
 
-        let Some(host) = sysinfo::System::host_name() else {
+        let Ok(host) = sysinfo::System::host_name() else {
             return;
         };
         let source = tempdir().unwrap();

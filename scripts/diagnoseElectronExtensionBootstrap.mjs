@@ -83,7 +83,7 @@ async function runCase({ directory, executable, mode, probePath, preloadPath, in
     }
     catch { throw new Error("DIAGNOSTIC_CHILD_RESULT_UNREADABLE"); }
     if (nativeResult.probe !== "electron-extension-bootstrap-diagnostic" || nativeResult.mode !== mode ||
-        nativeResult.extensionId !== ADMITTED_EXTENSION.id || nativeResult.electronVersion !== "45.5.0") {
+        nativeResult.extensionId !== ADMITTED_EXTENSION.id || nativeResult.electronVersion !== "45.8.2") {
       throw new Error("DIAGNOSTIC_CHILD_RESULT_OWNER_MISMATCH");
     }
     result.native = nativeResult;

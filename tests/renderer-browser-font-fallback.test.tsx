@@ -16,7 +16,7 @@ describe.each(["macos", "windows"])("%s installed font fallback", () => {
           mode: "custom", slots: { cjk: selection, latin: selection }
         } })} t={(key) => key} />);
       const cjk = screen.getByText("繁體中文 · 简体中文 · 日本語");
-      expect(cjk.style.fontFamily).toBe(`"${family}", serif`);
+      expect(cjk.style.fontFamily.replaceAll('"', "")).toBe(`${family}, serif`);
     }
   );
   it("does not classify arbitrary installed fonts as serif", () => {

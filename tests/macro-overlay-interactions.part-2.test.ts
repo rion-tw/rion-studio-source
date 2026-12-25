@@ -876,7 +876,9 @@ it("reports a focused iframe as embedded input context and resumes only after Ca
     await Promise.resolve();
     expect(requests.some((request) => request.target === "embedded-frame")).toBe(false);
 
+    // jsdom moves focus into the frame without notifying the parent document.
     iframe.focus();
+    iframe.dispatchEvent(new window.FocusEvent("focusin", { bubbles: true }));
     await vi.waitFor(() => expect(requests.at(-1)).toMatchObject({
       documentInstanceId: "document-iframe-test",
       target: "embedded-frame",

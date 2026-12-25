@@ -66,9 +66,9 @@ describe("Chromium graphics settings", () => {
     if (!artifactDirectory) throw new Error("Graphics journey requires an artifact directory");
     await browser.saveScreenshot(resolve(artifactDirectory, "graphics-settings.png"));
     await $("h3=Graphics feature status").scrollIntoView({ block: "start" });
-    await browser.executeAsync((done: () => void) => {
+    await browser.execute(() => new Promise<void>((done) => {
       requestAnimationFrame(() => requestAnimationFrame(() => done()));
-    });
+    }));
     await browser.saveScreenshot(resolve(artifactDirectory, "graphics-information.png"));
     const saved = await rendererCall("getGraphicsSettings");
     expect(saved.settings).toEqual({

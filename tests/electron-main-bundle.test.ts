@@ -40,7 +40,8 @@ describe("Electron executable main bundles", () => {
     const resolved = await resolveConfig({ configFile: "electron.vite.config.ts" }, "build", "production");
     const config = resolved.config?.main;
     if (!config) throw new Error("The Electron main build configuration is absent.");
-    config.build = { ...config.build, write: false, rollupOptions: { ...config.build?.rollupOptions,
+    const bundler = config.build?.rolldownOptions ?? config.build?.rollupOptions;
+    config.build = { ...config.build, write: false, rollupOptions: undefined, rolldownOptions: { ...bundler,
       input: { index: resolve(mode === "e2e" ? "src/electron/e2e/entry.ts" : "src/electron/main/index.ts") },
       output: { codeSplitting: false, format: "es" }
     } };

@@ -2,6 +2,8 @@ import { execFile } from "node:child_process";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { preparedMacosSwiftHelper } from "./prepared-macos-swift";
+
 export type CompiledMacosSwiftHelper =
   | "macos-native-window-controls"
   | "workspace-pixels"
@@ -20,7 +22,7 @@ async function execute(stage: string, file: string, args: readonly string[], tim
   }
 }
 
-/** Compile each native evidence/input helper once per isolated E2E phase. */
+/** Compile each native evidence/input helper at most once per isolated E2E phase. */
 export async function runCompiledMacosSwift(
   name: CompiledMacosSwiftHelper,
   args: readonly string[],
@@ -28,7 +30,8 @@ export async function runCompiledMacosSwift(
 ): Promise<string> {
   let executable = executables.get(name);
   if (!executable) {
-    executable = (async () => {
+    const prepared = preparedMacosSwiftHelper(name);
+    executable = prepared ? Promise.resolve(prepared) : (async () => {
       const path = resolve(process.env.RION_STUDIO_E2E_ARTIFACT_DIR!, name);
       // Cold SDK/module compilation has its own failure bound. Native input and
       // observation keep their shorter bound and exact ownership checks.

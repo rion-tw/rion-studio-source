@@ -35,6 +35,6 @@ describe("sole Electron package entry", () => {
     for (const retired of ["@tauri-apps/api", "@wdio/tauri-plugin", "@wdio/tauri-service"]) {
       expect(dependencies).not.toHaveProperty(retired);
     }
-    expect(dependencies["@tauri-apps/cli"]).toBe("2.11.4");
+    expect(dependencies["@tauri-apps/cli"]).toBe("2.13.1");
   });
 });

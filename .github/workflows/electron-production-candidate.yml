@@ -90,7 +90,7 @@ jobs:
           ref: ${{ needs.authorize-control-plane.outputs.control_plane_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
@@ -158,7 +158,7 @@ jobs:
           test "${status}" = "200"
 
       - name: Upload the exact trusted-control receipt
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-candidate-trusted-control-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -227,16 +227,16 @@ jobs:
           ref: ${{ inputs.source_sha }}
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
 
       - name: Download the trusted-control receipt without inheriting secrets
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-candidate-trusted-control-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           path: ${{ env.RION_STUDIO_CANDIDATE_CONTROL_ROOT }}
@@ -275,7 +275,7 @@ jobs:
         run: rustup show active-toolchain
 
       - name: Restore production Electron Rust cache
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-bin: "false"
           shared-key: electron-production-${{ runner.os }}-${{ runner.arch }}
@@ -350,7 +350,7 @@ jobs:
           always() &&
           (steps.production_candidate_black_box_macos.outcome != 'skipped' ||
           steps.production_candidate_black_box_windows.outcome != 'skipped')
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-black-box-${{ matrix.upload_name }}-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -392,7 +392,7 @@ jobs:
           test -s "${archive}"
 
       - name: Upload exact unsigned package inputs for detached signing
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-unsigned-${{ matrix.upload_name }}-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -402,7 +402,7 @@ jobs:
 
       - name: Upload exact unsigned Windows payload proof for detached signing
         if: runner.os == 'Windows'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-unsigned-windows-proof-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -447,31 +447,31 @@ jobs:
           ref: ${{ needs.authorize-control-plane.outputs.control_plane_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the exact trusted-control receipt
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-candidate-trusted-control-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           path: ${{ env.RION_STUDIO_CANDIDATE_SIGNING_INPUT_ROOT }}/control
 
       - name: Download the exact unsigned package archive
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-unsigned-${{ matrix.upload_name }}-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           path: ${{ env.RION_STUDIO_CANDIDATE_SIGNING_INPUT_ROOT }}/unsigned
 
       - name: Download the exact packaged black-box evidence
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-black-box-${{ matrix.upload_name }}-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           path: ${{ env.RION_STUDIO_CANDIDATE_SIGNING_INPUT_ROOT }}/black-box
 
       - name: Download the exact unsigned Windows payload proof
         if: matrix.platform == 'windows-x86_64'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-unsigned-windows-proof-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           path: ${{ env.RION_STUDIO_CANDIDATE_SIGNING_INPUT_ROOT }}/windows-proof
@@ -502,7 +502,7 @@ jobs:
             --output electron-production-candidate-signing-input-receipt.json
 
       - name: Upload the exact closed signing-input identity
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-candidate-signing-input-${{ matrix.upload_name }}-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -560,10 +560,10 @@ jobs:
           ref: ${{ needs.authorize-control-plane.outputs.control_plane_sha }}
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -572,32 +572,32 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Download the exact trusted-control receipt
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-candidate-trusted-control-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           path: ${{ env.RION_STUDIO_CANDIDATE_SIGNING_INPUT_ROOT }}/control
 
       - name: Download the exact unsigned package archive
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-unsigned-${{ matrix.upload_name }}-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           path: ${{ env.RION_STUDIO_CANDIDATE_SIGNING_INPUT_ROOT }}/unsigned
 
       - name: Download the exact packaged black-box evidence
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-black-box-${{ matrix.upload_name }}-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           path: ${{ env.RION_STUDIO_CANDIDATE_SIGNING_INPUT_ROOT }}/black-box
 
       - name: Download the exact unsigned Windows payload proof
         if: runner.os == 'Windows'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-unsigned-windows-proof-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           path: ${{ env.RION_STUDIO_CANDIDATE_SIGNING_INPUT_ROOT }}/windows-proof
 
       - name: Download the attested closed signing-input identity
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-candidate-signing-input-${{ matrix.upload_name }}-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/electron-production-candidate-signing-input-identity
@@ -718,7 +718,7 @@ jobs:
             --output platform-candidate
 
       - name: Upload exact verified platform candidate
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-${{ matrix.upload_name }}-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -743,18 +743,18 @@ jobs:
           ref: ${{ needs.authorize-control-plane.outputs.control_plane_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download exact macOS candidate
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-macos-arm64-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           path: platform-candidates/macos
 
       - name: Download exact Windows candidate
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-windows-x64-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           path: platform-candidates/windows
@@ -785,7 +785,7 @@ jobs:
           sha256sum electron-production-candidate-receipt.json
 
       - name: Upload verified production candidate without publishing it
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-candidate-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error

@@ -1,0 +1,48 @@
+name: Rust cache keep-warm
+
+# GitHub evicts a cache nobody restored for seven days. Releases often land
+# further apart than that, and every desktop job then recompiled the complete
+# dependency graph from scratch. Restoring a cache counts as using it, so this
+# restores the caches main already built and never writes one. A lookup alone is
+# not documented to refresh the eviction clock.
+on:
+  schedule:
+    - cron: "41 3 */3 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-cache-keep-warm
+  cancel-in-progress: true
+
+jobs:
+  restore:
+    name: ${{ matrix.key }} · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      # Leaves most of the shared macOS runner pool to real work.
+      max-parallel: 3
+      matrix:
+        os: [macos-latest, windows-latest]
+        key: [platform-ci, electron-platform-ci, electron-distribution-ci, platform-electron]
+        include:
+          - os: ubuntu-latest
+            key: checks
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # The cache key hashes the installed toolchains and the Cargo manifests.
+      - name: Resolve pinned Rust toolchain
+        run: rustup show active-toolchain
+
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-bin: "false"
+          save-if: "false"
+          shared-key: ${{ matrix.key }}-${{ runner.os }}-${{ runner.arch }}

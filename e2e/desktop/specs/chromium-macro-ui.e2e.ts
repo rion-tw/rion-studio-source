@@ -143,8 +143,8 @@ async function exerciseMacroMindMapFocus(): Promise<void> {
     document.querySelectorAll("[class~='macro-mind-map-edge-focused']").length > 0
   ), { timeout: 10_000, timeoutMsg: "Macro UI mind map did not focus its settings edge" });
 
-  const frames = await browser.executeAsync(
-    (done: (frames: MacroMindMapFocusFrame[]) => void) => {
+  const frames = await browser.execute(
+    () => new Promise<MacroMindMapFocusFrame[]>((done) => {
       const samples: MacroMindMapFocusFrame[] = [];
       const sample = (): void => {
         const map = document.querySelector<HTMLElement>("[data-macro-mind-map='inline']");
@@ -171,7 +171,7 @@ async function exerciseMacroMindMapFocus(): Promise<void> {
         requestAnimationFrame(sample);
       };
       requestAnimationFrame(sample);
-    }
+    })
   ) as MacroMindMapFocusFrame[];
 
   expect(frames).toHaveLength(12);

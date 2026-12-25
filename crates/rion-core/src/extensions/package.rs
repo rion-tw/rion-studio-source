@@ -201,7 +201,9 @@ fn unpack_verified(
         let mut file = zip
             .by_index(index)
             .map_err(|_| ExtensionPackageError::PackageInvalid)?;
-        let name = file.name();
+        let name = file
+            .name()
+            .map_err(|_| ExtensionPackageError::PackageInvalid)?;
         let parts: Vec<_> = name.trim_end_matches('/').split('/').collect();
         if name.is_empty()
             || name.contains(['\\', ':', '\0'])

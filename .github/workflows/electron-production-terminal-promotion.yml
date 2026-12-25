@@ -199,7 +199,7 @@ jobs:
             "electron-v23-provisional-publication"
 
       - name: Upload the fenced finalization inputs
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-terminal-promotion-inputs-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -219,10 +219,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-terminal-promotion-inputs-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: terminal-inputs
@@ -246,7 +246,7 @@ jobs:
           test "$(jq -r .observation.classification \
             pre-observation/electron-production-public-latest-recovery-observation.json)" = \
             "target"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-terminal-promotion-pre-observation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -269,14 +269,14 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-terminal-promotion-inputs-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: terminal-inputs
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-terminal-promotion-pre-observation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: pre-observation
@@ -289,7 +289,7 @@ jobs:
             "target"
       - name: Create the narrow public repository lease token
         id: public-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RION_RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RION_RELEASE_APP_PRIVATE_KEY }}
@@ -320,7 +320,7 @@ jobs:
           test "$(jq -r .lease.status lease-release/lease-remote-operation.json)" = \
             "released"
           printf '%s\n' "${resolved_at}" > lease-release/resolved-at.txt
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-terminal-promotion-lease-release-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -342,10 +342,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-terminal-promotion-inputs-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: terminal-inputs
@@ -369,7 +369,7 @@ jobs:
           test "$(jq -r .observation.classification \
             final-observation/electron-production-public-latest-recovery-observation.json)" = \
             "target"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-terminal-promotion-final-observation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -393,10 +393,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: electron-production-terminal-promotion-*-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: terminal-finalization
@@ -441,7 +441,7 @@ jobs:
             --finalized-at "${finalized_at}" \
             --owner-approval "${OWNER_APPROVAL}" \
             --output terminal-output/electron-production-terminal-promotion-receipt.json
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-terminal-promotion-receipt-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -459,7 +459,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-terminal-promotion-receipt-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           path: terminal-receipt

@@ -412,7 +412,7 @@ async function createAndEditMacro(role: Role): Promise<Macro> {
   const populatedListAction = await $("button=New macro");
   const createAction = await populatedListAction.isExisting()
     ? populatedListAction
-    : $("button=Create macro");
+    : await $("button=Create macro").getElement();
   await createAction.waitForDisplayed({ timeout: 10_000 });
   await createAction.click();
   await waitForRoute("/macros/new");

@@ -12,12 +12,11 @@ export async function rendererCall<K extends keyof RionStudioApi>(
   method: K,
   ...args: Parameters<RionStudioApi[K]>
 ): Promise<Awaited<ReturnType<RionStudioApi[K]>>> {
-  const result = await browser.executeAsync(
+  const result = await browser.execute(
     (
       methodName: string,
-      methodArgs: unknown[],
-      done: (result: RendererCallResult) => void
-    ) => {
+      methodArgs: unknown[]
+    ) => new Promise<RendererCallResult>((done) => {
       type AsyncMethod = (...values: unknown[]) => Promise<unknown>;
       const api = window.rionStudio as unknown as Record<string, AsyncMethod>;
       const callable = api[methodName];
@@ -34,9 +33,9 @@ export async function rendererCall<K extends keyof RionStudioApi>(
           ok: false
         })
       );
-    },
+    }),
     String(method),
-    args
+    args as unknown[]
   ) as RendererCallResult;
   if (!result.ok) throw new Error(result.error ?? `Renderer bridge method ${String(method)} failed`);
   return result.value as Awaited<ReturnType<RionStudioApi[K]>>;

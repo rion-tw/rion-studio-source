@@ -141,9 +141,9 @@ it("paints a pointer-following preview while the drag stays over the strip, with
   expect(f.item.hasAttribute("data-drag-source")).toBe(true);
   expect(f.captured()).toBe(true);
   f.move(300);
-  expect(ghost.style.transform).toBe("translate3d(300px, 0px, 0)");
+  expect(ghost.style.transform).toBe("translate3d(300px, 0px, 0px)");
   f.move(590);
-  expect(ghost.style.transform).toBe("translate3d(420px, 0px, 0)");
+  expect(ghost.style.transform).toBe("translate3d(420px, 0px, 0px)");
   f.toolbar.dispatchEvent(pointer("pointerup", 590));
   expect(f.ghost()).toBeNull();
   expect(f.item.hasAttribute("data-drag-source")).toBe(false);

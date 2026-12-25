@@ -12,11 +12,11 @@ const MAX_PROBE_OUTPUT_CHARACTERS = 16 * 1024;
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
 
 export const EXPECTED_ELECTRON_RUNTIME = Object.freeze({
-  chrome: "156.0.8078.109",
-  electron: "45.5.0",
+  chrome: "156.0.8078.159",
+  electron: "45.8.2",
   modules: "150",
   napi: "10",
-  node: "24.22.3"
+  node: "24.24.0"
 });
 export const EXPECTED_ECS_PROTOTYPE_RUNTIME = Object.freeze({
   chrome: "152.0.7977.65",
@@ -25,7 +25,7 @@ export const EXPECTED_ECS_PROTOTYPE_RUNTIME = Object.freeze({
   napi: "10",
   node: "24.19.0"
 });
-export const EXPECTED_PACKAGE_ELECTRON_SPEC = "45.5.0";
+export const EXPECTED_PACKAGE_ELECTRON_SPEC = "45.8.2";
 export const EXPECTED_APPKIT_RUNTIME_ABI = 12;
 
 export function assertElectronRuntimeProbe(

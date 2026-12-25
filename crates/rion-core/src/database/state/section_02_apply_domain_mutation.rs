@@ -1205,7 +1205,7 @@ fn validate_v23_explicit_reset_commit_fence(
         )
         .optional()
         .map_err(|error| CoreError::StateDatabase(error.to_string()))?
-        .ok_or_else(&mismatch)?;
+        .ok_or_else(mismatch)?;
     let payload = serde_json::from_str::<Value>(&journal.2).map_err(|_| mismatch())?;
     let deferred_by_windows_lock = match payload.get("deferredByWindowsLock") {
         Some(Value::Bool(value)) => *value,

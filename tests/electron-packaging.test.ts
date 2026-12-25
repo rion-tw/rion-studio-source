@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { FuseState, FuseV1Options } from "@electron/fuses";
 import type { Configuration } from "electron-builder";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   assertEcsPrototypeFuses,
@@ -82,7 +82,7 @@ describe("Electron packaging contract", () => {
       devDependencies?: Record<string, string>;
     };
     const packagePreparation = packageJson.scripts?.["package:electron:prepare"] ?? "";
-    expect(packageJson.devDependencies?.["@electron/asar"]).toBe("4.3.0");
+    expect(packageJson.devDependencies?.["@electron/asar"]).toBe("4.3.4");
     expect(packageJson.devDependencies?.["@electron/fuses"]).toBe("2.1.3");
     expect(electronBuilderConfiguration.electronVersion)
       .toBe(packageJson.devDependencies?.electron);
@@ -257,6 +257,20 @@ describe("Electron packaging contract", () => {
       include: "electron-installer.nsh"
     });
     expect(electronBuilderConfiguration.publish).toBeNull();
+  });
+
+  it("trades archive compression for speed only on macOS", async () => {
+    const level = process.env.ELECTRON_BUILDER_COMPRESSION_LEVEL;
+    try {
+      delete process.env.ELECTRON_BUILDER_COMPRESSION_LEVEL;
+      vi.resetModules();
+      await import(configurationModulePath);
+      expect(process.env.ELECTRON_BUILDER_COMPRESSION_LEVEL)
+        .toBe(process.platform === "darwin" ? "5" : undefined);
+    } finally {
+      if (level === undefined) delete process.env.ELECTRON_BUILDER_COMPRESSION_LEVEL;
+      else process.env.ELECTRON_BUILDER_COMPRESSION_LEVEL = level;
+    }
   });
 
   it("replaces the exact Tauri v22 currentUser NSIS layout", async () => {

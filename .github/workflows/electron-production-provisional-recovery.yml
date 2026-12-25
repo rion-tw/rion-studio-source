@@ -75,7 +75,7 @@ jobs:
           ref: ${{ steps.control.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
@@ -128,7 +128,7 @@ jobs:
           ref: ${{ needs.verify-recovery-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
@@ -178,7 +178,7 @@ jobs:
 
       - name: Create a narrow private recovery-store read token
         id: recovery-read-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.ELECTRON_PRODUCTION_RECOVERY_STORE_READER_APP_CLIENT_ID }}
           private-key: ${{ secrets.RION_RECOVERY_STORE_READER_APP_PRIVATE_KEY }}
@@ -289,7 +289,7 @@ jobs:
           echo "store_seal_sha256=${store_seal_sha256}" >> "${GITHUB_OUTPUT}"
 
       - name: Upload the exact private readback without credentials
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-provisional-recovery-readback-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -330,12 +330,12 @@ jobs:
           ref: ${{ needs.verify-recovery-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the exact private recovery-store readback
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-readback-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: recovered-foundation/readback
@@ -542,7 +542,7 @@ jobs:
             >> "${GITHUB_OUTPUT}"
 
       - name: Upload the closed tokenless recovery foundation
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-provisional-recovery-foundation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -631,12 +631,12 @@ jobs:
           ref: ${{ needs.verify-recovery-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the attested initial recovery foundation
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-foundation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: observation-input
@@ -751,7 +751,7 @@ jobs:
 
       - name: Upload the exact public observation evidence
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-provisional-recovery-public-observation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -796,7 +796,7 @@ jobs:
           ref: ${{ needs.verify-recovery-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
@@ -842,7 +842,7 @@ jobs:
 
       - name: Create a fresh narrow private recovery-store read token
         id: recovery-read-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.ELECTRON_PRODUCTION_RECOVERY_STORE_READER_APP_CLIENT_ID }}
           private-key: ${{ secrets.RION_RECOVERY_STORE_READER_APP_PRIVATE_KEY }}
@@ -953,7 +953,7 @@ jobs:
           echo "intent_presence=${intent_presence}" >> "${GITHUB_OUTPUT}"
 
       - name: Upload the exact fresh private readback without credentials
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-provisional-recovery-fresh-readback-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -992,24 +992,24 @@ jobs:
           ref: ${{ needs.verify-recovery-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the attested initial recovery foundation
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-foundation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: continuity-input/initial
 
       - name: Download the fresh private recovery-store readback
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-fresh-readback-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: continuity-input/fresh
 
       - name: Download the attested public observation evidence
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-public-observation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: continuity-input/observation
@@ -1237,7 +1237,7 @@ jobs:
             >> "${GITHUB_OUTPUT}"
 
       - name: Upload only the sealed fresh recovery evidence
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-provisional-recovery-sealed-evidence-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -1327,18 +1327,18 @@ jobs:
           ref: ${{ needs.verify-recovery-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the attested initial foundation
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-foundation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: intent-write-input/foundation
 
       - name: Download the attested sealed recovery evidence
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-sealed-evidence-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: intent-write-input/sealed
@@ -1465,7 +1465,7 @@ jobs:
       - name: Create the narrow private recovery-store writer token
         if: needs.verify-recovered-foundation.outputs.intent_action == 'create-intent'
         id: recovery-store-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.ELECTRON_PRODUCTION_RECOVERY_STORE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RION_RECOVERY_STORE_APP_PRIVATE_KEY }}
@@ -1511,7 +1511,7 @@ jobs:
             >> "${GITHUB_OUTPUT}"
 
       - name: Upload the exact intent write evidence
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-provisional-recovery-intent-write-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -1548,7 +1548,7 @@ jobs:
           ref: ${{ needs.verify-recovery-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
@@ -1601,7 +1601,7 @@ jobs:
 
       - name: Create a post-intent narrow private recovery-store read token
         id: recovery-read-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.ELECTRON_PRODUCTION_RECOVERY_STORE_READER_APP_CLIENT_ID }}
           private-key: ${{ secrets.RION_RECOVERY_STORE_READER_APP_PRIVATE_KEY }}
@@ -1745,7 +1745,7 @@ jobs:
             >> "${GITHUB_OUTPUT}"
 
       - name: Upload the exact post-intent private readback
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-provisional-recovery-post-intent-readback-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -1785,30 +1785,30 @@ jobs:
           ref: ${{ needs.verify-recovery-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the attested initial foundation
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-foundation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: authorization-input/foundation
 
       - name: Download the attested sealed recovery evidence
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-sealed-evidence-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: authorization-input/sealed
 
       - name: Download the intent write evidence
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-intent-write-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: authorization-input/write
 
       - name: Download the post-intent reader evidence
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-post-intent-readback-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: authorization-input/post-readback
@@ -2035,7 +2035,7 @@ jobs:
             >> "${GITHUB_OUTPUT}"
 
       - name: Upload the closed post-intent authorization evidence
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-provisional-recovery-authorization-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -2144,18 +2144,18 @@ jobs:
           ref: ${{ needs.verify-recovery-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the attested durable base authorization
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-authorization-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: lease-route-input/authorization
 
       - name: Download the attested initial public observation
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-public-observation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: lease-route-input/public-observation
@@ -2281,7 +2281,7 @@ jobs:
 
       - name: Upload the read-only lease route evidence
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-provisional-recovery-lease-route-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -2333,24 +2333,24 @@ jobs:
           ref: ${{ needs.verify-recovery-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the attested durable base authorization
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-authorization-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: mutation-attempt-input/authorization
 
       - name: Download the attested public observation
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-public-observation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: mutation-attempt-input/public-observation
 
       - name: Download the attested read-only lease route
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-lease-route-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: mutation-attempt-input/lease-route
@@ -2479,7 +2479,7 @@ jobs:
 
       - name: Upload the public-mutation marker candidate evidence
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-provisional-recovery-mutation-attempt-candidate-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -2530,18 +2530,18 @@ jobs:
           ref: ${{ needs.verify-recovery-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the attested durable base authorization
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-authorization-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: marker-observation-input/authorization
 
       - name: Download the attested marker candidate evidence
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-mutation-attempt-candidate-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: marker-observation-input/candidate
@@ -2595,7 +2595,7 @@ jobs:
       - name: Create the narrow private recovery-store reader token
         if: needs.prepare-recovery-public-mutation-attempt.outputs.attempt_status != 'no-marker'
         id: recovery-read-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.ELECTRON_PRODUCTION_RECOVERY_STORE_READER_APP_CLIENT_ID }}
           private-key: ${{ secrets.RION_RECOVERY_STORE_READER_APP_PRIVATE_KEY }}
@@ -2684,7 +2684,7 @@ jobs:
 
       - name: Upload the same-head marker-slot observation
         if: needs.prepare-recovery-public-mutation-attempt.outputs.attempt_status != 'no-marker'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-provisional-recovery-marker-slot-observation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -2731,25 +2731,25 @@ jobs:
           ref: ${{ needs.verify-recovery-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the attested durable base authorization
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-authorization-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: marker-write-input/authorization
 
       - name: Download the attested marker candidate evidence
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-mutation-attempt-candidate-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: marker-write-input/candidate
 
       - name: Download the attested marker-slot observation
         if: needs.prepare-recovery-public-mutation-attempt.outputs.attempt_status != 'no-marker'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-marker-slot-observation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: marker-write-input/observation
@@ -2820,7 +2820,7 @@ jobs:
       - name: Create the narrow private recovery-store writer token
         if: needs.observe-recovery-public-mutation-attempt.outputs.attempt_action == 'create-marker'
         id: recovery-write-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.ELECTRON_PRODUCTION_RECOVERY_STORE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RION_RECOVERY_STORE_APP_PRIVATE_KEY }}
@@ -2890,7 +2890,7 @@ jobs:
 
       - name: Upload the exact marker write or no-write evidence
         if: needs.prepare-recovery-public-mutation-attempt.outputs.attempt_status != 'no-marker'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-provisional-recovery-marker-write-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -2949,32 +2949,32 @@ jobs:
           ref: ${{ needs.verify-recovery-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the attested durable base authorization
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-authorization-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: post-marker-input/authorization
 
       - name: Download the attested marker candidate evidence
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-mutation-attempt-candidate-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: post-marker-input/candidate
 
       - name: Download the attested initial marker-slot observation
         if: needs.prepare-recovery-public-mutation-attempt.outputs.attempt_status != 'no-marker'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-marker-slot-observation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: post-marker-input/initial-observation
 
       - name: Download the marker write evidence
         if: needs.prepare-recovery-public-mutation-attempt.outputs.attempt_status != 'no-marker'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-marker-write-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: post-marker-input/write
@@ -2982,7 +2982,7 @@ jobs:
       - name: Create the narrow private recovery-store reader token
         if: needs.prepare-recovery-public-mutation-attempt.outputs.attempt_status != 'no-marker'
         id: recovery-read-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.ELECTRON_PRODUCTION_RECOVERY_STORE_READER_APP_CLIENT_ID }}
           private-key: ${{ secrets.RION_RECOVERY_STORE_READER_APP_PRIVATE_KEY }}
@@ -3229,7 +3229,7 @@ jobs:
 
       - name: Upload the exact post-marker private readback
         if: needs.prepare-recovery-public-mutation-attempt.outputs.attempt_status != 'no-marker'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-provisional-recovery-post-marker-readback-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -3301,39 +3301,39 @@ jobs:
           ref: ${{ needs.verify-recovery-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the attested durable base authorization
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-authorization-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: marker-authorization-input/base
 
       - name: Download the attested marker candidate evidence
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-mutation-attempt-candidate-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: marker-authorization-input/candidate
 
       - name: Download the attested initial marker-slot observation
         if: needs.prepare-recovery-public-mutation-attempt.outputs.attempt_status != 'no-marker'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-marker-slot-observation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: marker-authorization-input/initial-observation
 
       - name: Download the marker write evidence
         if: needs.prepare-recovery-public-mutation-attempt.outputs.attempt_status != 'no-marker'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-marker-write-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: marker-authorization-input/write
 
       - name: Download the attested post-marker private readback
         if: needs.prepare-recovery-public-mutation-attempt.outputs.attempt_status != 'no-marker'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-post-marker-readback-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: marker-authorization-input/post
@@ -3545,7 +3545,7 @@ jobs:
 
       - name: Upload the closed one-shot marker authorization
         if: needs.prepare-recovery-public-mutation-attempt.outputs.attempt_status != 'no-marker'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-provisional-recovery-marker-authorization-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -3594,27 +3594,27 @@ jobs:
           ref: ${{ needs.verify-recovery-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the fresh no-marker authorization
         if: needs.read-durable-recovery-public-mutation-attempt.outputs.marker_presence == 'absent-at-head'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-marker-authorization-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: lease-reconciliation-input/authorization
 
       - name: Download the fresh no-marker private readback
         if: needs.read-durable-recovery-public-mutation-attempt.outputs.marker_presence == 'absent-at-head'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-post-marker-readback-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: lease-reconciliation-input/foundation
 
       - name: Download the attested read-only lease route
         if: needs.read-durable-recovery-public-mutation-attempt.outputs.marker_presence == 'absent-at-head'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-lease-route-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: lease-reconciliation-input/route
@@ -3731,7 +3731,7 @@ jobs:
 
       - name: Upload every canonical zero-write lease reconciliation
         if: always() && steps.reconcile.outputs.operation_sha256 != ''
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-provisional-recovery-lease-reconciliation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -3783,20 +3783,20 @@ jobs:
           ref: ${{ needs.verify-recovery-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the attested one-shot marker authorization
         if: needs.read-durable-recovery-public-mutation-attempt.outputs.marker_presence == 'present-at-head'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-marker-authorization-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: public-mutation-input/authorization
 
       - name: Download the attested post-marker private readback
         if: needs.read-durable-recovery-public-mutation-attempt.outputs.marker_presence == 'present-at-head'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-post-marker-readback-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: public-mutation-input/foundation
@@ -3849,7 +3849,7 @@ jobs:
       - name: Create the narrow public-latest recovery token
         if: needs.read-durable-recovery-public-mutation-attempt.outputs.marker_presence == 'present-at-head' && needs.authorize-recovery-public-mutation-attempt.outputs.authorization_mode == 'created-now'
         id: release-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RION_RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RION_RELEASE_APP_PRIVATE_KEY }}
@@ -3971,7 +3971,7 @@ jobs:
 
       - name: Upload every canonical marker-bound public operation
         if: always() && needs.read-durable-recovery-public-mutation-attempt.outputs.marker_presence == 'present-at-head'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-provisional-recovery-public-mutation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -4037,52 +4037,52 @@ jobs:
           ref: ${{ needs.verify-recovery-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the attested durable base authorization
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-authorization-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: outcome-input/base
 
       - name: Download the attested initial public observation
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-public-observation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: outcome-input/public-observation
 
       - name: Download the attested read-only lease route
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-lease-route-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: outcome-input/lease-route
 
       - name: Download the attested one-shot marker authorization
         if: needs.read-durable-recovery-public-mutation-attempt.outputs.marker_presence == 'present-at-head'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-marker-authorization-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: outcome-input/marker-authorization
 
       - name: Download the attested post-marker private readback
         if: needs.prepare-recovery-public-mutation-attempt.outputs.attempt_status != 'no-marker'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-post-marker-readback-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: outcome-input/post-marker
 
       - name: Download the canonical marker-bound public operation
         if: needs.read-durable-recovery-public-mutation-attempt.outputs.marker_presence == 'present-at-head' && needs.execute-recovery-public-mutation.outputs.operation_sha256 != ''
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-public-mutation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: outcome-input/public-operation
 
       - name: Download the canonical zero-write lease reconciliation
         if: needs.reconcile-recovery-lease-release.outputs.operation_sha256 != ''
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-lease-reconciliation-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: outcome-input/lease-reconciliation
@@ -4352,7 +4352,7 @@ jobs:
 
       - name: Upload the canonical recovery outcome evidence
         if: steps.materialize.outputs.outcome_status == 'materialized'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-provisional-recovery-outcome-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -4411,13 +4411,13 @@ jobs:
           ref: ${{ needs.verify-recovery-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the attested canonical recovery outcome
         if: needs.materialize-recovery-outcome.outputs.outcome_status == 'materialized'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-outcome-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: outcome-write-input
@@ -4582,7 +4582,7 @@ jobs:
       - name: Create the narrow private recovery-store writer token
         if: needs.materialize-recovery-outcome.outputs.outcome_status == 'materialized'
         id: recovery-write-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.ELECTRON_PRODUCTION_RECOVERY_STORE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RION_RECOVERY_STORE_APP_PRIVATE_KEY }}
@@ -4687,7 +4687,7 @@ jobs:
 
       - name: Upload the exact private outcome append evidence
         if: always() && needs.materialize-recovery-outcome.outputs.outcome_status == 'materialized'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-provisional-recovery-outcome-write-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -4745,7 +4745,7 @@ jobs:
           ref: ${{ needs.verify-recovery-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
@@ -4762,14 +4762,14 @@ jobs:
 
       - name: Download the attested canonical recovery outcome
         if: needs.persist-recovery-outcome.outputs.operation_classification == 'applied'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-outcome-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: outcome-read-input/outcome
 
       - name: Download the attested private outcome append evidence
         if: needs.persist-recovery-outcome.outputs.operation_classification == 'applied'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-outcome-write-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: outcome-read-input/write
@@ -4819,7 +4819,7 @@ jobs:
       - name: Create the narrow private recovery-store reader token
         if: needs.persist-recovery-outcome.outputs.operation_classification == 'applied'
         id: recovery-read-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.ELECTRON_PRODUCTION_RECOVERY_STORE_READER_APP_CLIENT_ID }}
           private-key: ${{ secrets.RION_RECOVERY_STORE_READER_APP_PRIVATE_KEY }}
@@ -4943,7 +4943,7 @@ jobs:
 
       - name: Upload the exact durable outcome readback
         if: steps.read.outputs.proof_sha256 != ''
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-provisional-recovery-outcome-readback-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -5002,27 +5002,27 @@ jobs:
           ref: ${{ needs.verify-recovery-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the attested canonical recovery outcome
         if: needs.persist-recovery-outcome.outputs.operation_classification == 'applied'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-outcome-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: outcome-final-input/outcome
 
       - name: Download the attested outcome append evidence
         if: needs.persist-recovery-outcome.outputs.operation_classification == 'applied'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-outcome-write-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: outcome-final-input/write
 
       - name: Download the attested fresh outcome readback
         if: needs.persist-recovery-outcome.outputs.operation_classification == 'applied'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-provisional-recovery-outcome-readback-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: outcome-final-input/readback

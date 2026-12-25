@@ -126,10 +126,10 @@ jobs:
           ref: ${{ inputs.target_sha }}
 
       - name: Setup pnpm for candidate construction
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node for candidate construction
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -155,7 +155,7 @@ jobs:
         run: rustup show active-toolchain
 
       - name: Restore candidate build cache
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-bin: "false"
           shared-key: tauri-v22-electron-updater-build-${{ runner.os }}-${{ runner.arch }}
@@ -204,7 +204,7 @@ jobs:
           test -s "${archive}"
 
       - name: Upload exact unsigned target package input
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-updater-tauri-v22-unsigned-${{ matrix.upload_name }}-${{ inputs.target_sha }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -214,7 +214,7 @@ jobs:
 
       - name: Upload exact prior-v23 Windows control installer
         if: runner.os == 'Windows'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-updater-tauri-v22-prior-v23-windows-${{ inputs.target_sha }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -258,12 +258,12 @@ jobs:
           ref: ${{ needs.authorize-control-plane.outputs.control_plane_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download exact unsigned target archive
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-updater-tauri-v22-unsigned-${{ matrix.upload_name }}-${{ inputs.target_sha }}-attempt-${{ github.run_attempt }}
           path: ${{ env.RION_COMPATIBILITY_SIGNING_INPUT_ROOT }}/unsigned
@@ -312,7 +312,7 @@ jobs:
           NODE
 
       - name: Upload the exact closed trusted-control receipt
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-updater-tauri-v22-signing-input-${{ matrix.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
           if-no-files-found: error
@@ -377,10 +377,10 @@ jobs:
           ref: ${{ needs.authorize-control-plane.outputs.control_plane_sha }}
 
       - name: Setup pnpm for trusted signing control
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node for trusted signing control
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -389,13 +389,13 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Download exact unsigned target archive
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-updater-tauri-v22-unsigned-${{ matrix.upload_name }}-${{ inputs.target_sha }}-attempt-${{ github.run_attempt }}
           path: ${{ env.RION_COMPATIBILITY_SIGNING_INPUT_ROOT }}/unsigned
 
       - name: Download attested trusted-control receipt
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-updater-tauri-v22-signing-input-${{ matrix.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.RION_COMPATIBILITY_SIGNING_INPUT_ROOT }}/control
@@ -513,7 +513,7 @@ jobs:
           node scripts/prepareElectronUpdaterTransactionProbeInput.mjs "${arguments[@]}"
 
       - name: Upload exact prepared production-signed input without executing candidate code
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-updater-tauri-v22-prepared-${{ matrix.platform }}-${{ inputs.target_sha }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -588,10 +588,10 @@ jobs:
           ref: ${{ needs.authorize-control-plane.outputs.control_plane_sha }}
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -676,32 +676,32 @@ jobs:
         run: rustup show active-toolchain
 
       - name: Restore updater build cache
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-bin: "false"
           shared-key: tauri-v22-electron-updater-${{ runner.os }}-${{ runner.arch }}
 
       - name: Download exact unsigned target archive as product input
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-updater-tauri-v22-unsigned-${{ matrix.upload_name }}-${{ inputs.target_sha }}-attempt-${{ github.run_attempt }}
           path: ${{ env.RION_COMPATIBILITY_SIGNING_INPUT_ROOT }}/unsigned
 
       - name: Download attested trusted-control receipt
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-updater-tauri-v22-signing-input-${{ matrix.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.RION_COMPATIBILITY_SIGNING_INPUT_ROOT }}/control
 
       - name: Download exact prepared production-signed probe input
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-updater-tauri-v22-prepared-${{ matrix.platform }}-${{ inputs.target_sha }}-attempt-${{ github.run_attempt }}
           path: ${{ env.RION_UPDATER_PREPARED_INPUT_ROOT }}
 
       - name: Download exact prior-v23 Windows control installer
         if: runner.os == 'Windows'
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-updater-tauri-v22-prior-v23-windows-${{ inputs.target_sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/rion-electron-updater-prior-v23
@@ -1365,7 +1365,7 @@ jobs:
             --updater-public-key-sha256 $env:RION_UPDATER_PRODUCTION_PUBLIC_KEY_SHA256
 
       - name: Upload the exact closed public Tauri v22 source lineage for detached attestation
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tauri-v22-public-lineage-${{ matrix.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
           if-no-files-found: error
@@ -1375,7 +1375,7 @@ jobs:
 
       - name: Upload immutable Tauri v22 input receipt
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tauri-v22-published-input-${{ matrix.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
           if-no-files-found: error
@@ -1383,7 +1383,7 @@ jobs:
           path: ${{ runner.temp }}/rion-tauri-v22-input/verified-input-receipt.json
 
       - name: Upload successful terminal layout-replacement receipt
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tauri-v22-electron-layout-probe-${{ matrix.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
           if-no-files-found: error
@@ -1441,7 +1441,7 @@ jobs:
             echo "Control and candidate SHAs may coincide only as separately bound identities."
 
       - name: Download one exact closed lineage receipt
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tauri-v22-public-lineage-${{ matrix.platform }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/rion-tauri-v22-lineage

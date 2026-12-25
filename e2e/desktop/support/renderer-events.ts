@@ -170,12 +170,11 @@ export async function rendererEventCursor(): Promise<number> {
 }
 
 async function waitForRendererProjection<T>(request: RendererWaitRequest): Promise<T> {
-  const result = await browser.executeAsync(
+  const result = await browser.execute(
     (
       key: string,
-      waitRequest: RendererWaitRequest,
-      done: (result: RendererWaitResult<T>) => void
-    ) => {
+      waitRequest: RendererWaitRequest
+    ) => new Promise<RendererWaitResult<T>>((done) => {
       interface PageEntry<TValue> {
         sequence: number;
         value: TValue;
@@ -383,7 +382,7 @@ async function waitForRendererProjection<T>(request: RendererWaitRequest): Promi
 
       journal.waiters.add(check);
       check();
-    },
+    }),
     JOURNAL_KEY,
     request
   ).catch(async (error: unknown) => {

@@ -284,9 +284,9 @@ async function writeRuntime(lifecycle: MixedRecoveryLifecycle): Promise<void> {
   }
   const mainWindowHandle = await browser.getWindowHandle();
   const readViewport = (url: string) => withRolePageTarget(url, mainWindowHandle,
-    () => browser.executeAsync((done: (viewport: {
+    () => browser.execute(() => new Promise<{
       width: number; height: number; visibility: string; renderFrames: number;
-    }) => void) => {
+    }>((done) => {
       // Chromium can defer a hidden WebContents resize until its real native
       // tab becomes visible. Read the first completed render after activation,
       // without retrying document dimensions toward the expected native bounds.
@@ -294,7 +294,7 @@ async function writeRuntime(lifecycle: MixedRecoveryLifecycle): Promise<void> {
         width: window.innerWidth, height: window.innerHeight,
         visibility: document.visibilityState, renderFrames: 2
       })));
-    }));
+    })));
   const roleTabVisibilityCursor = await fixtureCursor();
   await activateTab({ mainWindowHandle, name: ROLE_TAB_NAME, platform: lifecycle.platform,
     tabId: lifecycle.roleTab.tabId, windowId: lifecycle.windowId });

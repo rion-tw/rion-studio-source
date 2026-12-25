@@ -42,7 +42,7 @@ export async function exerciseMacroMindMapHover(): Promise<void> {
       });
       throw new Error(`Native mind map pointer evidence: ${JSON.stringify(diagnostic)}`, { cause: error });
     });
-    const frames = await browser.executeAsync((done: (frames: MindMapFrame[]) => void) => {
+    const frames = await browser.execute(() => new Promise<MindMapFrame[]>((done) => {
       const samples: MindMapFrame[] = [];
       const sample = (): void => {
         const map = document.querySelector("[data-macro-mind-map='inline']")!;
@@ -62,7 +62,7 @@ export async function exerciseMacroMindMapHover(): Promise<void> {
         else requestAnimationFrame(sample);
       };
       requestAnimationFrame(sample);
-    }) as MindMapFrame[];
+    })) as MindMapFrame[];
     expect(frames).toHaveLength(30);
     for (const frame of frames) {
       expect(frame.activeIds).toEqual([id]);

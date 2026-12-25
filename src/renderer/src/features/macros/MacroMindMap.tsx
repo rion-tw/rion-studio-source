@@ -15,7 +15,7 @@ import {
   Position,
   ReactFlow,
   type BuiltInEdge,
-  type NodeChange,
+  type NodeChangeset,
   type ReactFlowInstance
 } from "@xyflow/react";
 
@@ -60,7 +60,7 @@ const macroMindMapNodeTypes = {
 };
 
 // React Flow describes every node, in English only, as movable and deletable.
-const mindMapAriaLabels = { "node.a11yDescription.keyboardDisabled": "" };
+const mindMapAriaLabels = { "node.a11yDescription.default": "" };
 
 interface NodeSize {
   height: number;
@@ -404,9 +404,9 @@ function MindMapCanvas({
     () => model.edges.map((edge) => toCanvasEdge(edge, focus)),
     [focus, model.edges]
   );
-  const handleNodesChange = useCallback((changes: NodeChange<MacroMindMapCanvasNode>[]): void => {
-    const measurements = changes.flatMap((change) => (
-      change.type === "dimensions" && change.dimensions?.height
+  const handleNodesChange = useCallback((changes: NodeChangeset<MacroMindMapCanvasNode>): void => {
+    const measurements = changes.getByType("dimensions").flatMap((change) => (
+      change.dimensions?.height
         ? [{ ...change.dimensions, id: change.id }]
         : []
     ));
@@ -471,6 +471,8 @@ function MindMapCanvas({
         edges={edges}
         edgesFocusable={false}
         elementsSelectable
+        // The canvas paints its own themed surface; the library must not follow the OS scheme.
+        forceColorMode="light"
         maxZoom={1.8}
         minZoom={0.18}
         nodeTypes={macroMindMapNodeTypes}

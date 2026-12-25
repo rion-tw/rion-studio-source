@@ -8,7 +8,7 @@ build = "build.rs"
 links = "rion_appkit_native"
 
 [build-dependencies]
-cc = "=1.4.5"
+cc = "=1.16.0"
 
 [features]
 default = []

@@ -104,7 +104,7 @@ describe("Electron production terminal promotion workflow", () => {
     const attest = job(source, "attest-terminal-receipt");
 
     expect(release).toContain(
-      "actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1"
+      "actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e"
     );
     expect(release).toContain("permission-contents: write");
     expect(release).toContain("secrets.RION_RELEASE_APP_PRIVATE_KEY");

@@ -12,6 +12,7 @@ import type { Translator } from "../src/renderer/src/i18n";
 import en from "../src/renderer/src/i18n/en.json";
 import { MACRO_DELAY_MAX_MS as _MACRO_DELAY_MAX_MS } from "../src/shared/macroSettings";
 import type { Game, Macro, Role } from "../src/shared/types";
+import { installPointerCapture } from "./support/pointerCapture";
 
 // This file covers the editor controls and never asserts on the mind map, but
 // every mount rendered the real React Flow canvas and re-ran its dagre layout on
@@ -23,6 +24,7 @@ vi.mock("../src/renderer/src/features/macros/MacroMindMap", () => ({
 }));
 
 beforeAll(() => {
+  installPointerCapture();
   vi.stubGlobal("ResizeObserver", class ResizeObserver {
     disconnect(): void {}
     observe(): void {}

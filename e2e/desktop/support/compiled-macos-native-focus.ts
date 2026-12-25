@@ -4,6 +4,8 @@ import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import { preparedMacosSwiftHelper } from "./prepared-macos-swift";
+
 const executeFile = promisify(execFile);
 const nativeFocusScript = fileURLToPath(new URL("./macos-native-focus.swift", import.meta.url));
 const executables = new Map<string, Promise<string>>();
@@ -44,6 +46,8 @@ export async function prepareMacosNativeFocus(): Promise<string> {
   if (!artifactDirectory || !isAbsolute(artifactDirectory)) {
     throw new Error("The compiled macOS focus helper requires its absolute phase artifact directory");
   }
+  const prepared = preparedMacosSwiftHelper("macos-native-focus");
+  if (prepared) return prepared;
   const path = resolve(artifactDirectory, "macos-native-focus");
   let executable = executables.get(path);
   if (!executable) {

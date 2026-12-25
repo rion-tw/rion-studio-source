@@ -50,10 +50,10 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -96,10 +96,10 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -108,7 +108,7 @@ jobs:
         run: rustup show active-toolchain
 
       - name: Restore Rust build cache
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-bin: "false"
           shared-key: checks-${{ runner.os }}-${{ runner.arch }}
@@ -137,10 +137,10 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Setup Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -153,17 +153,6 @@ jobs:
 
       - name: Verify production renderer excludes desktop E2E controls
         run: pnpm run check:desktop-e2e-isolation
-
-      # Named per run, not per attempt: "Re-run failed jobs" repeats only the
-      # platform job, which still needs the assets an earlier attempt built.
-      - name: Upload renderer assets for platform checks
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        with:
-          name: renderer-assets-${{ github.run_id }}
-          overwrite: true
-          if-no-files-found: error
-          retention-days: 1
-          path: out/renderer
 
   rust-concurrency-sanitizer:
     name: Linux Rust sanitizer and concurrency soak
@@ -181,7 +170,7 @@ jobs:
       # run: once sanitized and once plain. One cache covers both, because the two
       # RUSTFLAGS variants occupy separate fingerprint directories in the same target.
       - name: Restore Rust build cache
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-bin: "false"
           shared-key: sanitizer-${{ runner.os }}-${{ runner.arch }}
@@ -217,7 +206,6 @@ jobs:
 
   platform-validation:
     name: ${{ matrix.name }} native validation
-    needs: renderer-assets
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -230,7 +218,7 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Select and verify native pnpm on Windows
         if: runner.os == 'Windows'
@@ -238,7 +226,7 @@ jobs:
         run: ./scripts/selectWindowsPnpm.ps1
 
       - name: Setup Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -255,7 +243,7 @@ jobs:
 
       - name: Upload Chromium input compatibility evidence
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: chromium-input-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: .desktop-e2e-artifacts/chromium-input/*.json
@@ -270,17 +258,11 @@ jobs:
       # run. Branch pushes refresh it; pull requests stay restore-only so a fork or
       # feature branch cannot poison what the native validation builds against.
       - name: Restore Rust build cache
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-bin: "false"
           save-if: ${{ github.event_name == 'push' }}
           shared-key: platform-ci-${{ runner.os }}-${{ runner.arch }}
-
-      - name: Download renderer assets for platform checks
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
-        with:
-          name: renderer-assets-${{ github.run_id }}
-          path: out/renderer
 
       - name: Verify desktop shell migration boundary
         run: pnpm run verify:system-only
@@ -316,7 +298,7 @@ jobs:
 
       - name: Upload native View input ownership evidence
         if: ${{ always() && runner.os == 'Windows' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: chromium-view-owner-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: .desktop-e2e-artifacts/chromium-input/chromium-view-owner-win32.json
@@ -325,7 +307,7 @@ jobs:
 
       - name: Upload native function key evidence
         if: ${{ always() && runner.os == 'Windows' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: chromium-shortcuts-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: .desktop-e2e-artifacts/chromium-input/chromium-shortcuts-win32.json
@@ -334,7 +316,7 @@ jobs:
 
       - name: Upload production CDP input evidence
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: chromium-cdp-input-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: .desktop-e2e-artifacts/chromium-input/chromium-cdp-input-*.json
@@ -343,7 +325,7 @@ jobs:
 
       - name: Upload Local Font Access compatibility evidence
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: local-fonts-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: .desktop-e2e-artifacts/local-fonts/*.json
@@ -361,7 +343,7 @@ jobs:
 
       - name: Upload Windows Rust test loader diagnostics
         if: ${{ failure() && runner.os == 'Windows' && steps.target_rust_tests.outcome == 'failure' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-rust-test-loader-${{ github.run_id }}-${{ github.run_attempt }}
           if-no-files-found: error
@@ -391,7 +373,7 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Select and verify native pnpm on Windows
         if: runner.os == 'Windows'
@@ -399,7 +381,7 @@ jobs:
         run: ./scripts/selectWindowsPnpm.ps1
 
       - name: Setup Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -411,7 +393,7 @@ jobs:
         run: rustup show active-toolchain
 
       - name: Restore Electron Rust build cache
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-bin: "false"
           shared-key: electron-platform-ci-${{ runner.os }}-${{ runner.arch }}
@@ -474,7 +456,7 @@ jobs:
 
       - name: Upload independent extension bootstrap diagnostics
         if: ${{ always() && github.ref == 'refs/heads/codex/extension-bootstrap-evidence' && runner.os == 'macOS' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: extension-bootstrap-diagnostics-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           if-no-files-found: warn
@@ -505,7 +487,7 @@ jobs:
 
       - name: Upload Chromium shell E2E diagnostics
         if: always() && (steps.chromium_macos_appkit_smoke.outcome != 'skipped' || steps.chromium_windows_smoke.outcome != 'skipped')
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: chromium-shell-e2e-${{ runner.os }}-shard${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}
           if-no-files-found: warn
@@ -538,7 +520,7 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - name: Select and verify native pnpm on Windows
         if: runner.os == 'Windows'
@@ -546,7 +528,7 @@ jobs:
         run: ./scripts/selectWindowsPnpm.ps1
 
       - name: Setup Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -558,7 +540,7 @@ jobs:
         run: rustup show active-toolchain
 
       - name: Restore Electron Rust build cache
-        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-bin: "false"
           shared-key: electron-distribution-ci-${{ runner.os }}-${{ runner.arch }}
@@ -746,7 +728,7 @@ jobs:
 
       - name: Upload packaged Chromium Role black-box E2E diagnostics
         if: ${{ always() && github.ref != 'refs/heads/codex/extension-bootstrap-evidence' && !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/appkit-constraints-evidence' && runner.os == 'macOS') }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packaged-chromium-role-black-box-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           if-no-files-found: warn
@@ -767,14 +749,14 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
 
       - name: Setup Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       # Every attempt's shard evidence stays in the run, so a rerun shard's
       # passing report replaces its own failed attempt and nothing else.
       - name: Download every desktop E2E shard report
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: chromium-shell-e2e-*-shard*-${{ github.run_id }}-*
           path: desktop-e2e-shards

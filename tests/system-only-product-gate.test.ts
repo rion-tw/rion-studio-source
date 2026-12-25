@@ -81,9 +81,9 @@ describe("desktop shell migration gate", () => {
 
     expect(packageJson.main).toBe("./out/main/index.js");
     expect(packageJson.devDependencies).toMatchObject({
-      electron: "45.5.0",
-      "electron-builder": "26.15.3",
-      "electron-vite": "5.0.0"
+      electron: "45.8.2",
+      "electron-builder": "26.18.0",
+      "electron-vite": "6.0.0"
     });
     expect(packageJson.devDependencies).not.toHaveProperty("@electron/rebuild");
     expect(packageJson.scripts?.dev).toBe("pnpm run dev:electron");
@@ -94,7 +94,7 @@ describe("desktop shell migration gate", () => {
       .toBe("node scripts/verifyElectronRuntime.mjs");
 
     expect(cargo).toContain('"crates/rion-node"');
-    expect(cargo).toContain("napi = { version = \"=3.12.2\"");
+    expect(cargo).toContain("napi = { version = \"=3.18.0\"");
     expect(workspace).toContain("electron: true");
     expect(workspace).toContain("electron-winstaller: true");
     expect(electronConfig).toContain('"src/electron/main/index.ts"');
@@ -102,11 +102,11 @@ describe("desktop shell migration gate", () => {
     expect(electronConfig).toContain('entryFileNames: "[name].cjs"');
     expect(electronConfig.match(/external: \["electron"\]/gu)).toHaveLength(2);
     expect(tsconfig).toContain('"./tsconfig.electron.json"');
-    expect(runtimeVerifier).toContain('chrome: "156.0.8078.109"');
-    expect(runtimeVerifier).toContain('electron: "45.5.0"');
+    expect(runtimeVerifier).toContain('chrome: "156.0.8078.159"');
+    expect(runtimeVerifier).toContain('electron: "45.8.2"');
     expect(runtimeVerifier).toContain('modules: "150"');
     expect(runtimeVerifier).toContain('napi: "10"');
-    expect(runtimeVerifier).toContain('node: "24.22.3"');
+    expect(runtimeVerifier).toContain('node: "24.24.0"');
     expect(await readFile("src/electron/main/chromiumExtensionSessions.ts", "utf8"))
       .not.toContain("session.setProxy");
     expect(runtimeVerifier).toContain("mkdtemp");

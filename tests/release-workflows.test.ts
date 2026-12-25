@@ -99,18 +99,13 @@ describe("desktop shell migration workflows", () => {
     expect(checks).not.toContain("run: pnpm run build\n");
     expect(rendererAssets).toContain("pnpm install --frozen-lockfile");
     expect(rendererAssets).toContain("pnpm run build:renderer");
-    expect(rendererAssets).toContain(
-      "name: renderer-assets-${{ github.run_id }}\n"
-    );
-    expect(rendererAssets).toContain("path: out/renderer");
+    expect(rendererAssets).toContain("pnpm run check:desktop-e2e-isolation");
+    // No native check reads the built renderer, so nothing waits for this job.
+    expect(workflow).not.toContain("renderer-assets-${{");
     expect(rendererAssets).not.toContain("needs:");
     expect(sanitizer).not.toContain("needs:");
     expect(platformChecks).toContain("pnpm run lint:rust");
     expect(platformChecks).toContain("pnpm run test:rust");
-    expect(platformChecks).toContain("actions/download-artifact@");
-    expect(platformChecks).toContain(
-      "name: renderer-assets-${{ github.run_id }}\n"
-    );
     expect(platformChecks).not.toContain("pnpm run build:renderer");
     expect(platformChecks).toContain(
       "- name: Install dependencies\n" +
@@ -228,14 +223,10 @@ describe("desktop shell migration workflows", () => {
     expect(windowsLoaderDiagnostic).toContain('"application-manifest.xml"');
     expect(windowsLoaderDiagnostic).toContain("Common Controls v6 dependency");
     expect(rendererAssets.indexOf("pnpm run build:renderer")).toBeLessThan(
-      rendererAssets.indexOf("Upload renderer assets for platform checks")
+      rendererAssets.indexOf("pnpm run check:desktop-e2e-isolation")
     );
-    expect(platformChecks).toContain("needs: renderer-assets");
-    expect(platformChecks).not.toContain("needs: checks");
+    expect(platformChecks).not.toContain("needs:");
     expect(electronChecks).not.toContain("needs:");
-    expect(platformChecks.indexOf("Download renderer assets for platform checks")).toBeLessThan(
-      platformChecks.indexOf("pnpm run lint:rust")
-    );
     expect(packageJson.scripts["lint:rust:portable"]).toBe(
       "node scripts/rust-storage-retention.mjs --before-build --auto && cargo fmt --all -- --check && cargo clippy -p rion-core -p rion-platform --all-targets --no-deps -- -D warnings"
     );

@@ -464,7 +464,7 @@ describe("direct Rust core build verification", () => {
     const packageJson = JSON.parse(packageJsonSource) as { scripts: Record<string, string> };
 
     expect(manifest).toContain('"crates/rion-node"');
-    expect(manifest).toContain('napi-build = "2.4.1"');
+    expect(manifest).toContain('napi-build = "2.8.0"');
     expect(shellManifest).toContain(
       'rion-core = { path = "../rion-core", default-features = false }'
     );

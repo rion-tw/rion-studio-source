@@ -80,12 +80,7 @@ pub(super) fn create_schema(connection: &Connection, runtime: bool) -> CoreResul
     connection
         .busy_timeout(Duration::from_secs(5))
         .map_err(|error| CoreError::StateDatabase(error.to_string()))?;
-    connection
-        .execute_batch(if runtime {
-            "PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;"
-        } else {
-            "PRAGMA foreign_keys=ON; PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL;"
-        })
+    crate::database::configure_connection(connection, runtime)
         .map_err(|error| CoreError::StateDatabase(error.to_string()))?;
 
     if (19..SCHEMA_VERSION).contains(&current_version) {

@@ -51,20 +51,25 @@ pub fn collect_system_host_diagnostics() -> SystemHostDiagnostics {
     let refreshes = RefreshKind::nothing()
         .with_cpu(CpuRefreshKind::nothing().with_frequency())
         .with_memory(MemoryRefreshKind::nothing().with_ram());
-    let mut system = System::new_with_specifics(refreshes);
-    system.refresh_cpu_specifics(CpuRefreshKind::nothing().with_frequency());
-    system.refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
+    let available_cores = thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(1);
+    // Diagnostics stay best effort: an unreadable host reports only its cores.
+    let Ok(system) = System::new_with_specifics(refreshes) else {
+        return SystemHostDiagnostics {
+            cpu_model: None,
+            cpu_cores: available_cores,
+            total_memory_bytes: 0,
+            free_memory_bytes: 0,
+        };
+    };
     SystemHostDiagnostics {
         cpu_model: system
             .cpus()
             .first()
             .map(|cpu| cpu.brand().trim().to_owned())
             .filter(|model| !model.is_empty()),
-        cpu_cores: system.cpus().len().max(
-            thread::available_parallelism()
-                .map(usize::from)
-                .unwrap_or(1),
-        ),
+        cpu_cores: system.cpus().len().max(available_cores),
         total_memory_bytes: system.total_memory(),
         free_memory_bytes: system.available_memory(),
     }

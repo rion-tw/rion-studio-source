@@ -24,7 +24,7 @@ Invalid or unavailable metadata falls back to the Puzzle icon and localized
 missing-description or unavailable-size text without disabling management.
 Successful installation returns to the unfiltered catalogue; cancelling confirmation
 returns to the store. Empty and no-match states offer add and clear-search actions. The store is
-an isolated, unprivileged native WebContentsView. Electron 45.5.0 renders the complete remote detail document, including navigation
+an isolated, unprivileged native WebContentsView. Electron 45.8.2 renders the complete remote detail document, including navigation
 from search results and autocomplete. The current main-frame URL and native
 navigation history own the Rion toolbar state; there is no virtual detail selection.
 A Rion-owned install button uses the validated current detail ID; store DOM and
@@ -32,7 +32,7 @@ private Chrome APIs are not installation authorities. Electron 44.3.0 exposed
 `chrome.webstorePrivate` without its native delegate (upstream electron/electron#53752),
 so calling it from store details crashed the browser process. The previous anchor-click
 interception missed autocomplete navigation and was removed with the 43.7.0 rollback.
-The 44.4.3 and current 45.5.0 pins include the upstream fix that keeps this
+The 44.4.3 and current 45.8.2 pins include the upstream fix that keeps this
 unsupported API unavailable to store pages.
 The store document, header, and main content use 100% of the embedded viewport width,
 overriding the upstream 1280px minimum without changing zoom. Horizontal document
@@ -65,8 +65,8 @@ proof is valid; every other RSA proof requires at least 2048 bits. The verified
 developer SPKI is written to manifest `key` so Electron retains the same ID.
 Existing installed directories are not reverified. Their display metadata is
 backfilled from the already-managed files as described below; package identity
-and executable contents are not migrated. Electron 45.5.0 (bundled Chromium
-156.0.8078.109) loads each package in its assigned Role Session. An audited,
+and executable contents are not migrated. Electron 45.8.2 (bundled Chromium
+156.0.8078.159) loads each package in its assigned Role Session. An audited,
 vendored compatibility layer fills only the API surface listed below; native
 Chromium remains authoritative for declarativeNetRequest and scripting. A
 successful package load does not imply support for undeclared APIs. Popups,
@@ -81,9 +81,23 @@ by an active lease, and cleans them after the last native release. Extension
 storage remains in the role profile. Failed filesystem cleanup retains the
 tombstone; it is never treated as proof that files were deleted.
 
+## Electron 45.8.2 runtime (2026-12-25)
+
+The current runtime pin is Electron 45.8.2, Chromium 156.0.8078.159,
+Node 24.24.0, Node module ABI 150, and Node-API 10. The official
+[release record](https://releases.electronjs.org/release/v45.8.2) identifies the
+stable engine. It is a patch update within the same Chromium major as 45.5.0, so
+the preload, permission, and static-rule allocation notes below still apply. No
+profile, extension package, or persisted user setting is reset for this upgrade.
+
+On macOS arm64, `verify:electron-runtime` passed with the Rust Node-API addon and
+AppKit runtime, and `verify:electron-extensions` passed isolation, storage,
+native filtering, and fresh-process persistence. Windows still requires its
+native CI run.
+
 ## Electron 45.5.0 runtime (2026-11-28)
 
-The current runtime pin is Electron 45.5.0, Chromium 156.0.8078.109,
+The runtime pin at that validation was Electron 45.5.0, Chromium 156.0.8078.109,
 Node 24.22.3, Node module ABI 150, and Node-API 10. The official
 [release record](https://releases.electronjs.org/release/v45.5.0) identifies the
 stable engine; `verify:electron-runtime` passed with the Rust Node-API addon and

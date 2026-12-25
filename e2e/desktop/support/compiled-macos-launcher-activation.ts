@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { boundedNativeProcessFailure } from "./compiled-macos-native-focus";
+import { preparedMacosSwiftHelper } from "./prepared-macos-swift";
 
 const executeFile = promisify(execFile);
 const script = fileURLToPath(new URL("./macos-launcher-activation.swift", import.meta.url));
@@ -15,6 +16,8 @@ export async function prepareMacosLauncherActivation(): Promise<string> {
   if (!directory || !isAbsolute(directory)) {
     throw new Error("The compiled macOS launcher helper requires its absolute phase artifact directory");
   }
+  const prepared = preparedMacosSwiftHelper("macos-launcher-activation");
+  if (prepared) return prepared;
   const executable = resolve(directory, "macos-launcher-activation");
   let pending = executables.get(executable);
   if (!pending) {

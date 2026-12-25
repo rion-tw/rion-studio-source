@@ -6,8 +6,7 @@ import type { RionStudioApi } from "../../../src/shared/api";
 import type { AppSnapshot } from "../../../src/shared/types";
 
 const browserPort = vi.hoisted(() => ({
-  execute: vi.fn(),
-  executeAsync: vi.fn()
+  execute: vi.fn()
 }));
 
 vi.mock("@wdio/globals", () => ({ browser: browserPort }));
@@ -98,10 +97,6 @@ beforeEach(() => {
   browserPort.execute.mockReset().mockImplementation(
     async (operation: (...args: unknown[]) => unknown, ...args: unknown[]) =>
       operation(...args)
-  );
-  browserPort.executeAsync.mockReset().mockImplementation(
-    (operation: (...args: unknown[]) => unknown, ...args: unknown[]) =>
-      new Promise((resolve) => operation(...args, resolve))
   );
   Reflect.deleteProperty(window, "__rionStudioDesktopE2eEventJournal");
 });

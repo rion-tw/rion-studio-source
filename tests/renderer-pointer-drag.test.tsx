@@ -7,8 +7,10 @@ import {
   getPointerDragTargetId,
   usePointerDrag
 } from "../src/renderer/src/hooks/usePointerDrag";
+import { installPointerCapture } from "./support/pointerCapture";
 
 beforeAll(() => {
+  installPointerCapture();
   Object.defineProperty(document, "elementFromPoint", {
     configurable: true,
     value: vi.fn()

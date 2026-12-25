@@ -5,14 +5,46 @@
  * and run on one fresh runner exactly as they do in an unsharded run.
  */
 
-/** Relative CI cost in minutes; unlisted phases count as one minute. */
+/** CI seconds an unlisted phase takes on the slower platform. */
+const DEFAULT_PHASE_WEIGHT = 14;
+
+/**
+ * Seconds per phase on the slower platform, measured from CI run 47622742327.
+ * Phases near the default stay unlisted.
+ */
 export const DESKTOP_E2E_PHASE_WEIGHTS = Object.freeze({
-  "chromium-workspace-gap-dividers-seed": 7,
-  "chromium-tabs-visible-seed": 5,
-  "chromium-tab-tearout": 2,
-  "chromium-extensions-seed": 2,
-  "chromium-workspace-shared-role": 2,
-  "chromium-macro-cutover-keyboard": 2
+  "chromium-workspace-gap-dividers-seed": 377,
+  "chromium-tabs-visible-seed": 299,
+  "chromium-macro-cutover-keyboard": 91,
+  "chromium-tab-tearout": 77,
+  "chromium-system-settings": 74,
+  "chromium-extensions-seed": 72,
+  "chromium-extension-filtering": 66,
+  "chromium-workspace-shared-role": 52,
+  "chromium-fullscreen-toolbar-seed": 48,
+  "chromium-extensions-context-menu": 46,
+  "chromium-workspace-web-fullscreen-seed": 45,
+  "chromium-workspace-web-only-seed": 43,
+  "chromium-tabs-visible-restart": 42,
+  "chromium-shell-smoke": 37,
+  "chromium-fullscreen-toolbar-restart": 33,
+  "chromium-game-window-ui-seed": 33,
+  "chromium-app-crud-mutations": 33,
+  "chromium-macro-background-tab": 32,
+  "chromium-workspaces-recovery": 29,
+  "chromium-chrome-profile-import-seed": 29,
+  "chromium-workspace-web-slot-seed": 28,
+  "chromium-macro-cutover-terminal-cleanup-seed": 28,
+  "chromium-macro-cutover-topology-seed": 27,
+  "chromium-macro-ui-seed": 25,
+  "chromium-role-session-isolation-seed": 25,
+  "chromium-workspace-gap-dividers-restart": 24,
+  "chromium-entity-persistence-seed": 23,
+  "chromium-macro-ui-restart": 23,
+  "chromium-controlled-role-reload": 23,
+  "chromium-mixed-recovery-seed": 23,
+  "chromium-macro-cutover-input-recovery": 22,
+  "chromium-workspace-web-fullscreen-restart": 21
 });
 
 /** Parses `--shard=index/count` (1-based); returns undefined when absent. */
@@ -81,7 +113,7 @@ export function partitionDesktopE2ePhases({
   const weighted = [...groups.values()].map((members) => ({
     members,
     first: order.get(members[0]),
-    weight: members.reduce((total, phase) => total + (weights[phase] ?? 1), 0)
+    weight: members.reduce((total, phase) => total + (weights[phase] ?? DEFAULT_PHASE_WEIGHT), 0)
   })).sort((a, b) => b.weight - a.weight || a.first - b.first);
   const shards = Array.from({ length: count }, () => ({ members: [], weight: 0 }));
   for (const group of weighted) {

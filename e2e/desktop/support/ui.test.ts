@@ -5,7 +5,6 @@ const mocks = vi.hoisted(() => ({
   findElements: vi.fn(),
   browser: {
     execute: vi.fn(),
-    executeAsync: vi.fn(),
     getTimeouts: vi.fn(),
     refresh: vi.fn(),
     setTimeout: vi.fn(),
@@ -127,13 +126,11 @@ describe("desktop E2E renderer readiness", () => {
   });
 
   it("navigates through the renderer router instead of mutating the hash", async () => {
-    mocks.browser.executeAsync.mockResolvedValue({ ok: true });
-    mocks.browser.execute.mockResolvedValue(true);
+    mocks.browser.execute.mockResolvedValue(true).mockResolvedValueOnce({ ok: true });
 
     await expect(navigate("/games/new")).resolves.toBeUndefined();
 
-    expect(mocks.browser.executeAsync).toHaveBeenCalledOnce();
-    expect(mocks.browser.executeAsync.mock.calls[0]?.[1]).toBe("/games/new");
+    expect(mocks.browser.execute.mock.calls[0]?.[1]).toBe("/games/new");
   });
 
   it("does not treat an editor child route as its parent list route", async () => {

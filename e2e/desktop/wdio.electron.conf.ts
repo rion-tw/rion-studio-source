@@ -86,6 +86,9 @@ export const config = {
   outputDir: resolve(artifactDir, "wdio"),
   logLevel: packaged ? "debug" : "info",
   bail: 1,
+  // These journeys address the first match of a label the launcher may repeat,
+  // for example in a toolbar and an empty state. WebdriverIO 10 rejects that by default.
+  strictSelectors: false,
   connectionRetryCount: 0,
   connectionRetryTimeout: 70_000,
   waitforTimeout: 10_000,

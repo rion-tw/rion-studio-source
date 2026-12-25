@@ -9,6 +9,7 @@ import LaunchWorkspacesView from "../src/renderer/src/features/workspaces/Launch
 import type { Translator } from "../src/renderer/src/i18n";
 import en from "../src/renderer/src/i18n/en.json";
 import type { EmbeddedRuntimeState, LaunchWorkspace, Role } from "../src/shared/types";
+import { installPointerCapture } from "./support/pointerCapture";
 
 const emptyRuntime: EmbeddedRuntimeState = {
   revision: 0,
@@ -18,6 +19,7 @@ const emptyRuntime: EmbeddedRuntimeState = {
 };
 
 beforeAll(() => {
+  installPointerCapture();
   Object.defineProperty(document, "elementFromPoint", {
     configurable: true,
     value: vi.fn()

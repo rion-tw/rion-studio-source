@@ -4,7 +4,7 @@
 
 The original isolated experiment started at
 `193bc8701b813d8bef72e413f6a8ede063521a16`. Main keeps official Electron
-45.5.0 for ordinary development and distribution (44.4.3 when this runbook's
+45.8.2 for ordinary development and distribution (44.4.3 when this runbook's
 results were recorded). ECS 44.1.0 is available only
 through the explicit prototype commands below. It predates the official runtime's
 Extension fixes; production adoption requires a maintained equivalent and Windows
@@ -19,7 +19,7 @@ separate Netflix service change. The owner reports Chrome still plays full title
 
 ## Runtime and ownership
 
-The repository pins official Electron 45.5.0 in `package.json` and the lockfile;
+The repository pins official Electron 45.8.2 in `package.json` and the lockfile;
 the official-runtime results below were recorded on 44.4.3.
 The separate installer pins CastLabs `v44.1.0+wvcus`, commit
 `bbb3862120430db6fa3ffa1ce22c3b66fe99e0b8`. ECS runtime versions are Electron
@@ -65,7 +65,7 @@ fullscreen seed/restart phases. They are separate from ordinary smoke profiles.
 Affected journeys are paired `WORKSPACE-WEB-DRM-PLAYBACK-095`,
 `WORKSPACE-WEB-FULLSCREEN-017` and `WORKSPACE-WEB-SECURITY-POLICY-027`.
 
-The visible public test uses pinned Shaka 5.2.11 and its Angel One Widevine asset.
+The visible public test uses pinned Shaka 5.4.0 and its Angel One Widevine asset.
 Success requires a license response, Widevine MediaKeys, an active audio track,
 presented video frames and ten seconds of advancing frame media time, with two
 running Roles and no additional shell errors. No license body, key, header or

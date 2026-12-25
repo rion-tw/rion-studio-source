@@ -35,7 +35,7 @@ describe("desktop E2E shards", () => {
       dependencies: new Map([["a-restart", ["a-seed"]]]),
       namespaces: new Map([["c", "shared"], ["e", "shared"]]),
       count: 2,
-      weights: { b: 3 }
+      weights: { b: 42 }
     });
     expect(shards).toEqual([["b", "d"], ["a-seed", "a-restart", "c", "e"]]);
     expect(() => partitionDesktopE2ePhases({

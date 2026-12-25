@@ -28,6 +28,13 @@ if (
   throw new Error("RION_STUDIO_ELECTRON_PACKAGE_VERSION must be a semantic version.");
 }
 
+// Level 9 compresses the macOS update archive on one thread for over two minutes
+// to save 0.8% (145s against 23s for 301 MB). Windows keeps the default because
+// the setting would also reach its NSIS installer, whose size budget is half.
+if (process.platform === "darwin") {
+  process.env.ELECTRON_BUILDER_COMPRESSION_LEVEL ??= "5";
+}
+
 /** @satisfies {Configuration} */
 const electronBuilderConfiguration = {
   appId: "com.rionstudio.launcher",

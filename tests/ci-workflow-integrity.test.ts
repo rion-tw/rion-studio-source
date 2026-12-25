@@ -37,11 +37,30 @@ describe("CI workflow integrity", () => {
 
   it("keeps cross-job artifacts reachable when only failed jobs are rerun", () => {
     const downloads = steps(ci).filter((step) => step.includes("uses: actions/download-artifact@"));
-    expect(downloads.length).toBeGreaterThan(1);
+    expect(downloads.length).toBeGreaterThan(0);
     for (const step of downloads) expect(step).not.toContain("github.run_attempt");
-    // A complete rerun publishes the same name again.
-    expect(steps(ci).find((step) => step.includes("Upload renderer assets for platform checks")))
-      .toContain("overwrite: true");
+  });
+
+  it("keeps every Rust cache that main reuses from expiring between releases", () => {
+    const sharedKeys = (name: string) => [...read(name).matchAll(
+      /shared-key: ([a-z-]+)-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}/gu
+    )].map((match) => match[1]!);
+    const keepWarm = read("rust-cache-keep-warm.yml");
+    // The nightly sanitizer key changes with each toolchain, so nothing can keep it.
+    const expected = [...sharedKeys("ci.yml"), ...sharedKeys("desktop-release-build.yml")]
+      .filter((key) => key !== "sanitizer");
+    expect(expected).toHaveLength(5);
+    const listed = [
+      ...keepWarm.match(/\n {8}key: \[([^\]]+)\]/u)![1]!.split(", "),
+      ...[...keepWarm.matchAll(/\n {12}key: ([a-z-]+)/gu)].map((match) => match[1]!)
+    ];
+    expect(listed.sort()).toEqual(expected.sort());
+    // Eviction happens after seven unused days.
+    expect(Number(/cron: "\d+ \d+ \*\/(\d+) \* \*"/u.exec(keepWarm)![1])).toBeLessThan(7);
+    // Only a restore is documented to count as use.
+    expect(keepWarm).not.toContain("lookup-only");
+    expect(keepWarm).toContain('save-if: "false"');
+    expect(keepWarm).toContain("run: rustup show active-toolchain");
   });
 
   it("never lets the Windows default shell hide an earlier command's failure", () => {

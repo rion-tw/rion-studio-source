@@ -146,8 +146,8 @@ export async function clickWorkspaceSlot(index: number): Promise<void> {
   await slot.click();
 }
 export async function navigate(path: string): Promise<void> {
-  const result = await browser.executeAsync(
-    (nextPath: string, done: (result: RendererNavigationResult) => void) => {
+  const result = await browser.execute(
+    (nextPath: string) => new Promise<RendererNavigationResult>((done) => {
       const navigateToRoute = window.__rionStudioDesktopE2eNavigate;
       if (!navigateToRoute) {
         done({ error: "Desktop E2E router navigation is unavailable", ok: false });
@@ -160,7 +160,7 @@ export async function navigate(path: string): Promise<void> {
           ok: false
         })
       );
-    },
+    }),
     path
   ) as RendererNavigationResult;
   if (!result.ok) throw new Error(result.error ?? `Desktop renderer rejected navigation to ${path}`);
@@ -206,7 +206,11 @@ export async function setInputValue(selector: string, value: string): Promise<vo
 }
 
 /** Replace a controlled numeric field without an intermediate empty value. */
-export async function setNumericInputValue(input: ChainablePromiseElement, value: string): Promise<void> {
+export async function setNumericInputValue(
+  control: ChainablePromiseElement | WebdriverIO.Element,
+  value: string
+): Promise<void> {
+  const input = await control;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     await input.waitForClickable({ timeout: 10_000 });
     await input.click();

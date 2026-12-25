@@ -135,7 +135,7 @@ jobs:
           ref: ${{ steps.guard.outputs.control_plane_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -459,7 +459,7 @@ jobs:
           echo "sealed_artifact_name=${sealed_name}" >> "${GITHUB_OUTPUT}"
 
       - name: Upload the exact sealed four-cell input
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.seal.outputs.sealed_artifact_name }}
           if-no-files-found: error
@@ -502,7 +502,7 @@ jobs:
           ref: ${{ needs.authorize-and-seal.outputs.control_plane_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -511,7 +511,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Download sealed attempt input
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.authorize-and-seal.outputs.sealed_artifact_name }}
           path: sealed-input
@@ -757,7 +757,7 @@ jobs:
             >> "${GITHUB_OUTPUT}"
 
       - name: Upload one closed terminal cell bundle
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.bundle.outputs.artifact_name }}
           if-no-files-found: error
@@ -791,7 +791,7 @@ jobs:
             transition: electron-v23-to-electron-v23
     steps:
       - name: Download exactly one native cell bundle
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-updater-terminal-cell-${{ matrix.transition }}-${{ matrix.platform }}-${{ inputs.target_version }}-${{ inputs.target_source_sha }}-attempt-${{ github.run_attempt }}
           path: terminal-cell
@@ -818,7 +818,7 @@ jobs:
           ref: ${{ needs.authorize-and-seal.outputs.control_plane_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -827,13 +827,13 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Download the sealed attempt plan
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.authorize-and-seal.outputs.sealed_artifact_name }}
           path: sealed-input
 
       - name: Download all four exact cell bundles
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: electron-production-updater-terminal-cell-*-${{ inputs.target_version }}-${{ inputs.target_source_sha }}-attempt-${{ github.run_attempt }}
           path: aggregate
@@ -870,7 +870,7 @@ jobs:
             > aggregate-verification.json
 
       - name: Upload the exact verified terminal aggregate
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-updater-terminal-evidence-${{ inputs.target_version }}-${{ inputs.target_source_sha }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error

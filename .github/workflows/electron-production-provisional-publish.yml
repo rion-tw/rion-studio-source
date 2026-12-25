@@ -131,7 +131,7 @@ jobs:
           ref: ${{ steps.control-plane.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
@@ -668,7 +668,7 @@ jobs:
           echo "plan_sha256=${plan_sha256}" >> "${GITHUB_OUTPUT}"
 
       - name: Upload the exact staging plan before any public write token exists
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-publication-staging-plan-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -687,7 +687,7 @@ jobs:
       id-token: write
     steps:
       - name: Download the exact staging-plan artifact
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-publication-staging-plan-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/publication-staging-plan
@@ -718,12 +718,12 @@ jobs:
           ref: ${{ needs.verify-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the attested staging inputs
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-publication-staging-plan-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           path: plan-input
@@ -1033,7 +1033,7 @@ jobs:
 
       - name: Create the narrow public repository staging token
         id: public-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RION_RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RION_RELEASE_APP_PRIVATE_KEY }}
@@ -1201,7 +1201,7 @@ jobs:
           echo "snapshot_sha256=${snapshot_sha256}" >> "${GITHUB_OUTPUT}"
 
       - name: Upload the exact observed non-latest target snapshot
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-publication-staged-target-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -1220,7 +1220,7 @@ jobs:
       id-token: write
     steps:
       - name: Download the exact staged-target snapshot
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-publication-staged-target-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/publication-staged-target
@@ -1257,18 +1257,18 @@ jobs:
           ref: ${{ needs.verify-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the exact attested lease inputs
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-publication-staging-plan-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           path: lease-inputs/staging-plan
 
       - name: Download the exact attested staged target
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-publication-staged-target-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           path: lease-inputs/staged-target
@@ -1371,7 +1371,7 @@ jobs:
 
       - name: Create the narrow durable-lease repository token
         id: public-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RION_RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RION_RELEASE_APP_PRIVATE_KEY }}
@@ -1566,7 +1566,7 @@ jobs:
           echo "lease_generation=${lease_generation}" >> "${GITHUB_OUTPUT}"
 
       - name: Upload the exact attempt-bound held lease evidence
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-public-latest-held-lease-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -1585,7 +1585,7 @@ jobs:
       id-token: write
     steps:
       - name: Download the exact held lease evidence
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-public-latest-held-lease-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/publication-held-lease
@@ -1629,24 +1629,24 @@ jobs:
           ref: ${{ needs.verify-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the exact staging-plan artifact
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-publication-staging-plan-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           path: publication-inputs/electron-production-publication-staging-plan-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
 
       - name: Download the exact staged-target artifact
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-publication-staged-target-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           path: publication-inputs/electron-production-publication-staged-target-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
 
       - name: Download the exact held lease evidence
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-public-latest-held-lease-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: publication-inputs/electron-production-public-latest-held-lease-${{ github.run_id }}-attempt-${{ github.run_attempt }}
@@ -1831,7 +1831,7 @@ jobs:
           echo "manifest_sha256=${manifest_sha256}" >> "${GITHUB_OUTPUT}"
 
       - name: Upload the complete recovery capsule before latest mutation
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-publication-recovery-capsule-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -1840,7 +1840,7 @@ jobs:
           path: recovery-capsule
 
       - name: Upload the canonical packed recovery capsule before latest mutation
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-publication-recovery-capsule-package-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -1868,18 +1868,18 @@ jobs:
           ref: ${{ needs.verify-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the complete pre-mutation recovery capsule
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-publication-recovery-capsule-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/publication-recovery-capsule
 
       - name: Download the exact canonical packed recovery capsule
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-publication-recovery-capsule-package-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/publication-recovery-capsule-package
@@ -1997,18 +1997,18 @@ jobs:
           ref: ${{ needs.verify-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the attested recovery capsule directory
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-publication-recovery-capsule-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: recovery-store-input/capsule
 
       - name: Download the attested canonical packed recovery capsule
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-publication-recovery-capsule-package-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: recovery-store-input/package
@@ -2155,7 +2155,7 @@ jobs:
 
       - name: Create the narrow private recovery-store writer token
         id: recovery-store-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.ELECTRON_PRODUCTION_RECOVERY_STORE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RION_RECOVERY_STORE_APP_PRIVATE_KEY }}
@@ -2303,7 +2303,7 @@ jobs:
           echo "store_seal_sha256=${store_seal_sha256}" >> "${GITHUB_OUTPUT}"
 
       - name: Upload the exact durable recovery-store evidence
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-publication-recovery-store-evidence-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -2334,24 +2334,24 @@ jobs:
           ref: ${{ needs.verify-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the attested recovery capsule directory
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-publication-recovery-capsule-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: recovery-store-attestation/capsule
 
       - name: Download the attested canonical packed recovery capsule
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-publication-recovery-capsule-package-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: recovery-store-attestation/package
 
       - name: Download the exact durable recovery-store evidence
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-publication-recovery-store-evidence-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: recovery-store-attestation/evidence
@@ -2512,24 +2512,24 @@ jobs:
           ref: ${{ needs.verify-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the attested recovery capsule
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-publication-recovery-capsule-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: recovery-capsule
 
       - name: Download the attested canonical packed recovery capsule
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-publication-recovery-capsule-package-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: recovery-capsule-package
 
       - name: Download the attested durable recovery-store evidence
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-publication-recovery-store-evidence-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: recovery-store-evidence
@@ -2958,7 +2958,7 @@ jobs:
       - name: Create the narrow public-latest writer token
         if: steps.preflight.outputs.can_publish == 'true'
         id: public-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RION_RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RION_RELEASE_APP_PRIVATE_KEY }}
@@ -3454,7 +3454,7 @@ jobs:
 
       - name: Upload the exact provisional or fail-closed recovery receipt
         if: always() && steps.select-receipt.outcome == 'success'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.select-receipt.outputs.artifact_name }}
           if-no-files-found: error
@@ -3464,7 +3464,7 @@ jobs:
 
       - name: Upload only the closed remote lease observation evidence
         if: ${{ always() && steps.lease-observation.outcome != 'skipped' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-public-latest-lease-operations-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error
@@ -3497,7 +3497,7 @@ jobs:
       id-token: write
     steps:
       - name: Download the exact provisional receipt
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-publication-provisional-${{ inputs.version }}-${{ inputs.source_sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/publication-provisional
@@ -3541,18 +3541,18 @@ jobs:
           ref: ${{ needs.verify-plan.outputs.control_sha }}
 
       - name: Setup pinned Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
       - name: Download the attested recovery capsule directory
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-publication-recovery-capsule-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: store-failure-cleanup/capsule
 
       - name: Download the attested canonical packed recovery capsule
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: electron-production-publication-recovery-capsule-package-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: store-failure-cleanup/package
@@ -3673,7 +3673,7 @@ jobs:
       - name: Create the narrow public lease-cleanup token
         if: steps.safe-source.outputs.safe == 'true'
         id: public-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.RION_RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RION_RELEASE_APP_PRIVATE_KEY }}
@@ -3743,7 +3743,7 @@ jobs:
 
       - name: Upload cleanup evidence including indeterminate acknowledgements
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: electron-production-provisional-store-failure-cleanup-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           if-no-files-found: error

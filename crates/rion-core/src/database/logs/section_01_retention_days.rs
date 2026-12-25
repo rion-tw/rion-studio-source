@@ -370,12 +370,8 @@ pub(super) fn create_schema(connection: &Connection, runtime: bool) -> CoreResul
     connection
         .busy_timeout(Duration::from_secs(5))
         .map_err(|error| CoreError::LogDatabase(error.to_string()))?;
-    connection
-        .execute_batch(if runtime {
-            "PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA auto_vacuum=INCREMENTAL;"
-        } else {
-            "PRAGMA foreign_keys=ON; PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA auto_vacuum=INCREMENTAL;"
-        })
+    crate::database::configure_connection(connection, runtime)
+        .and_then(|()| connection.execute_batch("PRAGMA auto_vacuum=INCREMENTAL;"))
         .map_err(|error| CoreError::LogDatabase(error.to_string()))?;
     connection
         .execute_batch(

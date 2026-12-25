@@ -4133,7 +4133,7 @@
         "success",
         "cancel"
       ],
-      "description": "Install AdBlock through the visible store confirmation, start a Role through visible UI, then open its popup and its options page from the Extensions editor and the options page again from the menu inside the game page after dismissing that native menu once with Escape. Each page is that extension's own drawn document in its own window: the popup sizes itself within Chrome's limits and closes with Escape, and a page window closes with the platform's close shortcut. Focused tests cover closing on lost focus, refused page requests from a service worker, and pages of a Role that stops."
+      "description": "Install AdBlock through the visible store confirmation, start a Role through visible UI, then open its popup and its options page from the Extensions editor and the options page again from the menu inside the game page after dismissing that native menu once with Escape. Each page is that extension's own drawn document in its own window: the popup sizes itself within Chrome's limits and closes with Escape, and a page window closes with the platform's close shortcut. While a page has the focus, the menu bar's zoom items change that page without a shell error, and Quick Open and full screen are off until the page loses the focus. Focused tests cover closing on lost focus, refused page requests from a service worker, and pages of a Role that stops."
     },
     {
       "id": "CHROMIUM-MACOS-APPKIT-BACKGROUND-FRAME-RATE-102",
@@ -4178,7 +4178,7 @@
         "success",
         "cancel"
       ],
-      "description": "Install AdBlock through the visible store confirmation, start a Role through visible UI, then open its popup and its options page from the Extensions editor and the options page again from the menu inside the game page after dismissing that native menu once with Escape. Each page is that extension's own drawn document in its own window: the popup sizes itself within Chrome's limits and closes with Escape, and a page window closes with the platform's close shortcut. Focused tests cover closing on lost focus, refused page requests from a service worker, and pages of a Role that stops."
+      "description": "Install AdBlock through the visible store confirmation, start a Role through visible UI, then open its popup and its options page from the Extensions editor and the options page again from the menu inside the game page after dismissing that native menu once with Escape. Each page is that extension's own drawn document in its own window: the popup sizes itself within Chrome's limits and closes with Escape, and a page window closes with the platform's close shortcut. While a page has the focus, the full screen menu item is off until the page loses the focus. Focused tests cover closing on lost focus, refused page requests from a service worker, and pages of a Role that stops."
     },
     {
       "id": "CHROMIUM-WINDOWS-BACKGROUND-FRAME-RATE-102",

@@ -30,7 +30,7 @@ import {
 
 import type { ExtensionPageRequest } from "../../shared/extensions";
 import { ChromiumExtensionBootstrap } from "./chromiumExtensionBootstrap";
-import { extensionPageError, type ChromiumExtensionPageWindows } from "./chromiumExtensionPageWindows";
+import { extensionPageError, type ChromiumExtensionPageWindows, type ExtensionPageMenuCommand } from "./chromiumExtensionPageWindows";
 
 const EXTENSION_DEADLINE_MS = 15_000;
 // Large MV3 workers can remain in native `starting` while Chromium initializes
@@ -451,6 +451,11 @@ export class ChromiumExtensionSessions {
       options: extensionOptionsUrl(extension) !== null
     })).filter((pages) => pages.action || pages.options);
     return { extensions, window: running.window };
+  }
+
+  /** False when the focused window shows no extension page. */
+  runPageMenuCommand(focusedWindow: Readonly<{ id: number }>, command: ExtensionPageMenuCommand): boolean {
+    return this.#input.pageWindows?.runMenuCommand(focusedWindow, command) ?? false;
   }
 
   /** Opens a page over `parent`, or over the role's own window. */

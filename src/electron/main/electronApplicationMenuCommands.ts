@@ -10,6 +10,9 @@ export type ElectronApplicationMenuShortcut = (
   command: ApplicationShortcutCommand, focusedWindow?: BaseWindow
 ) => void;
 
+const QUICK_OPEN_MENU_ID = "rion-game-window-quick-open";
+const FULLSCREEN_MENU_ID = "rion-game-window-fullscreen";
+
 /** Native menus share command routing; only accelerators and presentation differ. */
 export function createElectronApplicationMenuCommands(
   platform: "darwin" | "win32",
@@ -18,6 +21,7 @@ export function createElectronApplicationMenuCommands(
   captureScreenshot: (focusedWindow?: BaseWindow) => void
 ): Readonly<{
   newWindow: MenuItemConstructorOptions;
+  quickOpen: MenuItemConstructorOptions;
   quit: MenuItemConstructorOptions;
   screenshot: MenuItemConstructorOptions;
   view: MenuItemConstructorOptions[];
@@ -34,7 +38,9 @@ export function createElectronApplicationMenuCommands(
     label: macos ? label : windowsLabel,
     click: (_item, focusedWindow) => executeShortcut(action, focusedWindow)
   });
-  const fullscreen = command("toggleFullscreen", "F", "Toggle Full Screen");
+  const fullscreen = {
+    ...command("toggleFullscreen", "F", "Toggle Full Screen"), id: FULLSCREEN_MENU_ID
+  };
   if (macos) fullscreen.accelerator = "Control+Command+F";
   else {
     // Function keys belong to game input and managed Macro shortcuts.
@@ -42,6 +48,7 @@ export function createElectronApplicationMenuCommands(
     fullscreen.label = "Toggle &Full Screen";
   }
   return {
+    quickOpen: { id: QUICK_OPEN_MENU_ID, label: "Quick Open" },
     newWindow: command("newGameWindow", "N", "New Game Window", "&New Game Window"),
     quit: command("quitApplication", "Q", `Quit ${applicationName}`, "E&xit Rion Studio"),
     screenshot: {
@@ -57,4 +64,18 @@ export function createElectronApplicationMenuCommands(
       fullscreen
     ]
   };
+}
+
+/**
+ * An extension page has no Quick Open and no full screen. Zoom stays available,
+ * because it applies to the page itself.
+ */
+export function setGameWindowMenuItemsEnabled(
+  menu: Pick<Menu, "getMenuItemById"> | null,
+  enabled: boolean
+): void {
+  for (const id of [QUICK_OPEN_MENU_ID, FULLSCREEN_MENU_ID]) {
+    const item = menu?.getMenuItemById(id);
+    if (item) item.enabled = enabled;
+  }
 }

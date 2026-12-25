@@ -1,10 +1,11 @@
 import { join } from "node:path";
 
-import { BrowserWindow, screen, shell } from "electron";
+import { BrowserWindow, Menu, screen, shell } from "electron";
 
 import type { ElectronCoreCommandPort } from "./coreApiDispatcher";
 import { ChromiumExtensionPageWindows } from "./chromiumExtensionPageWindows";
 import { ChromiumExtensionSessions } from "./chromiumExtensionSessions";
+import { setGameWindowMenuItemsEnabled } from "./electronApplicationMenuCommands";
 import type { ElectronOperationalLogger } from "./electronOperationalLogger";
 
 export function createChromiumExtensionSessions(
@@ -20,6 +21,8 @@ export function createChromiumExtensionSessions(
         "warn", "extension_page_open_failed", "An extension page could not open.", {}, error,
         "EXTENSIONS_PAGE_UNAVAILABLE"
       ),
+      onFocusChange: (focused) =>
+        setGameWindowMenuItemsEnabled(Menu.getApplicationMenu(), !focused),
       openExternal: (url) => shell.openExternal(url, { activate: true }),
       pointer: () => screen.getCursorScreenPoint(),
       workArea: (point) => screen.getDisplayNearestPoint(point).workArea

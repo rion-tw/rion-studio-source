@@ -21,7 +21,9 @@ class FakeContents extends EventEmitter {
   getURL = () => this.url;
   setWindowOpenHandler = (handler: FakeContents["openHandler"]) => { this.openHandler = handler; };
 }
+let windowIds = 0;
 class FakeWindow extends EventEmitter {
+  readonly id = windowIds += 1;
   destroyed = false;
   focused = true;
   webContents = new FakeContents();
@@ -38,6 +40,7 @@ function fixture(prepare: (window: FakeWindow) => void = () => undefined) {
   const windows: FakeWindow[] = [];
   const openExternal = vi.fn(async () => undefined);
   const onError = vi.fn();
+  const onFocusChange = vi.fn();
   const pages = new ChromiumExtensionPageWindows({
     createWindow: (options) => {
       const window = new FakeWindow(options as Record<string, unknown>);
@@ -46,6 +49,7 @@ function fixture(prepare: (window: FakeWindow) => void = () => undefined) {
       return window as never;
     },
     onError,
+    onFocusChange,
     openExternal,
     pointer: () => ({ x: 700, y: 300 }),
     workArea: () => area
@@ -57,7 +61,7 @@ function fixture(prepare: (window: FakeWindow) => void = () => undefined) {
   });
   const request = (opener: FakeWindow | null, url: string) =>
     pages.request(session, { extensionId: id, opener: (opener?.webContents ?? null) as never, url });
-  return { onError, openExternal, page, pages, parent, request, session, windows };
+  return { onError, onFocusChange, openExternal, page, pages, parent, request, session, windows };
 }
 const event = (url: string, isMainFrame = true) => ({ isMainFrame, preventDefault: vi.fn(), url });
 
@@ -165,6 +169,38 @@ describe("extension page windows", () => {
     ] as const) expect(press(key, modifiers)).toBe(0);
     expect(webContents.setZoomLevel).not.toHaveBeenCalled();
     expect(f.windows[0]!.destroyed).toBe(false);
+  });
+
+  it.each(["popup", "page"] as const)("answers menu commands for a %s", async (kind) => {
+    const f = fixture();
+    await (kind === "popup" ? f.pages.openPopup : f.pages.openPage)
+      .call(f.pages, f.page("options.html"), f.parent as never);
+    const [window] = f.windows;
+    const { webContents } = window!;
+    const run = (command: Parameters<typeof f.pages.runMenuCommand>[1]) =>
+      [f.pages.runMenuCommand(window!, command), webContents.zoomLevel];
+    expect([run("zoomIn"), run("zoomIn"), run("zoomOut"), run("zoomReset")])
+      .toEqual([[true, 0.5], [true, 1], [true, 0.5], [true, 0]]);
+    expect([run("quickAccess"), run("toggleFullscreen")]).toEqual([[true, 0], [true, 0]]);
+    expect(f.pages.runMenuCommand(f.parent, "zoomIn")).toBe(false);
+    window!.destroy();
+    expect(f.pages.runMenuCommand(window!, "zoomIn")).toBe(false);
+  });
+
+  it("reports when a page takes the focus and when no page has it any more", async () => {
+    const f = fixture();
+    await f.pages.openPage(f.page("options.html"), f.parent as never);
+    await f.pages.openPage(f.page("options.html", "b".repeat(32)), f.parent as never);
+    const [first, second] = f.windows;
+    first!.emit("focus");
+    // A platform may report the next window's focus before this one's blur.
+    second!.emit("focus");
+    first!.emit("blur");
+    expect(f.onFocusChange.mock.calls).toEqual([[true]]);
+    second!.emit("blur");
+    first!.emit("focus");
+    f.pages.closeSession(f.session);
+    expect(f.onFocusChange.mock.calls).toEqual([[true], [false], [true], [false]]);
   });
 
   it("reuses one page window per extension and keeps the page's own hash", async () => {

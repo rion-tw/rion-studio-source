@@ -1200,6 +1200,8 @@ async function bootstrapReadyPhase(
       },
       readMainWindow: activeMainWindow,
       readRuntimeSnapshot: readChromiumRuntimeSnapshot,
+      runExtensionPageCommand: (window, command) =>
+        extensionSessions!.runPageMenuCommand(window, command),
       requestMainWindowQuickAccess: () => {
         runtimeActionServices.beginMainWindowQuickAccess();
       },

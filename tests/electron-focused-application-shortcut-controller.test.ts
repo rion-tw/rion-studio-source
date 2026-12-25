@@ -79,6 +79,8 @@ function windowPort(id: number): ElectronFocusedShortcutWindowPort & {
   };
 }
 
+const EXTENSION_PAGE_ID = 77;
+
 function harness(
   platform: "darwin" | "win32" = "darwin",
   snapshot: ChromiumRuntimeExecutorSnapshot = runtimeSnapshot(platform)
@@ -91,6 +93,7 @@ function harness(
   const toggleRuntimeWindowFullscreen = vi.fn(async () => applied);
   const zoomRuntimeWindow = vi.fn(async () => applied);
   const zoomFocusedRuntimeRole = vi.fn(async () => false);
+  const runExtensionPageCommand = vi.fn((window: { id: number }) => window.id === EXTENSION_PAGE_ID);
   const controller = new ElectronFocusedApplicationShortcutController({
     platform,
     executeMainWindowShortcut,
@@ -98,6 +101,7 @@ function harness(
     readRuntimeSnapshot: () => snapshot,
     requestMainWindowQuickAccess,
     requestRuntimeTabQuickAccess,
+    runExtensionPageCommand,
     toggleRuntimeWindowFullscreen: toggleRuntimeWindowFullscreen as never,
     zoomRuntimeWindow: zoomRuntimeWindow as never,
     zoomFocusedRuntimeRole
@@ -108,6 +112,7 @@ function harness(
     mainWindow,
     requestMainWindowQuickAccess,
     requestRuntimeTabQuickAccess,
+    runExtensionPageCommand,
     runtimeWindow,
     snapshot,
     toggleRuntimeWindowFullscreen,
@@ -227,6 +232,23 @@ describe("focused native application shortcut controller", () => {
       }
     }
   );
+
+  it.each(["darwin", "win32"] as const)("hands %s menu commands to the focused extension page", async platform => {
+    const state = harness(platform);
+    const page = windowPort(EXTENSION_PAGE_ID);
+    const commands = ["zoomIn", "zoomOut", "zoomReset", "toggleFullscreen"] as const;
+    for (const command of commands) await state.controller.execute(command, page);
+    state.controller.executeQuickAccess(page);
+    expect(state.runExtensionPageCommand.mock.calls)
+      .toEqual([...commands, "quickAccess"].map((command) => [page, command]));
+    expect(page.fullscreen).toBe(false);
+    for (const route of [
+      state.executeMainWindowShortcut, state.requestMainWindowQuickAccess, state.requestRuntimeTabQuickAccess,
+      state.toggleRuntimeWindowFullscreen, state.zoomRuntimeWindow, state.zoomFocusedRuntimeRole
+    ]) expect(route).not.toHaveBeenCalled();
+    await state.controller.execute("newGameWindow", page);
+    expect(state.executeMainWindowShortcut).toHaveBeenCalledExactlyOnceWith("newGameWindow");
+  });
 
   it("fails closed for unknown, destroyed, or marker-mismatched runtime hosts", async () => {
     const unknown = harness();

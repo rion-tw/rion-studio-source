@@ -29,7 +29,7 @@ describe("desktop shell migration gate", () => {
     );
     expect(ci).toContain("pnpm run verify:system-only");
     expect(release).toContain("- await-preflight");
-    expect(release).toContain("- verify-upgrade-compatibility");
+    expect(preflight).toContain("- verify-upgrade-compatibility");
     expect(release).toContain("ref: ${{ needs.await-preflight.outputs.source_ref }}");
     expect(preflight).toContain("uses: ./.github/workflows/desktop-release-build.yml");
     expect(preflight).toContain("source_ref: ${{ needs.plan-release.outputs.source_ref }}");

@@ -83,6 +83,9 @@ export async function buildElectronUpdaterPreviousFixtures(environment = process
       cwd: resolve("."),
       env: {
         ...unsignedFixtureEnvironment(environment),
+        // The probe only installs this ephemeral source. It is never shipped, so
+        // its size is worth nothing and the default level costs two minutes.
+        ELECTRON_BUILDER_COMPRESSION_LEVEL: "1",
         RION_STUDIO_ELECTRON_PACKAGE_VERSION: version
       },
       maxBuffer: 16 * 1024 * 1024,

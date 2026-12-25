@@ -52,6 +52,9 @@ import { resolveVerifiedWindowsProfileIsolation } from
 
 const execFileAsync = promisify(execFile);
 const EXTERNAL_ACK_DEADLINE_MS = 120_000;
+export const UPDATER_PROBE_CARGO_ARGUMENTS = Object.freeze([
+  "test", "--locked", "--offline", "-p", "rion-updater", "--lib"
+]);
 
 export async function runElectronUpdaterTransactionProbe(
   argumentsList,
@@ -485,7 +488,7 @@ async function assertPathAbsent(path) {
 
 async function runCargoProbe(testName, environment) {
   await execFileAsync("cargo", [
-    "test", "--locked", "--offline", "-p", "rion-updater", "--lib", testName,
+    ...UPDATER_PROBE_CARGO_ARGUMENTS, testName,
     "--", "--ignored", "--exact", "--nocapture"
   ], {
     cwd: resolve("."),

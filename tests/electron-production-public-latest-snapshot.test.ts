@@ -24,6 +24,8 @@ import {
   serializeElectronProductionPublicLatestSnapshot,
   writeElectronProductionPublicLatestSnapshot
 } from "../scripts/electronProductionPublicLatestSnapshot.mjs";
+import { serializeCanonicalJson } from "../scripts/canonicalJson.mjs";
+import { runPublicReleaseSnapshotCli } from "../scripts/publicReleaseSnapshotCli.mjs";
 
 const REPOSITORY = "rion-tw/rion-studio" as const;
 const PUBLISHED_AT = "2026-08-30T00:00:00Z";
@@ -125,6 +127,26 @@ describe("Electron production public latest snapshot", () => {
     expect(snapshot.latestJson.platforms["darwin-aarch64"].artifactSha256).toBe(
       fixture.assetSha256["Rion.Studio-mac.app.tar.gz"]
     );
+  });
+
+  it("writes the same snapshot through the publisher's package-free CLI", async () => {
+    const fixture = await createFixture({ includeCandidateReceipt: false, version: "8.4.2" });
+    const root = path.dirname(fixture.assetDirectory);
+    const releaseJson = path.join(root, "release-metadata.json");
+    const output = path.join(root, "observed-snapshot.json");
+    await writeFile(releaseJson, serializeCanonicalJson(fixture.release));
+    const options = ["--asset-directory", fixture.assetDirectory, "--release-json", releaseJson];
+
+    await expect(runPublicReleaseSnapshotCli(options)).rejects.toThrow("--output is required");
+    await expect(runPublicReleaseSnapshotCli([...options, "--output", output, "--token", "x"]))
+      .rejects.toThrow("--token");
+    await runPublicReleaseSnapshotCli([...options, "--output", output]);
+
+    const { snapshot } = await readElectronProductionPublicLatestSnapshot({ snapshotPath: output });
+    expect(snapshot).toEqual(await createElectronProductionPublicLatestSnapshot({
+      assetDirectory: fixture.assetDirectory,
+      release: fixture.release
+    }));
   });
 
   it("proves a by-tag baseline is the exact candidate-less source with only latest status changed", async () => {

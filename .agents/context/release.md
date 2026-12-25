@@ -31,10 +31,19 @@ exact acknowledgement/readback checks. Sources may be a previously published
 v22 or Electron package; every new or restored target must be Electron.
 Production publication is outside the cleanup task and must not be dispatched.
 
-After candidate and installer compatibility checks, semantic-release creates
+The release preflight runs beside CI on every push to main. It builds the signed
+candidate, proves the installer upgrade from the public latest release, and
+records that release's immutable ID. It only reads public state. After CI
+succeeds, the Release workflow accepts the preflight only when it concluded
+successfully, recorded a proven upgrade, planned the current version, and
+upgraded from the release that is still the public latest; a changed version or
+latest release dispatches a new preflight. Only then does semantic-release create
 an immutable tag and private draft. The existing finalization workflow verifies
-the complete signed asset inventory before publication. Resume Release recovers
-an existing tag without deleting tags or overwriting non-identical assets.
+the complete signed asset inventory before publication. Asset transfers run side
+by side, and each one must pass its own size, digest, and byte checks. The
+publisher job installs no npm packages, because it holds the public writer token.
+Resume Release recovers an existing tag, with its own upgrade proof, without
+deleting tags or overwriting non-identical assets.
 Published-source documentation is mirrored only for the actual latest release.
 
 Historical fixture, physical, and production-update evidence retains its original

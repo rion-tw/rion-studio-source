@@ -74,7 +74,11 @@ describe("Previous updater source fixtures", () => {
         "--publish", "never", `--config.directories.output=${output}`
       ], {
         cwd: process.cwd(),
-        env: { ...environment, RION_STUDIO_ELECTRON_PACKAGE_VERSION: "8.4.0" },
+        env: {
+          ...environment,
+          ELECTRON_BUILDER_COMPRESSION_LEVEL: "1",
+          RION_STUDIO_ELECTRON_PACKAGE_VERSION: "8.4.0"
+        },
         maxBuffer: 16 * 1024 * 1024, windowsHide: true
       });
       expect(result).toEqual({ V23: join(output, "Rion.Studio-win.exe") });

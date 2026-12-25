@@ -99,6 +99,7 @@ jobs:
           name: electron-release-assets-${{ needs.resolve-release.outputs.version }}
           if-no-files-found: error
           retention-days: 14
+          compression-level: 0
           path: release-assets
       - name: Record staged artifact name
         id: artifact_name

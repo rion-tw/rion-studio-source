@@ -582,13 +582,11 @@ jobs:
         if: runner.os == 'Windows' && github.ref != 'refs/heads/codex/extension-bootstrap-evidence'
         run: pnpm run package:electron:win
 
-      - name: Build previous-version updater fixtures
-        run: pnpm run build:electron-updater:previous-fixtures
+      # The extension probe waits a minute for Chromium's own worker idle timer,
+      # so the updater fixtures and probe binary are built during that wait.
+      - name: Verify Chromium extensions beside the updater fixture and probe builds
         if: ${{ github.ref != 'refs/heads/codex/extension-bootstrap-evidence' && !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/appkit-constraints-evidence' && runner.os == 'macOS') }}
-
-      - name: Verify Chromium extension isolation and fresh-process persistence
-        if: ${{ github.ref != 'refs/heads/codex/extension-bootstrap-evidence' && !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/appkit-constraints-evidence' && runner.os == 'macOS') }}
-        run: pnpm run verify:electron-extensions
+        run: node scripts/verifyElectronExtensionsBesideUpdaterBuild.mjs
 
       - name: Verify exact Electron, Chromium, Rust Core, and AppKit ABI runtime
         if: ${{ github.ref != 'refs/heads/codex/extension-bootstrap-evidence' && !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/appkit-constraints-evidence' && runner.os == 'macOS') }}

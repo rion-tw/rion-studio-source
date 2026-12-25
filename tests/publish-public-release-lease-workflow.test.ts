@@ -54,7 +54,6 @@ describe("Electron durable public publisher", () => {
       source,
       "Independently reverify the staged input before the App private key"
     );
-    const install = source.indexOf("Install publication verification dependencies");
     const token = source.indexOf("Create the narrow public repository writer token");
 
     for (const releaseLookup of [capture, resolve]) {
@@ -83,9 +82,11 @@ describe("Electron durable public publisher", () => {
       "JSON.stringify(observed) !== JSON.stringify(receipt.documents)"
     );
     expect(source.indexOf(reverify)).toBeLessThan(token);
-    expect(source).toContain("pnpm install --frozen-lockfile --ignore-scripts");
-    expect(install).toBeGreaterThan(-1);
-    expect(install).toBeLessThan(token);
+    // The job that holds the public writer token runs repository code only;
+    // tests/ci-workflow-integrity.test.ts proves none of it imports a package.
+    expect(source).not.toMatch(/pnpm\/action-setup|\bp?npm (?:ci|exec|install|run)\b/u);
+    expect(source).not.toContain("electronProductionPublicationCli.mjs");
+    expect(token).toBeGreaterThan(-1);
     expect(token).toBeGreaterThan(source.indexOf("stable-publication-input.json"));
     expect(resolve).toContain(
       'test "$(jq -r .draft private-release-api.json)" = "true"'
@@ -227,6 +228,50 @@ describe("Electron durable public publisher", () => {
     expect(upload).not.toContain("gh release download");
     expect(terminal).toContain("releases/${RELEASE_ID}");
     expect(terminal).toContain("-F draft=false -f make_latest=false");
+  });
+
+  it("accepts a parallel transfer only through its own exit status", async () => {
+    const sources = await Promise.all([workflow(), finalizer()]);
+    const definition = [
+      "wait_for_transfers() {",
+      "  local failed=0 pid",
+      '  for pid in "$@"; do wait "${pid}" || failed=1; done',
+      '  test "${failed}" = "0"',
+      "}"
+    ].map((line) => `          ${line}\n`).join("");
+    for (const source of sources) {
+      const programs = bashPrograms(source).filter((program) => program.includes("wait_for_transfers"));
+      expect(programs.length).toBeGreaterThan(0);
+      expect(source.split(definition)).toHaveLength(programs.length + 1);
+      for (const program of programs) {
+        // Every background job hands its process ID to a later wait.
+        const launches = program.match(/ &$/gmu) ?? [];
+        const recorded = [...program.matchAll(/^ *([a-z]+)="\$\{\1\} \$!"$/gmu)];
+        expect(launches.length).toBeGreaterThan(0);
+        expect(recorded).toHaveLength(launches.length);
+        for (const [, list] of recorded) expect(program).toContain(`wait_for_transfers \${${list}}\n`);
+      }
+    }
+  });
+
+  it("writes release snapshots one at a time, after every parallel fetch has passed", async () => {
+    // The writer rejects an evidence directory that something else changes.
+    const source = await workflow();
+    const logicalLines = source.replaceAll("\\\n", " ").split("\n");
+    const calls = logicalLines.filter((line) =>
+      /^ *(?:snapshot_fetched_release|node scripts\/publicReleaseSnapshotCli\.mjs) /u.test(line));
+    expect(calls).toHaveLength(5);
+    for (const call of calls) expect(call.trimEnd()).not.toMatch(/&$/u);
+    const fetch = source.slice(
+      source.indexOf("fetch_release_by_id() {"),
+      source.indexOf("snapshot_fetched_release() {")
+    );
+    expect(fetch).toContain("download_release_assets_by_id");
+    expect(fetch).not.toContain("publicReleaseSnapshotCli");
+    const waited = source.indexOf("wait_for_transfers ${fetches}");
+    expect(waited).toBeGreaterThan(0);
+    expect(source.indexOf('snapshot_fetched_release \\', waited)).toBeGreaterThan(waited);
+    expect(source.slice(source.indexOf('fetches=""'), waited)).not.toContain("snapshot_fetched_release");
   });
 
   it("keeps every embedded Bash program syntactically valid", async () => {

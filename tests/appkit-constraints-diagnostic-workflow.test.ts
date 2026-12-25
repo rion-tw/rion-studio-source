@@ -50,7 +50,7 @@ describe("isolated AppKit constraint evidence workflow", () => {
 
   it.each([
     "Build macOS Electron Chromium release artifacts",
-    "Build previous-version updater fixtures", "Verify Chromium extension isolation and fresh-process persistence",
+    "Verify Chromium extensions beside the updater fixture and probe builds",
     "Verify exact Electron, Chromium, Rust Core, and AppKit ABI runtime", "Verify macOS Electron package structure",
     "Verify macOS Electron distribution payloads", "Verify packaged macOS Rust-owned updater transaction",
     "Run packaged macOS AppKit Chromium Role black-box E2E",

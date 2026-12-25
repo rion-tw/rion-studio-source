@@ -173,7 +173,15 @@ jobs:
              ([.assets[].name] | length) == ([.assets[].name] | unique | length) and
              all(.assets[]; .name as $name | $allowed | index($name) != null)' \
             private-release-before-upload.json >/dev/null
+          # Transfers run side by side; every one must pass its own checks.
+          wait_for_transfers() {
+            local failed=0 pid
+            for pid in "$@"; do wait "${pid}" || failed=1; done
+            test "${failed}" = "0"
+          }
           mkdir -p existing-private-assets
+          comparisons=""
+          missing_assets=()
           for name in "${asset_names[@]}"; do
             count="$(jq --arg name "${name}" \
               '[.assets[] | select(.name == $name)] | length' \
@@ -183,20 +191,29 @@ jobs:
                 '.assets[] | select(.name == $name) | .id' \
                 private-release-before-upload.json)"
               [[ "${asset_id}" =~ ^[1-9][0-9]*$ ]]
-              gh api -H "Accept: application/octet-stream" \
-                "repos/${SOURCE_CONTROL_REPOSITORY}/releases/assets/${asset_id}" \
-                > "existing-private-assets/${name}"
-              cmp "release-assets/${name}" "existing-private-assets/${name}"
+              (
+                gh api -H "Accept: application/octet-stream" \
+                  "repos/${SOURCE_CONTROL_REPOSITORY}/releases/assets/${asset_id}" \
+                  > "existing-private-assets/${name}"
+                cmp "release-assets/${name}" "existing-private-assets/${name}"
+              ) &
+              comparisons="${comparisons} $!"
             else
               test "${count}" = "0"
-              gh release upload "${TAG}" "release-assets/${name}" \
-                --repo "${SOURCE_CONTROL_REPOSITORY}"
+              missing_assets+=("release-assets/${name}")
             fi
           done
+          # Nothing is uploaded beside an existing asset that differs.
+          wait_for_transfers ${comparisons}
+          if test "${#missing_assets[@]}" != "0"; then
+            gh release upload "${TAG}" "${missing_assets[@]}" \
+              --repo "${SOURCE_CONTROL_REPOSITORY}"
+          fi
           gh api "repos/${SOURCE_CONTROL_REPOSITORY}/releases/${RELEASE_ID}" \
             > private-release-after-upload.json
           test "$(jq '.assets | length' private-release-after-upload.json)" = "8"
           mkdir downloaded-assets
+          readbacks=""
           for name in "${asset_names[@]}"; do
             test "$(jq --arg name "${name}" \
               '[.assets[] | select(.name == $name)] | length' \
@@ -216,14 +233,18 @@ jobs:
             test "$(jq -r --arg name "${name}" \
               '.assets[] | select(.name == $name) | .state' \
               private-release-after-upload.json)" = "uploaded"
-            gh api -H "Accept: application/octet-stream" \
-              "repos/${SOURCE_CONTROL_REPOSITORY}/releases/assets/${asset_id}" \
-              > "downloaded-assets/${name}"
-            test "$(wc -c < "downloaded-assets/${name}")" = "${expected_size}"
-            test "sha256:$(sha256sum "downloaded-assets/${name}" | cut -d ' ' -f 1)" = \
-              "${expected_digest}"
-            cmp "release-assets/${name}" "downloaded-assets/${name}"
+            (
+              gh api -H "Accept: application/octet-stream" \
+                "repos/${SOURCE_CONTROL_REPOSITORY}/releases/assets/${asset_id}" \
+                > "downloaded-assets/${name}"
+              test "$(wc -c < "downloaded-assets/${name}")" = "${expected_size}"
+              test "sha256:$(sha256sum "downloaded-assets/${name}" | cut -d ' ' -f 1)" = \
+                "${expected_digest}"
+              cmp "release-assets/${name}" "downloaded-assets/${name}"
+            ) &
+            readbacks="${readbacks} $!"
           done
+          wait_for_transfers ${readbacks}
           node scripts/releaseArtifacts.mjs downloaded-assets "${VERSION}" \
             --verify-checksums --require-electron
           jq -cS '[.assets[] | {

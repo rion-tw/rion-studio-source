@@ -60,8 +60,7 @@ describe("isolated extension bootstrap diagnostic CI", () => {
     for (const name of [
       "Build macOS Electron Chromium release artifacts",
       "Build Windows Electron Chromium release artifacts",
-      "Build previous-version updater fixtures",
-      "Verify Chromium extension isolation and fresh-process persistence",
+      "Verify Chromium extensions beside the updater fixture and probe builds",
       "Verify exact Electron, Chromium, Rust Core, and AppKit ABI runtime",
       "Verify macOS Electron package structure",
       "Verify Windows Electron package structure",

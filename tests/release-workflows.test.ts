@@ -147,13 +147,12 @@ describe("desktop shell migration workflows", () => {
       .toBeLessThan(electronChecks.indexOf("pnpm run package:electron:win"));
     expect(electronChecks.indexOf("pnpm run release:version"))
       .toBeLessThan(electronChecks.indexOf("pnpm run verify:electron-runtime"));
+    // tests/electron-extensions-beside-updater-build.test.ts covers what this runs.
     expect(electronChecks).toContain(
-      "pnpm run build:electron-updater:previous-fixtures"
+      "run: node scripts/verifyElectronExtensionsBesideUpdaterBuild.mjs"
     );
-    expect(electronChecks).toContain(
-      "- name: Build previous-version updater fixtures\n" +
-      "        run: pnpm run build:electron-updater:previous-fixtures"
-    );
+    expect(electronChecks.indexOf("verifyElectronExtensionsBesideUpdaterBuild.mjs"))
+      .toBeLessThan(electronChecks.indexOf("test:electron-updater:packaged"));
     expect(electronChecks).not.toContain(
       "Build previous-version Windows Electron updater fixtures"
     );
@@ -911,17 +910,14 @@ describe("desktop shell migration workflows", () => {
     expect(compatibility).not.toContain("Start-Process -FilePath $previousExecutable");
     expect(compatibility).not.toContain("Get-CimInstance Win32_Process");
     expect(compatibility).toContain(
-      'gh release download --repo "${PUBLIC_RELEASE_REPOSITORY}" --pattern Rion.Studio-mac.dmg'
+      'gh release download "${PREVIOUS_TAG}" --repo "${PUBLIC_RELEASE_REPOSITORY}" --pattern Rion.Studio-mac.dmg'
     );
     expect(compatibility).toContain(
-      "gh release download --repo $env:PUBLIC_RELEASE_REPOSITORY --pattern Rion.Studio-win.exe"
+      "gh release download $env:PREVIOUS_TAG --repo $env:PUBLIC_RELEASE_REPOSITORY --pattern Rion.Studio-win.exe"
     );
-    expect(compatibility).not.toContain(
-      'gh release download --repo "${GITHUB_REPOSITORY}" --pattern Rion.Studio-mac.dmg'
-    );
-    expect(compatibility).not.toContain(
-      "gh release download --repo $env:GITHUB_REPOSITORY --pattern Rion.Studio-win.exe"
-    );
+    expect(compatibility.match(/gh release download/gu)).toHaveLength(2);
+    expect(compatibility).not.toContain('--repo "${GITHUB_REPOSITORY}"');
+    expect(compatibility).not.toContain("--repo $env:GITHUB_REPOSITORY");
     expect(compatibility).toContain("function Invoke-BoundedProcess");
     expect(compatibility).toContain("$process.WaitForExit($TimeoutSeconds * 1000)");
     expect(compatibility).toContain("$process.Kill($true)");
@@ -1009,20 +1005,22 @@ describe("desktop shell migration workflows", () => {
     ]);
     const awaitIndex = workflow.indexOf("await-preflight:");
     const stageIndex = workflow.indexOf("stage-preflight-release:");
-    const compatibilityIndex = workflow.indexOf("verify-upgrade-compatibility:");
     const semanticIndex = workflow.indexOf("semantic-release:");
     const finalizeIndex = workflow.indexOf("finalize-release:");
     const awaitPreflight = workflow.slice(awaitIndex, semanticIndex);
-    const stage = workflow.slice(stageIndex, compatibilityIndex);
-    const compatibility = workflow.slice(compatibilityIndex, semanticIndex);
+    const stage = workflow.slice(stageIndex, semanticIndex);
+    const compatibility = preflightWorkflow.slice(
+      preflightWorkflow.indexOf("  verify-upgrade-compatibility:"),
+      preflightWorkflow.indexOf("  record-preflight:")
+    );
+    const record = preflightWorkflow.slice(preflightWorkflow.indexOf("  record-preflight:"));
     const semantic = workflow.slice(semanticIndex, finalizeIndex);
     const finalize = workflow.slice(finalizeIndex);
 
     expect(workflow).toContain("name: Private Electron Release");
     expect(workflow).toContain("workflow_run:");
-    expect(workflow).toContain("uses: ./.github/workflows/desktop-release-compatibility.yml");
     expect(workflow).not.toContain("uses: ./.github/workflows/desktop-release-build.yml");
-    expect(awaitPreflight).toContain("needs: validate-ci-run");
+    expect(awaitPreflight).toContain("SOURCE_REF: ${{ steps.validate.outputs.source_ref }}");
     expect(awaitPreflight).toContain("timeout-minutes: 60");
     expect(awaitPreflight).toContain("actions: write");
     expect(awaitPreflight).toContain('workflow_file="desktop-release-preflight.yml"');
@@ -1031,7 +1029,7 @@ describe("desktop shell migration workflows", () => {
     expect(awaitPreflight).toContain("current_has_release");
     expect(awaitPreflight).toContain("release_version");
     expect(semantic).toContain("- await-preflight");
-    expect(semantic).toContain("- verify-upgrade-compatibility");
+    expect(semantic).toContain("- stage-preflight-release");
     expect(semantic).toContain("ref: ${{ needs.await-preflight.outputs.source_ref }}");
     expect(semantic).toContain("Create semantic private draft");
     expect(config).toContain("draftRelease: true");
@@ -1044,12 +1042,18 @@ describe("desktop shell migration workflows", () => {
     expect(workflow).toContain(
       "name: ${{ needs.await-preflight.outputs.release_artifact_name }}"
     );
-    expect(compatibility).toContain("- await-preflight");
-    expect(compatibility).toContain("- stage-preflight-release");
-    expect(compatibility).toContain("source_ref: ${{ needs.await-preflight.outputs.source_ref }}");
+    // The preflight proves the upgrade before it can record success, and the
+    // gate accepts only that record (release-workflow-run-blocks runs both).
+    expect(compatibility).toContain("- build-tauri-release");
+    expect(compatibility).toContain("needs.build-tauri-release.result == 'success'");
+    expect(compatibility).toContain("uses: ./.github/workflows/desktop-release-compatibility.yml");
+    expect(compatibility).toContain("source_ref: ${{ needs.plan-release.outputs.source_ref }}");
+    expect(compatibility).toContain("version: ${{ needs.plan-release.outputs.release_version }}");
     expect(compatibility).toContain(
-      "release_artifact_name: ${{ needs.await-preflight.outputs.release_artifact_name }}"
+      "release_artifact_name: ${{ needs.build-tauri-release.outputs.release_artifact_name }}"
     );
+    expect(record).toContain("- verify-upgrade-compatibility");
+    expect(record).toContain("COMPATIBILITY_RESULT: ${{ needs.verify-upgrade-compatibility.result }}");
     expect(finalize).toContain("uses: ./.github/workflows/finalize-private-release.yml");
     expect(finalizeWorkflow).toContain("verify-and-upload-private-release:");
     expect(finalizeWorkflow).toContain("publish-public-release:");
@@ -1080,8 +1084,7 @@ describe("desktop shell migration workflows", () => {
     expect(workflow).not.toContain("--clobber");
     expect(awaitIndex).toBeGreaterThan(-1);
     expect(stageIndex).toBeGreaterThan(awaitIndex);
-    expect(compatibilityIndex).toBeGreaterThan(stageIndex);
-    expect(semanticIndex).toBeGreaterThan(compatibilityIndex);
+    expect(semanticIndex).toBeGreaterThan(stageIndex);
     expect(finalizeIndex).toBeGreaterThan(semanticIndex);
     expect(workflow).toContain("name: Private Electron Release");
 

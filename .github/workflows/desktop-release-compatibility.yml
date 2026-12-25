@@ -15,6 +15,10 @@ on:
         description: Complete verified release candidate artifact name
         required: true
         type: string
+    outputs:
+      previous_release_id:
+        description: Immutable ID of the public latest release both platforms upgraded from
+        value: ${{ jobs.resolve-previous-release.outputs.release_id }}
 
 permissions:
   contents: read
@@ -27,7 +31,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  resolve-previous-release:
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.latest.outputs.release_id }}
+      release_tag: ${{ steps.latest.outputs.release_tag }}
+    steps:
+      - name: Resolve the one public release both platforms upgrade from
+        id: latest
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          latest="$(gh api "repos/${PUBLIC_RELEASE_REPOSITORY}/releases/latest")"
+          release_id="$(jq -r .id <<< "${latest}")"
+          release_tag="$(jq -r .tag_name <<< "${latest}")"
+          [[ "${release_id}" =~ ^[1-9][0-9]*$ ]]
+          [[ "${release_tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "release_id=${release_id}" >> "${GITHUB_OUTPUT}"
+          echo "release_tag=${release_tag}" >> "${GITHUB_OUTPUT}"
+
   upgrade-compatibility:
+    needs: resolve-previous-release
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
@@ -54,14 +80,16 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download --repo "${PUBLIC_RELEASE_REPOSITORY}" --pattern Rion.Studio-mac.dmg --dir previous
+          PREVIOUS_TAG: ${{ needs.resolve-previous-release.outputs.release_tag }}
+        run: gh release download "${PREVIOUS_TAG}" --repo "${PUBLIC_RELEASE_REPOSITORY}" --pattern Rion.Studio-mac.dmg --dir previous
 
       - name: Download previous published Windows release
         if: runner.os == 'Windows'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release download --repo $env:PUBLIC_RELEASE_REPOSITORY --pattern Rion.Studio-win.exe --dir previous
+          PREVIOUS_TAG: ${{ needs.resolve-previous-release.outputs.release_tag }}
+        run: gh release download $env:PREVIOUS_TAG --repo $env:PUBLIC_RELEASE_REPOSITORY --pattern Rion.Studio-win.exe --dir previous
 
       - name: Verify macOS manual replacement preserves shared data
         if: runner.os == 'macOS'

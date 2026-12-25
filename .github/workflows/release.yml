@@ -21,27 +21,11 @@ concurrency:
   queue: max
 
 jobs:
-  validate-ci-run:
+  await-preflight:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'main'
-    runs-on: ubuntu-latest
-    outputs:
-      source_ref: ${{ steps.validate.outputs.source_ref }}
-    steps:
-      - name: Validate successful CI run
-        id: validate
-        shell: bash
-        env:
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          set -euo pipefail
-          [[ "${HEAD_SHA}" =~ ^[0-9a-f]{40}$ ]]
-          echo "source_ref=${HEAD_SHA}" >> "${GITHUB_OUTPUT}"
-
-  await-preflight:
-    needs: validate-ci-run
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -55,11 +39,21 @@ jobs:
       release_version: ${{ steps.gate.outputs.release_version }}
       source_ref: ${{ steps.gate.outputs.source_ref }}
     steps:
+      - name: Validate successful CI run
+        id: validate
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          [[ "${HEAD_SHA}" =~ ^[0-9a-f]{40}$ ]]
+          echo "source_ref=${HEAD_SHA}" >> "${GITHUB_OUTPUT}"
+
       - name: Checkout verified source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-          ref: ${{ needs.validate-ci-run.outputs.source_ref }}
+          ref: ${{ steps.validate.outputs.source_ref }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -78,7 +72,8 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SOURCE_REF: ${{ needs.validate-ci-run.outputs.source_ref }}
+          PUBLIC_RELEASE_REPOSITORY: rion-tw/rion-studio
+          SOURCE_REF: ${{ steps.validate.outputs.source_ref }}
         run: |
           set -euo pipefail
           workflow_file="desktop-release-preflight.yml"
@@ -129,10 +124,14 @@ jobs:
               (.has_release | type == "boolean") and
               (if .has_release
                then .build_result == "success" and
+                    .compatibility_result == "success" and
+                    (.previous_release_id | test("^[1-9][0-9]*$")) and
                     (.release_version | test("^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$")) and
                     (.release_tag == ("v" + .release_version)) and
                     (.artifact_name == ("electron-release-assets-" + .release_version))
                else .build_result == "skipped" and
+                    .compatibility_result == "skipped" and
+                    .previous_release_id == "" and
                     .release_version == "" and .release_tag == "" and .artifact_name == ""
                end)
             ' preflight-metadata/release-preflight.json >/dev/null
@@ -162,7 +161,13 @@ jobs:
             exit 0
           fi
 
-          if [[ "${preflight_has_release}" != true || "${preflight_version}" != "${current_version}" ]]; then
+          # The preflight upgraded from one public release. Another latest
+          # release since then needs a new proof, like another version does.
+          public_latest_id="$(gh api "repos/${PUBLIC_RELEASE_REPOSITORY}/releases/latest" --jq '.id')"
+          [[ "${public_latest_id}" =~ ^[1-9][0-9]*$ ]] || exit 1
+          previous_release_id="$(jq -r '.previous_release_id' preflight-metadata/release-preflight.json)"
+
+          if [[ "${preflight_has_release}" != true || "${preflight_version}" != "${current_version}" || "${previous_release_id}" != "${public_latest_id}" ]]; then
             gh workflow run "${workflow_file}" --repo "${GITHUB_REPOSITORY}" --ref main -f "source_ref=${SOURCE_REF}"
             expected_title="Electron Release Preflight (${SOURCE_REF})"
             preflight_run_id="$(wait_for_preflight workflow_dispatch "${expected_title}")"
@@ -175,6 +180,8 @@ jobs:
           release_artifact_name="$(jq -r '.artifact_name' preflight-metadata/release-preflight.json)"
           test "${has_release}" = true
           test "${release_version}" = "${current_version}"
+          test "$(jq -r '.previous_release_id' preflight-metadata/release-preflight.json)" = \
+            "$(gh api "repos/${PUBLIC_RELEASE_REPOSITORY}/releases/latest" --jq '.id')"
           test "${release_tag}" = "v${release_version}"
           test "${release_artifact_name}" = "electron-release-assets-${release_version}"
           echo "has_release=${has_release}" >> "${GITHUB_OUTPUT}"
@@ -218,22 +225,13 @@ jobs:
           name: ${{ needs.await-preflight.outputs.release_artifact_name }}
           if-no-files-found: error
           retention-days: 14
+          compression-level: 0
           path: release-assets
-
-  verify-upgrade-compatibility:
-    needs:
-      - await-preflight
-      - stage-preflight-release
-    uses: ./.github/workflows/desktop-release-compatibility.yml
-    with:
-      source_ref: ${{ needs.await-preflight.outputs.source_ref }}
-      version: ${{ needs.await-preflight.outputs.release_version }}
-      release_artifact_name: ${{ needs.await-preflight.outputs.release_artifact_name }}
 
   semantic-release:
     needs:
       - await-preflight
-      - verify-upgrade-compatibility
+      - stage-preflight-release
     runs-on: ubuntu-latest
     permissions:
       contents: write

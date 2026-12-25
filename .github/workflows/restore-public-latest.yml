@@ -79,8 +79,8 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
 
-      # The snapshot CLI imports archive packages. Install them as the publisher
-      # does, before this job holds the writer token.
+      # This snapshot CLI imports archive packages. Install them before this job
+      # holds the writer token.
       - name: Install restore verification dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
 

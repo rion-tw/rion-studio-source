@@ -49,7 +49,12 @@ export async function assertElectronPublicReleaseAssets(directory) {
   if (!archive.isFile() || archive.isSymbolicLink() || archive.size === 0) {
     throw new Error(`Expected a non-empty regular ${MACOS_UPDATER_ARCHIVE}.`);
   }
-  const entries = await listArchiveEntries(archivePath);
+  // Every listing decompresses the whole archive, so one of each kind serves all
+  // four required entries.
+  const [entries, typedEntries] = await Promise.all([
+    listArchiveEntries(archivePath),
+    listTypedArchiveEntries(archivePath)
+  ]);
   if (entries.some((entry) => entry.includes("\\") || entry.split("/").includes("..")
     || !entry.startsWith("Rion Studio.app/"))) {
     throw new Error("Electron archive contains a path outside its application bundle.");
@@ -64,7 +69,7 @@ export async function assertElectronPublicReleaseAssets(directory) {
     if (entries.filter((entry) => entry === requiredEntry).length !== 1) {
       throw new Error(`Electron archive must contain exactly one ${requiredEntry}.`);
     }
-    await assertRegularArchiveEntry(archivePath, requiredEntry);
+    assertRegularArchiveEntry(typedEntries, requiredEntry);
   }
 }
 
@@ -107,7 +112,10 @@ export async function assertStableTauriV22PublicReleaseAssets(directory) {
       `The public release archive must contain only the stable Tauri v22 executable ${REQUIRED_TAURI_EXECUTABLE_ENTRY}.`
     );
   }
-  await assertRegularArchiveEntry(archivePath, REQUIRED_TAURI_EXECUTABLE_ENTRY);
+  assertRegularArchiveEntry(
+    await listTypedArchiveEntries(archivePath),
+    REQUIRED_TAURI_EXECUTABLE_ENTRY
+  );
 }
 
 async function listArchiveEntries(archivePath) {
@@ -131,7 +139,7 @@ async function listArchiveEntries(archivePath) {
     .filter(Boolean);
 }
 
-async function assertRegularArchiveEntry(archivePath, requiredEntry) {
+async function listTypedArchiveEntries(archivePath) {
   let stdout;
   try {
     ({ stdout } = await execFileAsync("tar", ["-tvzf", archivePath], {
@@ -145,7 +153,11 @@ async function assertRegularArchiveEntry(archivePath, requiredEntry) {
       cause: error
     });
   }
-  const entry = stdout.split(/\r?\n/u).find((line) =>
+  return stdout.split(/\r?\n/u);
+}
+
+function assertRegularArchiveEntry(typedEntries, requiredEntry) {
+  const entry = typedEntries.find((line) =>
     line.endsWith(` ${requiredEntry}`) || line.includes(` ${requiredEntry} -> `)
   );
   if (!entry || entry[0] !== "-") {

@@ -82,17 +82,10 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
       - name: Setup Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
-          cache: pnpm
-
-      - name: Install publication verification dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Capture the private release as immutable product data before public credentials
         id: private-input
@@ -107,6 +100,12 @@ jobs:
           asset_root="${input_root}/release-assets"
           docs_root="${input_root}/release-docs"
           mkdir -p "${asset_root}" "${docs_root}"
+          # Transfers run side by side; every one must pass its own checks.
+          wait_for_transfers() {
+            local failed=0 pid
+            for pid in "$@"; do wait "${pid}" || failed=1; done
+            test "${failed}" = "0"
+          }
           asset_names=(
             Rion.Studio-mac.app.tar.gz
             Rion.Studio-mac.app.tar.gz.sig
@@ -136,6 +135,7 @@ jobs:
           test "$(jq '.draft | type == "boolean"' \
             "${input_root}/private-release-api.json")" = "true"
           test "$(jq '.assets | length' "${input_root}/private-release-api.json")" = "8"
+          transfers=""
           for name in "${asset_names[@]}"; do
             test "$(jq --arg name "${name}" \
               '[.assets[] | select(.name == $name)] | length' \
@@ -155,13 +155,17 @@ jobs:
               "${input_root}/private-release-api.json")"
             [[ "${expected_size}" =~ ^[1-9][0-9]*$ ]]
             [[ "${expected_digest}" =~ ^sha256:[0-9a-f]{64}$ ]]
-            gh api -H "Accept: application/octet-stream" \
-              "repos/${SOURCE_CONTROL_REPOSITORY}/releases/assets/${asset_id}" \
-              > "${asset_root}/${name}"
-            test "$(wc -c < "${asset_root}/${name}")" = "${expected_size}"
-            test "sha256:$(sha256sum "${asset_root}/${name}" | cut -d ' ' -f 1)" = \
-              "${expected_digest}"
+            (
+              gh api -H "Accept: application/octet-stream" \
+                "repos/${SOURCE_CONTROL_REPOSITORY}/releases/assets/${asset_id}" \
+                > "${asset_root}/${name}"
+              test "$(wc -c < "${asset_root}/${name}")" = "${expected_size}"
+              test "sha256:$(sha256sum "${asset_root}/${name}" | cut -d ' ' -f 1)" = \
+                "${expected_digest}"
+            ) &
+            transfers="${transfers} $!"
           done
+          wait_for_transfers ${transfers}
 
           tag_ref="$(gh api "repos/${SOURCE_CONTROL_REPOSITORY}/git/ref/tags/${TAG}")"
           tag_type="$(jq -r .object.type <<< "${tag_ref}")"
@@ -436,6 +440,12 @@ jobs:
             SHA256SUMS.txt
             latest.json
           )
+          # Transfers run side by side; every one must pass its own checks.
+          wait_for_transfers() {
+            local failed=0 pid
+            for pid in "$@"; do wait "${pid}" || failed=1; done
+            test "${failed}" = "0"
+          }
           download_release_assets_by_id() {
             local api_file="$1"
             local output_root="$2"
@@ -444,6 +454,7 @@ jobs:
             inventory="$(node scripts/publicReleaseAssetInventory.mjs "${api_file}" --allow-legacy)"
             local release_asset_names
             mapfile -t release_asset_names <<< "${inventory}"
+            local transfers=""
             for name in "${release_asset_names[@]}"; do
               test "$(jq --arg name "${name}" \
                 '[.assets[] | select(.name == $name)] | length' "${api_file}")" = "1"
@@ -459,19 +470,22 @@ jobs:
               [[ "${expected_digest}" =~ ^sha256:[0-9a-f]{64}$ ]]
               test "$(jq -r --arg name "${name}" \
                 '.assets[] | select(.name == $name) | .state' "${api_file}")" = "uploaded"
-              gh api -H "Accept: application/octet-stream" \
-                "repos/${PUBLIC_RELEASE_REPOSITORY}/releases/assets/${asset_id}" \
-                > "${output_root}/${name}"
-              test "$(wc -c < "${output_root}/${name}")" = "${expected_size}"
-              test "sha256:$(sha256sum "${output_root}/${name}" | cut -d ' ' -f 1)" = \
-                "${expected_digest}"
+              (
+                gh api -H "Accept: application/octet-stream" \
+                  "repos/${PUBLIC_RELEASE_REPOSITORY}/releases/assets/${asset_id}" \
+                  > "${output_root}/${name}"
+                test "$(wc -c < "${output_root}/${name}")" = "${expected_size}"
+                test "sha256:$(sha256sum "${output_root}/${name}" | cut -d ' ' -f 1)" = \
+                  "${expected_digest}"
+              ) &
+              transfers="${transfers} $!"
             done
+            wait_for_transfers ${transfers}
           }
-          capture_release_by_id() {
+          fetch_release_by_id() {
             local release_id="$1"
             local is_latest="$2"
             local root="$3"
-            local snapshot_path="$4"
             mkdir -p "${root}"
             gh api "repos/${PUBLIC_RELEASE_REPOSITORY}/releases/${release_id}" \
               > "${root}/release-api.json"
@@ -506,7 +520,13 @@ jobs:
             }))
           }));
           NODE
-            node scripts/electronProductionPublicationCli.mjs snapshot \
+          }
+          # Never in the background: a snapshot is written only while nothing
+          # else changes its evidence directory.
+          snapshot_fetched_release() {
+            local root="$1"
+            local snapshot_path="$2"
+            node scripts/publicReleaseSnapshotCli.mjs \
               --asset-directory "${root}/assets" \
               --release-json "${root}/release-metadata.json" \
               --output "${snapshot_path}"
@@ -586,6 +606,8 @@ jobs:
                ([.assets[].name] | length) == ([.assets[].name] | unique | length) and
                all(.assets[]; .name as $name | $allowed | index($name) != null)' \
               "${work_root}/target-before-stage.json" >/dev/null
+            comparisons=""
+            missing_assets=()
             for name in "${asset_names[@]}"; do
               count="$(jq --arg name "${name}" \
                 '[.assets[] | select(.name == $name)] | length' \
@@ -594,16 +616,24 @@ jobs:
                 asset_id="$(jq -r --arg name "${name}" \
                   '.assets[] | select(.name == $name) | .id' \
                   "${work_root}/target-before-stage.json")"
-                gh api -H "Accept: application/octet-stream" \
-                  "repos/${PUBLIC_RELEASE_REPOSITORY}/releases/assets/${asset_id}" \
-                  > "${work_root}/existing-${name}"
-                cmp "${private_assets}/${name}" "${work_root}/existing-${name}"
+                (
+                  gh api -H "Accept: application/octet-stream" \
+                    "repos/${PUBLIC_RELEASE_REPOSITORY}/releases/assets/${asset_id}" \
+                    > "${work_root}/existing-${name}"
+                  cmp "${private_assets}/${name}" "${work_root}/existing-${name}"
+                ) &
+                comparisons="${comparisons} $!"
               else
                 test "${count}" = "0"
-                gh release upload "${TAG}" "${private_assets}/${name}" \
-                  --repo "${PUBLIC_RELEASE_REPOSITORY}"
+                missing_assets+=("${private_assets}/${name}")
               fi
             done
+            # Nothing is uploaded beside an existing asset that differs.
+            wait_for_transfers ${comparisons}
+            if test "${#missing_assets[@]}" != "0"; then
+              gh release upload "${TAG}" "${missing_assets[@]}" \
+                --repo "${PUBLIC_RELEASE_REPOSITORY}"
+            fi
             gh api "repos/${PUBLIC_RELEASE_REPOSITORY}/releases/${target_id}" \
               > "${work_root}/target-staged-draft.json"
             test "$(jq -r .draft "${work_root}/target-staged-draft.json")" = "true"
@@ -643,8 +673,8 @@ jobs:
           latest_id="$(jq -r .id "${work_root}/latest-lookup.json")"
           [[ "${latest_id}" =~ ^[1-9][0-9]*$ ]]
           if test "${latest_id}" = "${target_id}"; then
-            capture_release_by_id "${target_id}" true \
-              "${work_root}/target-current-latest" \
+            fetch_release_by_id "${target_id}" true "${work_root}/target-current-latest"
+            snapshot_fetched_release "${work_root}/target-current-latest" \
               "${evidence_root}/target-current-latest-snapshot.json"
             for name in "${asset_names[@]}"; do
               cmp "${private_assets}/${name}" \
@@ -662,9 +692,15 @@ jobs:
               >> "${GITHUB_OUTPUT}"
             exit 0
           fi
-          capture_release_by_id "${target_id}" false \
+          fetches=""
+          fetch_release_by_id "${target_id}" false "${work_root}/target" &
+          fetches="${fetches} $!"
+          fetch_release_by_id "${latest_id}" true "${work_root}/source" &
+          fetches="${fetches} $!"
+          wait_for_transfers ${fetches}
+          snapshot_fetched_release \
             "${work_root}/target" "${evidence_root}/target-observed-snapshot.json"
-          capture_release_by_id "${latest_id}" true \
+          snapshot_fetched_release \
             "${work_root}/source" "${evidence_root}/source-public-latest-snapshot.json"
           test "$(gh api "repos/${PUBLIC_RELEASE_REPOSITORY}/releases/latest" --jq .id)" = \
             "${latest_id}"
@@ -759,6 +795,12 @@ jobs:
           evidence_root="${PWD}/stable-publication-evidence"
           work_root="${PWD}/stable-publication-work/pre-mutation"
           mkdir -p "${work_root}/assets" "${evidence_root}/held-pre-mutation"
+          # Transfers run side by side; every one must pass its own checks.
+          wait_for_transfers() {
+            local failed=0 pid
+            for pid in "$@"; do wait "${pid}" || failed=1; done
+            test "${failed}" = "0"
+          }
           source_snapshot="${evidence_root}/source-public-latest-snapshot.json"
           source_id="$(jq -r .release.id "${source_snapshot}")"
           target_id="$(jq -r .release.id \
@@ -800,16 +842,21 @@ jobs:
           NODE
           inventory="$(node scripts/publicReleaseAssetInventory.mjs "${work_root}/source-release-api.json" --allow-legacy)"
           mapfile -t source_asset_names <<< "${inventory}"
+          transfers=""
           for name in "${source_asset_names[@]}"; do
             asset_id="$(jq -r --arg name "${name}" \
               '.assets[] | select(.name == $name) | .id' \
               "${work_root}/source-release-api.json")"
-            gh api -H "Accept: application/octet-stream" \
-              "repos/${PUBLIC_RELEASE_REPOSITORY}/releases/assets/${asset_id}" \
-              > "${work_root}/assets/${name}"
-            cmp "${work_root}/assets/${name}" \
-              "${PWD}/stable-publication-work/stage/source/assets/${name}"
+            (
+              gh api -H "Accept: application/octet-stream" \
+                "repos/${PUBLIC_RELEASE_REPOSITORY}/releases/assets/${asset_id}" \
+                > "${work_root}/assets/${name}"
+              cmp "${work_root}/assets/${name}" \
+                "${PWD}/stable-publication-work/stage/source/assets/${name}"
+            ) &
+            transfers="${transfers} $!"
           done
+          wait_for_transfers ${transfers}
           test "$(gh api "repos/${PUBLIC_RELEASE_REPOSITORY}/releases/latest" --jq .id)" = \
             "${source_id}"
           node scripts/electronProductionPublicLatestLeaseRemoteCli.mjs observe \
@@ -860,6 +907,12 @@ jobs:
           evidence_root="${PWD}/stable-publication-evidence"
           work_root="${PWD}/stable-publication-work/readback"
           mkdir -p "${work_root}/assets"
+          # Transfers run side by side; every one must pass its own checks.
+          wait_for_transfers() {
+            local failed=0 pid
+            for pid in "$@"; do wait "${pid}" || failed=1; done
+            test "${failed}" = "0"
+          }
           capture_fresh_latest() {
             gh api "repos/${PUBLIC_RELEASE_REPOSITORY}/releases/latest" \
               > "${work_root}/latest-lookup.json"
@@ -880,6 +933,7 @@ jobs:
             test "$(jq -r .object.type <<< "${tag_ref}")" = "commit"
             tag_commit="$(jq -r .object.sha <<< "${tag_ref}")"
             [[ "${tag_commit}" =~ ^[0-9a-f]{40}$ ]]
+            local transfers=""
             for name in "${asset_names[@]}"; do
               test "$(jq --arg name "${name}" \
                 '[.assets[] | select(.name == $name)] | length' \
@@ -890,8 +944,10 @@ jobs:
                 "${work_root}/release-api.json")"
               gh api -H "Accept: application/octet-stream" \
                 "repos/${PUBLIC_RELEASE_REPOSITORY}/releases/assets/${asset_id}" \
-                > "${work_root}/assets/${name}"
+                > "${work_root}/assets/${name}" &
+              transfers="${transfers} $!"
             done
+            wait_for_transfers ${transfers}
             RELEASE_API="${work_root}/release-api.json" TAG_COMMIT="${tag_commit}" \
             node --input-type=module <<'NODE' > "${work_root}/release-metadata.json"
           import { readFile } from "node:fs/promises";
@@ -908,7 +964,7 @@ jobs:
             }))
           }));
           NODE
-            node scripts/electronProductionPublicationCli.mjs snapshot \
+            node scripts/publicReleaseSnapshotCli.mjs \
               --asset-directory "${work_root}/assets" \
               --release-json "${work_root}/release-metadata.json" \
               --output "${evidence_root}/observed-fresh-latest-snapshot.json"

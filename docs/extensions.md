@@ -376,9 +376,11 @@ manifest failures are reported as unsupported.
   `permissions.onRemoved`, `webNavigation`, and `notifications` failure shape,
   and verifies session storage, tab query, offscreen document creation, a
   native static DNR ruleset, a self-sized popup, and an options page that its
-  worker may open only once after a click. CI runs it on both supported native hosts. The
-  committed signing key is a throwaway test fixture, never a production trust
-  anchor.
+  worker may open only once after a click. CI runs it on both supported native
+  hosts through `scripts/verifyElectronExtensionsBesideUpdaterBuild.mjs`, which
+  builds the updater fixtures and probe binary while it waits for Chromium's
+  worker idle timer. The committed signing key is a throwaway test fixture,
+  never a production trust anchor.
 - `pnpm run verify:electron-extension-compat` checks that the built compatibility
   bundles contain the required APIs and do not contain forbidden native,
   remote-session, WebSocket, or privileged management surfaces.

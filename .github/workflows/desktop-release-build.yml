@@ -329,3 +329,4 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           path: candidate
+          compression-level: 0

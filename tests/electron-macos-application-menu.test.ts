@@ -1,6 +1,8 @@
 import type { MenuItemConstructorOptions } from "electron";
 import { describe, expect, it, vi } from "vitest";
 
+import { setGameWindowMenuItemsEnabled } from "../src/electron/main/electronApplicationMenuCommands";
+import { installWindowsApplicationMenu } from "../src/electron/main/windowsApplicationMenu";
 import { installMacosApplicationMenu } from
   "../src/electron/main/macosApplicationMenu";
 
@@ -116,5 +118,28 @@ describe("macOS native application menu", () => {
     unshiftedZoomIn.click!({} as never, focusedWindow as never, {} as never);
     expect(executeShortcut.mock.calls).toEqual([["zoomIn", focusedWindow]]);
     expect(setApplicationMenu).toHaveBeenCalledWith(nativeMenu);
+  });
+});
+
+describe("menu items that only a game window has", () => {
+  it.each(["darwin", "win32"] as const)("turns them off and on again on %s", (platform) => {
+    let template: MenuItemConstructorOptions[] = [];
+    const port = {
+      buildFromTemplate: (built: MenuItemConstructorOptions[]) => { template = built; return {} as never; },
+      setApplicationMenu: vi.fn()
+    };
+    const ignore = vi.fn();
+    if (platform === "darwin") installMacosApplicationMenu(port, "Rion Studio", ignore, ignore, ignore, ignore);
+    else installWindowsApplicationMenu(port, ignore, ignore, ignore, ignore);
+    const items = template.flatMap(({ submenu }) => Array.isArray(submenu) ? submenu : [])
+      .map((item) => ({ ...item, enabled: true }));
+    const menu = { getMenuItemById: (id: string) => (items.find((item) => item.id === id) ?? null) as never };
+    const off = () => items.filter((item) => !item.enabled).map((item) => item.label);
+    setGameWindowMenuItemsEnabled(menu, false);
+    expect(off()).toEqual(platform === "darwin"
+      ? ["Quick Open", "Toggle Full Screen"] : ["Toggle &Full Screen"]);
+    setGameWindowMenuItemsEnabled(menu, true);
+    expect(off()).toEqual([]);
+    setGameWindowMenuItemsEnabled(null, false);
   });
 });

@@ -326,6 +326,10 @@ to a person who opened that extension for the Role, so an extension can't
 bring up a window by itself, for example its welcome page after installation.
 Refusals reach the extension as `RION_EXTENSION_API_UNAVAILABLE`.
 
+The application menu also acts on a focused page window. Zoom changes that page, by
+menu item or shortcut. Quick Open and full screen belong to a game window, so their
+menu items are off from the page window's native focus event until its blur or close.
+
 The renderer calls `openExtensionPage` with an extension ID, a Role ID, and `action`
 or `options`. Electron main rechecks all three against the running lease and never
 accepts an address from the renderer.

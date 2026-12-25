@@ -58,9 +58,9 @@ export function installMacosApplicationMenu(
       label: "View",
       submenu: [
         {
+          ...commands.quickOpen,
           accelerator: "Command+K",
-          click: (_item, focusedWindow) => executeQuickAccess(focusedWindow),
-          label: "Quick Open"
+          click: (_item, focusedWindow) => executeQuickAccess(focusedWindow)
         },
         { type: "separator" },
         ...commands.view,

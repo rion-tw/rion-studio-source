@@ -75,18 +75,28 @@ export async function verifyWorkspaceWebNavigation(input: {
   await expectHome();
   await waitFixtureEvent({ afterSequence: cursor, kind: "web-navigation-slow-cancelled", roleId: "workspace-web-navigation" });
 
+  // The toolbar reports the network failure about 75 ms before Chromium shows its
+  // error page. Press Reload in that gap, which is too short for WebDriver.
+  await withChrome(async () => browser.execute(() => {
+    const status = document.querySelector("#navigation-status")!;
+    const observer = new MutationObserver(() => {
+      if (status.getAttribute("data-failed") !== "true") return;
+      observer.disconnect();
+      document.body.dataset.e2eEarlyReload = "pressed";
+      document.querySelector<HTMLButtonElement>("#reload")!.click();
+    });
+    observer.observe(status, { attributes: true, attributeFilter: ["data-failed"] });
+  }));
   await navigate(`${fixture}/fail`);
   await withChrome(async () => {
+    await expect($("body")).toHaveAttribute("data-e2e-early-reload", "pressed");
     await expect($("#navigation-status")).toHaveAttribute("data-failed", "true");
     await expect($("#navigation-status")).toHaveText("Page could not load. Reload or go home.");
     await expect($("#location-form")).toHaveAttribute("data-state", "failed");
     await expect($("nav")).toHaveAttribute("aria-busy", "false");
   });
-  // The toolbar reports the network failure before Chromium ends that navigation.
-  // A reload requested in between does not request the failed address again.
-  await browser.waitUntil(async () => browser.electron.execute(
-    (electron, id) => electron.webContents.fromId(id)?.isLoading() === false, contentId
-  ), { timeout: 15_000, timeoutMsg: "The failed Web navigation did not end" });
+  // The early reload requested the failed address again, not the page before it.
+  await waitUrl(`${fixture}/fail`);
   const retryCursor = await fixtureCursor();
   await withChrome(async () => {
     await $("#reload").click();

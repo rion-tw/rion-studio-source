@@ -9,6 +9,7 @@ import type {
   WebContents
 } from "electron";
 
+import type { ApplicationShortcutCommand } from "../../shared/types";
 import { RionBridgeError } from "../ipc/errors";
 import { buildUnprivilegedRemoteContentWebPreferences } from "./security";
 
@@ -23,6 +24,8 @@ const ZOOM_STEPS: ReadonlyMap<string, number> = new Map([["+", 0.5], ["=", 0.5],
 const ZOOM_LEVEL_MINIMUM = -7.5;
 const ZOOM_LEVEL_MAXIMUM = 8.5;
 
+export type ExtensionPageMenuCommand = ApplicationShortcutCommand | "quickAccess";
+
 export interface ExtensionPage {
   readonly extensionId: string;
   readonly extensionName: string;
@@ -34,6 +37,8 @@ export interface ExtensionPage {
 export interface ExtensionPageWindowsInput {
   readonly createWindow: (options: BrowserWindowConstructorOptions) => BrowserWindow;
   readonly onError: (error: unknown) => void;
+  /** Reports whether one of these windows, instead of a game window, has the focus. */
+  readonly onFocusChange?: (focused: boolean) => void;
   readonly openExternal: (url: string) => Promise<void>;
   readonly pointer: () => Point;
   readonly workArea: (point: Point) => Rectangle;
@@ -73,6 +78,7 @@ export function extensionPopupBounds(preferred: Size, anchor: Point, area: Recta
 export class ChromiumExtensionPageWindows {
   readonly #input: ExtensionPageWindowsInput;
   readonly #windows = new Set<PageWindow>();
+  #focused: PageWindow | null = null;
   /**
    * The extension a person last opened in a Session. Its service worker may
    * answer that by opening one page; at any other time it may not.
@@ -139,6 +145,23 @@ export class ChromiumExtensionPageWindows {
       y: Math.round(area.y + (area.height - height) / 2)
     });
     if (await this.#load(entry)) entry.window.show();
+  }
+
+  /**
+   * Answers an application menu command for the page that has the focus: zoom
+   * applies to the page, and what only a game window has does nothing.
+   */
+  runMenuCommand(
+    focusedWindow: Readonly<{ id: number }>,
+    command: ExtensionPageMenuCommand
+  ): boolean {
+    const entry = [...this.#windows].find(({ window }) =>
+      !window.isDestroyed() && window.id === focusedWindow.id);
+    if (!entry) return false;
+    if (command === "zoomIn") this.#zoom(entry, 0.5);
+    else if (command === "zoomOut") this.#zoom(entry, -0.5);
+    else if (command === "zoomReset") this.#zoom(entry, null);
+    return true;
   }
 
   /** Decides one request that comes from an extension itself. */
@@ -212,6 +235,8 @@ export class ChromiumExtensionPageWindows {
     this.#windows.add(entry);
     parent.once("closed", entry.parentClosed);
     window.once("closed", () => this.#forget(entry));
+    window.on("focus", () => this.#setFocused(entry));
+    window.on("blur", () => { if (this.#focused === entry) this.#setFocused(null); });
     this.#fence(entry);
     return entry;
   }
@@ -248,15 +273,26 @@ export class ChromiumExtensionPageWindows {
       const ignored = input.meta && !input.shift && key === (input.control ? "f" : "k");
       if (step === undefined && key !== "0" && !ignored) return;
       event.preventDefault();
-      if (step !== undefined) {
-        webContents.setZoomLevel(clamp(webContents.getZoomLevel() + step, ZOOM_LEVEL_MINIMUM, ZOOM_LEVEL_MAXIMUM));
-      } else if (key === "0") webContents.setZoomLevel(0);
+      if (step !== undefined) this.#zoom(entry, step);
+      else if (key === "0") this.#zoom(entry, null);
     });
     // The window title names the extension and the Role, not the page.
     entry.window.on("page-title-updated", (event) => event.preventDefault());
     // The window has no prompt to show, so an unsaved page may not hold it open.
     webContents.on("will-prevent-unload", (event) => event.preventDefault());
     webContents.on("render-process-gone", () => this.#destroy(entry));
+  }
+
+  /** Moves the page's zoom by one step, or resets it. */
+  #zoom({ window: { webContents } }: PageWindow, step: number | null): void {
+    webContents.setZoomLevel(step === null ? 0
+      : clamp(webContents.getZoomLevel() + step, ZOOM_LEVEL_MINIMUM, ZOOM_LEVEL_MAXIMUM));
+  }
+
+  #setFocused(entry: PageWindow | null): void {
+    const changed = (this.#focused === null) !== (entry === null);
+    this.#focused = entry;
+    if (changed) this.#input.onFocusChange?.(entry !== null);
   }
 
   #follow(entry: PageWindow, url: string): boolean {
@@ -289,6 +325,7 @@ export class ChromiumExtensionPageWindows {
   }
 
   #forget(entry: PageWindow): void {
+    if (this.#focused === entry) this.#setFocused(null);
     this.#windows.delete(entry);
     entry.parent.removeListener("closed", entry.parentClosed);
   }

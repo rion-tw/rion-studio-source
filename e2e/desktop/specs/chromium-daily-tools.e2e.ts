@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { $, $$, browser, expect } from "@wdio/globals";
 import { Key } from "webdriverio";
 
@@ -32,6 +34,7 @@ import {
   submitEditor,
   waitForRoute
 } from "../support/ui";
+import { createChromiumMacroWindow } from "./chromium-macro-cutover-support";
 
 // [journey:CHROMIUM-MACOS-APPKIT-ROLE-ORGANIZATION-096]
 // [journey:CHROMIUM-WINDOWS-ROLE-ORGANIZATION-096]
@@ -146,6 +149,43 @@ async function organizeRoles(): Promise<Role> {
   await waitForRunningRoles([plain], false);
   await $("button[aria-label='Clear selection']").click();
   return tagged;
+}
+
+/** Restores a deleted Game Window that first finds all 32 places taken. */
+async function restoreWindowAfterMakingRoom(): Promise<void> {
+  const listed = () => rendererCall("listGameWindows");
+  const create = (name: string) => createChromiumMacroWindow(randomUUID(), name);
+  const existing = await listed();
+  const target = await create("Undo Target");
+  const fillers = [];
+  for (let index = existing.length + 1; index < 32; index += 1) {
+    fillers.push(await create(`Undo Filler ${index}`));
+  }
+  await openCutoverSection("Windows", "/game-windows");
+  const remove = async (id: string) => {
+    await clickEntityMenuAction(id, "Game window actions", "Delete window");
+    await clickDialogButton("Delete");
+    await $(`[data-selection-id='${id}']`).waitForExist({ reverse: true, timeout: 15_000 });
+  };
+  await remove(target.id);
+  const undo = await $("[role='status']").$("button=Undo");
+  await undo.waitForClickable({ timeout: 10_000 });
+  fillers.push(await create("Undo Replacement"));
+  await undo.click();
+  await expect($("[role='alert']")).toHaveText(expect.stringContaining("32 game windows are already saved"));
+  expect(await listed()).toHaveLength(32);
+
+  const removed = fillers.shift()!;
+  await remove(removed.id);
+  const earlier = await $("[role='status']").$("button=Restore earlier deletion");
+  await earlier.waitForClickable({ timeout: 10_000 });
+  await earlier.click();
+  await $(`[data-selection-id='${target.id}']`).waitForExist({ timeout: 15_000 });
+  const ids = (await listed()).map((window) => window.id);
+  expect(ids).toHaveLength(32);
+  expect(ids).not.toContain(removed.id);
+  for (const window of [target, ...fillers]) await rendererCall("deleteGameWindow", window.id);
+  expect((await listed()).map((window) => window.id)).toEqual(existing.map((window) => window.id));
 }
 
 /** A template that stops by itself, the run history, and a shared copy. */
@@ -348,6 +388,7 @@ describe("Chromium daily tools", () => {
     const phase = requiredCutoverEnvironment("RION_STUDIO_E2E_PHASE");
     if (phase === "chromium-daily-tools-seed") {
       const role = await organizeRoles();
+      await restoreWindowAfterMakingRoom();
       const macro = await runAndShareMacro(role);
       await restoreDeletedMacro(macro);
       await setDesktopPreferences();

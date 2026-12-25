@@ -28,8 +28,8 @@ pub use bootstrap::{
 pub use logs::LogDatabaseWorker;
 pub use state::StateDatabaseWorker;
 pub(crate) use state::{
-    DeletionUndoRecord, OperationJournalRecord, ROLE_DELETE_JOURNAL_KIND, SCHEMA_VERSION,
-    StateMutation,
+    DELETION_UNDO_WINDOW_LIMIT, DeletionUndoRecord, OperationJournalRecord,
+    ROLE_DELETE_JOURNAL_KIND, SCHEMA_VERSION, StateMutation,
 };
 
 /// Applies the shared connection policy: `runtime` connections use WAL, while

@@ -257,8 +257,11 @@ export interface RionStudioApi {
   openScreenshotFolder: () => Promise<void>;
   getResourceUsage: () => Promise<ResourceUsageSnapshot>;
   getPlayTimeSummary: () => Promise<PlayTimeSummaryRecord>;
-  /** Restores the latest deletion; restored roles start signed out. */
-  undoDeletion: () => Promise<DeletionUndoResultRecord>;
+  /**
+   * Restores the latest deletion, or the earlier one that failed because every
+   * Game Window was used.
+   */
+  undoDeletion: (waitingForRoom?: boolean) => Promise<DeletionUndoResultRecord>;
   onRoleStatusChanged: (callback: (statuses: RoleStatus[]) => void) => () => void;
   onAppSnapshotChanged: (callback: (snapshot: AppSnapshot) => void) => () => void;
   onApplicationQuitRequested: (callback: () => void) => () => void;

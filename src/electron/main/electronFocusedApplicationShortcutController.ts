@@ -30,6 +30,11 @@ export interface ElectronFocusedApplicationShortcutControllerInput {
   ) => Promise<void>;
   readonly readMainWindow: () => ElectronFocusedShortcutWindowPort;
   readonly readRuntimeSnapshot: () => ChromiumRuntimeExecutorSnapshot;
+  /** Handles the command and returns true when an extension page has the focus. */
+  readonly runExtensionPageCommand: (
+    focusedWindow: ElectronFocusedShortcutWindowPort,
+    command: ApplicationShortcutCommand | "quickAccess"
+  ) => boolean;
   readonly requestMainWindowQuickAccess: () => void;
   readonly requestRuntimeTabQuickAccess: (tabId: string) => void;
   readonly toggleRuntimeWindowFullscreen: (
@@ -171,6 +176,7 @@ export class ElectronFocusedApplicationShortcutController {
   executeQuickAccess(
     focusedWindow?: ElectronFocusedShortcutWindowPort
   ): void {
+    if (focusedWindow && this.#input.runExtensionPageCommand(focusedWindow, "quickAccess")) return;
     const mainWindow = this.#input.readMainWindow();
     if (mainWindow.isDestroyed()) {
       throw shortcutError(
@@ -207,6 +213,7 @@ export class ElectronFocusedApplicationShortcutController {
       await this.#input.executeMainWindowShortcut(command);
       return;
     }
+    if (focusedWindow && this.#input.runExtensionPageCommand(focusedWindow, command)) return;
     const mainWindow = this.#input.readMainWindow();
     if (mainWindow.isDestroyed()) {
       throw shortcutError(

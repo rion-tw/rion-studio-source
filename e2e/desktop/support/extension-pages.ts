@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { electronDesktopE2eProbe } from "./electron-driver";
 import { withRolePageTarget } from "./electron-role-surface";
 import { pressKeyInFocusedWindow } from "./native-focused-window-key";
+import { runtimeTabShellErrors } from "./native-runtime-tabs";
 import { rendererCall } from "./renderer-bridge";
 import { waitForRoute } from "./ui";
 import { actOnVisibleNativeMenu } from "./visible-native-menu";
@@ -87,6 +88,39 @@ async function openedPage(input: Readonly<{
   };
 }
 
+/** Quick Open and full screen belong to a game window; an extension page has neither. */
+async function waitForGameWindowMenuItems(enabled: boolean): Promise<void> {
+  await browser.waitUntil(async () => browser.electron.execute((electron, expected) => {
+    const menu = electron.Menu.getApplicationMenu();
+    return ["rion-game-window-quick-open", "rion-game-window-fullscreen"]
+      .flatMap((id) => menu?.getMenuItemById(id) ?? [])
+      .every((item) => item.enabled === expected);
+  }, enabled), {
+    timeout: 10_000, timeoutMsg: `The game window menu items did not become ${enabled ? "enabled" : "disabled"}`
+  });
+}
+
+/** Chooses the View menu's zoom items while the page has the focus. */
+async function verifyPageMenuCommands(input: Readonly<{
+  platform: "macos" | "windows"; processId: number; title: string;
+}>): Promise<void> {
+  const { title, ...menu } = input;
+  const errors = await runtimeTabShellErrors();
+  const zoom = () => browser.electron.execute((electron, expected) =>
+    electron.BrowserWindow.getAllWindows().find((window) => window.getTitle() === expected)
+      ?.webContents.getZoomLevel(), title);
+  await waitForGameWindowMenuItems(false);
+  // Windows hides this window's menu bar; focused tests cover its commands.
+  if (menu.platform === "windows") return;
+  for (const [label, level] of [["Zoom In", 0.5], ["Actual Size", 0]] as const) {
+    await actOnVisibleNativeMenu({ ...menu, label, siblingLabel: "Zoom Out" });
+    await browser.waitUntil(async () => await zoom() === level, {
+      timeout: 10_000, timeoutMsg: `${label} did not reach the extension page`
+    });
+  }
+  expect(await runtimeTabShellErrors()).toEqual(errors);
+}
+
 /**
  * Opens a running Role's extension popup and options page from the Extensions
  * editor, then its options page again from the menu inside the game page.
@@ -133,7 +167,9 @@ export async function verifyExtensionPages(input: ExtensionPagesInput): Promise<
   });
   console.info("Extension options page", JSON.stringify({ bounds: options.bounds, path: options.path }));
   expect(options.path).not.toBe(popup.path);
+  await verifyPageMenuCommands({ platform, processId, title: shared.title });
   await closeWith("closeWindow", options);
+  await waitForGameWindowMenuItems(true);
 
   const chooseInGame = async (cancel: boolean): Promise<void> => {
     await withRolePageTarget(roleUrl, mainWindowHandle, async () => {

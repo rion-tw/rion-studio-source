@@ -7,6 +7,38 @@ const SCREENSHOT_FOLDER: &str = "Rion Studio";
 const MAX_SCREENSHOT_BYTES: usize = 64 * 1024 * 1024;
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
+/// What deletions removed, kept only while the app runs.
+#[derive(Default)]
+struct DeletionUndoOffers {
+    latest: Option<crate::database::DeletionUndoRecord>,
+    /// The latest deletion could not be undone because every Game Window is used.
+    latest_waits: bool,
+    /// An earlier deletion that still waits for that room.
+    waiting: Option<crate::database::DeletionUndoRecord>,
+}
+
+impl DeletionUndoOffers {
+    /// Returns the deletion that can no longer be undone.
+    fn remember(
+        &mut self,
+        undo: crate::database::DeletionUndoRecord,
+    ) -> Option<crate::database::DeletionUndoRecord> {
+        let previous = self.latest.replace(undo);
+        if std::mem::take(&mut self.latest_waits) {
+            std::mem::replace(&mut self.waiting, previous)
+        } else {
+            previous
+        }
+    }
+
+    fn slot(
+        &mut self,
+        waiting_for_room: bool,
+    ) -> &mut Option<crate::database::DeletionUndoRecord> {
+        if waiting_for_room { &mut self.waiting } else { &mut self.latest }
+    }
+}
+
 fn serialize_result<T: serde::Serialize>(result: CoreResult<T>) -> CoreResult<Value> {
     serde_json::to_value(result?).map_err(|error| CoreError::Internal(error.to_string()))
 }
@@ -145,8 +177,9 @@ impl AppCore {
         Ok(preferences)
     }
 
-    /// Only the latest deletion can be undone; a newer one replaces it and lets
-    /// the browser data it still kept be erased.
+    /// A newer deletion replaces the latest one, unless that one waits for room:
+    /// the newer deletion may be what makes the room. The browser data of a
+    /// replaced deletion is erased.
     fn remember_deletion(&self, result: &mut Value) {
         let undo = result
             .get_mut("deletionUndo")
@@ -156,7 +189,7 @@ impl AppCore {
             })
             .flatten();
         let superseded = match (undo, self.deletion_undo.lock()) {
-            (Some(undo), Ok(mut current)) => current.replace(undo),
+            (Some(undo), Ok(mut offers)) => offers.remember(undo),
             _ => None,
         };
         let role_data = superseded.map(|record| record.role_data().to_vec()).unwrap_or_default();
@@ -176,12 +209,14 @@ impl AppCore {
         }
     }
 
-    fn undo_last_deletion(&self) -> CoreResult<crate::model::DeletionUndoResultRecord> {
+    fn undo_deletion(
+        &self,
+        waiting_for_room: bool,
+    ) -> CoreResult<crate::model::DeletionUndoResultRecord> {
         let _guard = self.state_mutation_guard()?;
         let record = self
-            .deletion_undo
-            .lock()
-            .map_err(|_| CoreError::Internal("deletion undo lock poisoned".to_owned()))?
+            .deletion_undo_offers()?
+            .slot(waiting_for_room)
             .clone()
             .ok_or_else(|| CoreError::Domain {
                 code: "DELETION_UNDO_UNAVAILABLE",
@@ -219,13 +254,26 @@ impl AppCore {
                     initialization,
                 );
             }
+            if error.code() == crate::database::DELETION_UNDO_WINDOW_LIMIT {
+                let mut offers = self.deletion_undo_offers()?;
+                offers.latest_waits |= !waiting_for_room;
+            }
             return Err(error);
         }
-        if let Ok(mut current) = self.deletion_undo.lock() {
-            *current = None;
+        let mut offers = self.deletion_undo_offers()?;
+        if !waiting_for_room {
+            offers.latest_waits = false;
         }
+        *offers.slot(waiting_for_room) = None;
+        drop(offers);
         self.browser_operations.unblock_restored_roles(&restored_role_ids)?;
         Ok(crate::model::DeletionUndoResultRecord { restored_count })
+    }
+
+    fn deletion_undo_offers(&self) -> CoreResult<std::sync::MutexGuard<'_, DeletionUndoOffers>> {
+        self.deletion_undo
+            .lock()
+            .map_err(|_| CoreError::Internal("deletion undo lock poisoned".to_owned()))
     }
 
     fn save_role_screenshot(

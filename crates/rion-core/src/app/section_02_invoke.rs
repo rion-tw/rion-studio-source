@@ -308,7 +308,9 @@ impl AppCore {
                 serialize_result(self.replace_desktop_preferences(preferences))
             }
             CoreCommand::PlayTimeSummary => serialize_result(self.play_companion.summary()),
-            CoreCommand::DeletionUndo => serialize_result(self.undo_last_deletion()),
+            CoreCommand::DeletionUndo { waiting_for_room } => {
+                serialize_result(self.undo_deletion(waiting_for_room.unwrap_or_default()))
+            }
             CoreCommand::RoleScreenshotSave { role_id, directory, png_base64 } => {
                 serialize_result(self.save_role_screenshot(&role_id, &directory, &png_base64))
             }

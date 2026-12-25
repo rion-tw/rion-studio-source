@@ -1,7 +1,16 @@
 import { execFileSync } from "node:child_process";
 import process from "node:process";
 
-/** Darwin can report EPERM when its group iterator excludes every zombie. */
+// ps prints "?" for a run state it cannot name. That is only an identified
+// condition when its "E" flag also says the process is trying to exit.
+const PROCESS_STATE = /^(?:[A-Z]|\?(?=.*E))[A-Za-z+<>-]*$/u;
+const EXITING_STATE = /^.[A-Za-z+<>-]*E/u;
+
+/**
+ * Darwin can report EPERM when its group iterator excludes every zombie, and
+ * while the last member is being torn down. An exiting member still counts as
+ * alive: callers keep waiting for its exit and never take it for absence.
+ */
 export function isDarwinProcessGroupAlive(processGroupId, operations = {}) {
   if (!Number.isSafeInteger(processGroupId) || processGroupId <= 1) {
     throw new Error("Darwin group inspection requires an exact detached process group.");
@@ -15,12 +24,13 @@ export function isDarwinProcessGroupAlive(processGroupId, operations = {}) {
     if (error?.code !== "EPERM") throw error;
     const source = (operations.readGroupSnapshot ?? readGroupSnapshot)(processGroupId);
     const rows = source.trim() ? source.trim().split(/\r?\n/u) : [];
+    let exiting = false;
     for (const row of rows) {
       const fields = row.trim().split(/\s+/u);
       const [pid, group, uid] = fields.slice(0, 3).map(Number);
       if (fields.length !== 4 || !Number.isSafeInteger(pid) || pid <= 1 ||
           group !== processGroupId || !Number.isSafeInteger(uid) || uid < 0 ||
-          !/^[A-Z][A-Za-z+<>-]*$/u.test(fields[3])) {
+          !PROCESS_STATE.test(fields[3])) {
         const failure = new Error("Darwin returned malformed process-group state.", {
           cause: error
         });
@@ -36,9 +46,11 @@ export function isDarwinProcessGroupAlive(processGroupId, operations = {}) {
         throw failure;
       }
       // A live or unreadable member never turns a permission failure into success.
-      if (!fields[3].startsWith("Z")) throw error;
+      if (fields[3].startsWith("Z")) continue;
+      if (!EXITING_STATE.test(fields[3])) throw error;
+      exiting = true;
     }
-    return false;
+    return exiting;
   }
 }
 

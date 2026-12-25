@@ -445,7 +445,11 @@ function signalProcessGroup(processGroupId, signal) {
   try {
     process.kill(-processGroupId, signal);
   } catch (error) {
-    if (error?.code !== "ESRCH") throw error;
+    if (error?.code === "ESRCH") return;
+    if (error?.code !== "EPERM") throw error;
+    // Nothing is left to signal once every member is exiting or a zombie. The
+    // inspection rethrows EPERM for any other member; the caller still waits.
+    isDarwinProcessGroupAlive(processGroupId);
   }
 }
 

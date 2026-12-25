@@ -18,13 +18,19 @@ describe("Darwin exact process-group liveness", () => {
     }
   );
 
-  it.each(["12 12 501 S", "12 12 501 Z\n13 12 501 R+"])(
+  it.each(["12 12 501 ?<E", "12 12 501 ?sE", "12 12 501 UE", "12 12 501 Z\n13 12 501 ?E"])(
+    "keeps waiting for a member that is still exiting: %j", source => {
+      expect(isDarwinProcessGroupAlive(12, { kill: deny, readGroupSnapshot: () => source })).toBe(true);
+    }
+  );
+
+  it.each(["12 12 501 S", "12 12 501 Z\n13 12 501 R+", "12 12 501 ?<E\n13 12 501 S"])(
     "preserves permission failure when a live member exists: %j", source => {
       expect(() => isDarwinProcessGroupAlive(12, { kill: deny, readGroupSnapshot: () => source })).toThrow(denied);
     }
   );
 
-  it.each(["12 14 501 Z", "1 12 501 Z", "12 12 501", "12 12 501 ?", "12 12 -1 Z"])(
+  it.each(["12 14 501 Z", "1 12 501 Z", "12 12 501", "12 12 501 ?", "12 12 501 ?<", "12 14 501 ?<E", "12 12 -1 Z"])(
     "rejects malformed or foreign-group state: %j", source => {
       expect(() => isDarwinProcessGroupAlive(12, { kill: deny, readGroupSnapshot: () => source }))
         .toThrow("malformed process-group state");
@@ -32,7 +38,7 @@ describe("Darwin exact process-group liveness", () => {
   );
 
   it("retains the exact rejected observation and original EPERM without rereading", () => {
-    const readGroupSnapshot = vi.fn(() => "  12 12 501 ?sE\n13 12 501 Z");
+    const readGroupSnapshot = vi.fn(() => "  12 12 501 ?s\n13 12 501 Z");
     let caught: unknown;
     try {
       isDarwinProcessGroupAlive(12, { kill: deny, readGroupSnapshot });
@@ -41,7 +47,7 @@ describe("Darwin exact process-group liveness", () => {
       message: "Darwin returned malformed process-group state.",
       cause: denied,
       processGroupObservation: {
-        processGroupId: 12, row: "12 12 501 ?sE", rowTruncated: false,
+        processGroupId: 12, row: "12 12 501 ?s", rowTruncated: false,
         fieldCount: 4, rowCount: 2
       }
     });

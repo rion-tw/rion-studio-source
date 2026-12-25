@@ -21,6 +21,7 @@
     "e2e/desktop/support/compiled-macos-launcher-activation.ts",
     "e2e/desktop/support/native-application-actions.ts",
     "e2e/desktop/support/electron-driver.ts",
+    "e2e/desktop/support/electron-release-index.ts",
     "e2e/desktop/support/roleSessionMigrationInspection.ts",
     "e2e/desktop/support/windows-native-dialog.ts",
     "e2e/desktop/support/native-process-attribution.ts",

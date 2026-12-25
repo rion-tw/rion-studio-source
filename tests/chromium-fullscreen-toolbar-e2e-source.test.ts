@@ -48,7 +48,10 @@ describe("Chromium fullscreen-toolbar exact replacement", () => {
       "key code 3 using {control down, command down}"
     );
     expect(appKitUi).toMatch(
-      /movePointerToMacosFullscreenRevealEdge[\s\S]*?CGEvent\(mouseEventSource: source/u
+      /movePointerToMacosFullscreenRevealEdge[\s\S]*?"macos-pointer-input",\s+\["reveal-edge"/u
+    );
+    expect(await readFile("e2e/desktop/support/macos-pointer-input.swift", "utf8")).toMatch(
+      /case "reveal-edge":[\s\S]*?pointer\.move\(to: CGPoint\(x: edge\.x, y: edge\.y - 1\)\)/u
     );
     for (const id of [
       "CHROMIUM-MACOS-APPKIT-FULLSCREEN-TOOLBAR-012",

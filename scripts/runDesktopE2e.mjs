@@ -1023,6 +1023,13 @@ async function awaitElectronProcessExit(marker, phase) {
     }
   }
   if (process.platform !== "win32") return;
+  // Signal 0 reads the process's exit code. Electron has normally exited before
+  // its phase reports, so only a process that is still running costs a pwsh start.
+  try {
+    process.kill(marker.pid, 0);
+  } catch (error) {
+    if (error?.code === "ESRCH") return;
+  }
   const wait = await run("pwsh", [
     "-NoLogo",
     "-NoProfile",
@@ -1073,10 +1080,26 @@ try {
   if (requestedCommit && worktreeDirty) {
     throw new Error("Desktop E2E immutable-SHA validation requires a clean worktree");
   }
-  if (process.env.RION_STUDIO_E2E_SKIP_BUILD !== "1") {
-    const build = await run(node, [executionPlan.buildScriptPath]);
-    if (build.code !== 0) throw new Error(`Desktop E2E build failed (${build.code})`);
-  }
+  // Cargo compiles its last crates in sequence, so the Electron download and the
+  // native helpers overlap the build instead of following it. The run still
+  // waits for all three, and the require below rejects an incomplete download.
+  const preparations = await Promise.allSettled([
+    process.env.RION_STUDIO_E2E_SKIP_BUILD === "1"
+      ? { code: 0 }
+      : run(node, [executionPlan.buildScriptPath]),
+    process.platform === "darwin"
+      ? prepareDesktopE2eMacosNativeHelpers({
+          directory: resolve(artifactRoot, "native-helpers"),
+          sourceDirectory: resolve(root, "e2e/desktop/support")
+        })
+      : undefined,
+    ecsPrototypeProfile ? undefined : run(node, ["-e", 'require("electron")'])
+  ]);
+  const failedPreparation = preparations.find(({ status }) => status === "rejected");
+  if (failedPreparation) throw failedPreparation.reason;
+  const [build, nativeHelpers] = preparations.map(({ value }) => value);
+  if (build.code !== 0) throw new Error(`Desktop E2E build failed (${build.code})`);
+  nativeHelperDirectory = nativeHelpers;
   await access(binary);
   await verifyDesktopE2eBuild({
     driver: executionPlan.driver,
@@ -1088,10 +1111,6 @@ try {
     macosGameModeBundle = await createMacosGameModeDevelopmentBundle(
       selectedExecutable
     );
-    nativeHelperDirectory = await prepareDesktopE2eMacosNativeHelpers({
-      directory: resolve(artifactRoot, "native-helpers"),
-      sourceDirectory: resolve(root, "e2e/desktop/support")
-    });
   }
   fixture = await startFixture();
   for (const phase of phases) {

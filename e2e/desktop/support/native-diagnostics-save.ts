@@ -1,7 +1,5 @@
-import { execFile } from "node:child_process";
 import { isAbsolute } from "node:path";
-import { promisify } from "node:util";
-import { fileURLToPath } from "node:url";
+import { runCompiledMacosSwift } from "./compiled-macos-swift";
 import { runEncodedPowerShellJson } from "../../../scripts/encodedPowerShell.mjs";
 import { windowsNativeDialogDeclarations } from "./windows-native-dialog";
 import { windowsNativeTextInputDeclarations } from "./windows-native-text-input";
@@ -11,8 +9,8 @@ export async function saveVisibleDiagnostics(input: { platform: "macos" | "windo
     throw new Error("Diagnostics save requires its exact artifact path and application PID");
   }
   if (input.platform === "macos") {
-    await promisify(execFile)("/usr/bin/xcrun", ["swift", fileURLToPath(new URL("./macos-native-file-panel.swift", import.meta.url)),
-      String(input.processId), "save-file", input.path], { encoding: "utf8", timeout: 30_000 });
+    await runCompiledMacosSwift("macos-native-file-panel",
+      [String(input.processId), "save-file", input.path], 30_000);
     return;
   }
   await runEncodedPowerShellJson(String.raw`

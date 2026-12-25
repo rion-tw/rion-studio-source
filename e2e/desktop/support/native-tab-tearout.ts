@@ -1,15 +1,13 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { appendFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { browser } from "@wdio/globals";
+import { runCompiledMacosSwift } from "./compiled-macos-swift";
 import { runEncodedPowerShellJson } from "../../../scripts/encodedPowerShell.mjs";
 import { readMacosVisibleRuntimeTabPoint } from "./macos-appkit-ui";
 import { withWindowsRuntimeHost } from "./native-runtime-tabs";
 import { electronDesktopE2eFullscreenToolbarRuntime, electronDesktopE2eProbe } from "./electron-driver";
 import { focusVisibleMacosAppKitRuntime } from "./native-application-actions";
 import { focusWindowsRuntimeNativeWindow } from "./windows-runtime-foreground";
-const execute = promisify(execFile);
 export interface NativeDragPoint { x: number; y: number; nativeWindowHandle?: string }
 
 export async function nativeTabPoint(input: { platform: "macos" | "windows"; mainWindowHandle: string;
@@ -90,21 +88,8 @@ export async function nativeTabPointer(platform: "macos" | "windows", phase: "st
   from: NativeDragPoint, to: NativeDragPoint): Promise<void> {
   if (![from.x, from.y, to.x, to.y].every(Number.isFinite)) throw new Error("Invalid native drag path.");
   if (platform === "macos") {
-    await execute("/usr/bin/xcrun", ["swift", "-e", `
-import CoreGraphics
-import Foundation
-let source = CGEventSource(stateID: .hidSystemState)
-func post(_ type: CGEventType, _ x: Double, _ y: Double) {
- CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: CGPoint(x:x,y:y), mouseButton:.left)?.post(tap:.cghidEventTap)
-}
-${phase === "start" ? `post(.mouseMoved, ${from.x}, ${from.y}); post(.leftMouseDown, ${from.x}, ${from.y})` : ""}
-for step in 1...16 { let f = Double(step) / 16.0
- post(.leftMouseDragged, ${from.x} + (${to.x} - ${from.x}) * f, ${from.y} + (${to.y} - ${from.y}) * f)
- usleep(25_000)
-}
-${phase === "cancel" ? "CGEvent(keyboardEventSource: source, virtualKey: 53, keyDown: true)?.post(tap:.cghidEventTap); CGEvent(keyboardEventSource: source, virtualKey: 53, keyDown: false)?.post(tap:.cghidEventTap)" : ""}
-${phase === "end" || phase === "cancel" ? `post(.leftMouseUp, ${to.x}, ${to.y})` : ""}
-`], { timeout: 30_000 });
+    await runCompiledMacosSwift("macos-pointer-input",
+      [`tab-drag-${phase}`, ...[from.x, from.y, to.x, to.y].map(String)], 30_000);
     return;
   }
   await runEncodedPowerShellJson(String.raw`

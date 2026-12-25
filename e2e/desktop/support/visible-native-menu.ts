@@ -1,7 +1,5 @@
-import { execFile } from 'node:child_process';
-import { resolve } from 'node:path';
-import { promisify } from 'node:util';
 import { runEncodedPowerShellJson } from '../../../scripts/encodedPowerShell.mjs';
+import { runCompiledMacosSwift } from './compiled-macos-swift';
 
 const WINDOWS_MENU_SCRIPT = String.raw`
 [Console]::Error.WriteLine('extension-menu-stage: load-accessibility')
@@ -67,9 +65,9 @@ export async function actOnVisibleNativeMenu(input: Readonly<{
 }>): Promise<void> {
   const { cancel = false, label, platform, processId, siblingLabel = label } = input;
   if (platform === 'macos') {
-    await promisify(execFile)('/usr/bin/xcrun', ['swift', resolve(import.meta.dirname, 'macos-appkit-menu.swift'), JSON.stringify({
+    await runCompiledMacosSwift('macos-appkit-menu', [JSON.stringify({
       processId, cancel, actionLabels: [label], hideLabels: [siblingLabel], moveToNewWindowLabels: [siblingLabel]
-    })], { timeout: 15_000 });
+    })], 15_000);
     return;
   }
   try {

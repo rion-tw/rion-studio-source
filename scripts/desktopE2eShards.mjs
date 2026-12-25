@@ -10,11 +10,14 @@ const DEFAULT_PHASE_WEIGHT = 14;
 
 /**
  * Seconds per phase on the slower platform, measured from CI run 47622742327.
- * Phases near the default stay unlisted.
+ * Phases near the default stay unlisted. The first two were 377 and 299 seconds
+ * in that run, before their harness cost fell. Their values here are estimates:
+ * a local macOS comparison saved more, and Windows has not been measured. Replace
+ * them with the next CI measurement.
  */
 export const DESKTOP_E2E_PHASE_WEIGHTS = Object.freeze({
-  "chromium-workspace-gap-dividers-seed": 377,
-  "chromium-tabs-visible-seed": 299,
+  "chromium-workspace-gap-dividers-seed": 248,
+  "chromium-tabs-visible-seed": 215,
   "chromium-macro-cutover-keyboard": 91,
   "chromium-tab-tearout": 77,
   "chromium-system-settings": 74,

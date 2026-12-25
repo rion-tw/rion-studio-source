@@ -8,6 +8,7 @@ import { exerciseMixedWorkspaceTearout } from "./chromium-tab-tearout-workspace"
 import { exerciseVisibleTabTearout } from "./chromium-tab-tearout";
 import { exerciseLauncherDuringLoading } from "./chromium-launcher-loading";
 import { runTabFocusRegression } from "./chromium-tab-content-focus-setup";
+import { captureLaunchDiagnostic } from "./chromium-launch-diagnostic";
 import { expectLoadingTabPresentation, expectReadyTabAboveLoadingSibling, resizeReadyTabWhileSiblingLoads } from "./chromium-loading-tab-evidence";
 import { leaveLaunchInBackground } from "../support/launch-foreground";
 import { $, browser, expect } from "@wdio/globals";
@@ -93,7 +94,6 @@ const ROLE_DEFINITIONS = [
 const SOURCE_ROLE_DEFINITIONS = ROLE_DEFINITIONS.slice(0, 3);
 
 type Platform = "macos" | "windows";
-const launchDiagnostics: unknown[] = [];
 const topologyObservations: unknown[] = [];
 
 function required(name: string): string {
@@ -152,37 +152,6 @@ function launchUrl(fixtureId: string): string {
   const url = new URL(`/role/${fixtureId}`, required("RION_STUDIO_E2E_FIXTURE_ORIGIN"));
   url.searchParams.set("mode", "observe");
   return url.href;
-}
-
-async function captureLaunchDiagnostic(
-  stage: string,
-  role: Role,
-  gameWindow: GameWindow
-): Promise<void> {
-  const [runtime, statuses, probe, native, shellErrors, bodyText] = await Promise.all([
-    rendererCall("getEmbeddedRuntimeState"),
-    rendererCall("listRoleStatuses"),
-    electronDesktopE2eProbe(),
-    electronDesktopE2eGameWindowRuntime(gameWindow.id).catch((error: unknown) => ({
-      error: error instanceof Error ? error.message : String(error)
-    })),
-    runtimeTabShellErrors(),
-    $("body").getText()
-  ]);
-  launchDiagnostics.push({
-    bodyText,
-    native,
-    probe,
-    roleId: role.id,
-    runtime,
-    shellErrors,
-    stage,
-    statuses
-  });
-  await writeFile(
-    resolve(required("RION_STUDIO_E2E_ARTIFACT_DIR"), "chromium-tabs-launch-diagnostics.json"),
-    `${JSON.stringify(launchDiagnostics, null, 2)}\n`
-  );
 }
 
 async function createGameWindowThroughVisibleUi(name: string): Promise<GameWindow> {
@@ -320,7 +289,8 @@ async function launchRoleIntoWindow(
   role: Role,
   gameWindow: GameWindow,
   loading?: Readonly<{ mainWindowHandle: string; platform: Platform; externalForeground?: boolean; afterLoadingTabClose?: () => Promise<void>; duringLoading?: () => Promise<void>; previousTab?: { id: string; name: string } }>,
-  afterSubmit?: () => Promise<void>
+  afterSubmit?: (submitSequence: number) => Promise<void>,
+  targetProjectionHeld = false
 ): Promise<string> {
   await openSection("Home", "/dashboard");
   await $("[data-testid='quick-access-trigger']").click();
@@ -336,7 +306,8 @@ async function launchRoleIntoWindow(
     `[data-testid='quick-access-destination-option-window-${gameWindow.id}']`
   );
   await savedWindow.waitForClickable({ timeout: 10_000 });
-  await captureLaunchDiagnostic("before-visible-destination-click", role, gameWindow);
+  await captureLaunchDiagnostic("before-visible-destination-click", role, gameWindow,
+    targetProjectionHeld);
   const priorTabIds = new Set((await rendererCall("getEmbeddedRuntimeState")).tabs
     .filter(tab => tab.windowId === gameWindow.id).map(tab => tab.id));
   const afterSequence = await fixtureCursor();
@@ -344,7 +315,7 @@ async function launchRoleIntoWindow(
   const processId = loading ? (await electronDesktopE2eProbe()).processId : undefined;
   if (loading) await fixtureRequest("/api/gate", { roleId: fixtureId });
   await savedWindow.click();
-  await afterSubmit?.();
+  await afterSubmit?.(afterSequence);
   if (!loading) await captureLaunchDiagnostic("after-visible-destination-click", role, gameWindow);
 
   let tabId: string | undefined;
@@ -1074,7 +1045,6 @@ async function launchWithPendingTargetProjection(input: Readonly<{
 }>, gameWindow: GameWindow, targetWindow: GameWindow, roles: readonly Role[], tabIds: readonly string[], independentTabId: string): Promise<string> {
   await clickVisibleRuntimeTab({ ...input, tabId: tabIds[0]!, tabName: roles[0]!.name });
   const projectionGateId = `target-projection-${gameWindow.id}`;
-  const projectionCursor = await fixtureCursor();
   await fixtureRequest("/api/gate", { roleId: projectionGateId });
   await writeFile(resolve(required("RION_STUDIO_E2E_ARTIFACT_DIR"), "target-projection-gate.json"), JSON.stringify({ windowId: gameWindow.id }));
   try {
@@ -1082,15 +1052,16 @@ async function launchWithPendingTargetProjection(input: Readonly<{
     const waiting = await fetch(`${required("RION_STUDIO_E2E_FIXTURE_ORIGIN")}/api/gates/${projectionGateId}/waiting`,
       { signal: AbortSignal.timeout(30_000) });
     expect(waiting.ok).toBe(true);
-    return await launchRoleIntoWindow(roles[2]!, gameWindow, undefined, async () => {
-      await waitFixtureEvent({ afterSequence: projectionCursor, roleId: projectionGateId,
+    return await launchRoleIntoWindow(roles[2]!, gameWindow, undefined, async submitSequence => {
+      // Only the submitted launch itself may report that it is waiting.
+      await waitFixtureEvent({ afterSequence: submitSequence, roleId: projectionGateId,
         kind: "launch-waiting-for-target-projection" });
       expect((await currentRuntime(gameWindow.id)).tabs.some(tab => tab.sourceId === roles[2]!.id)).toBe(false);
       await clickVisibleRuntimeTab({ ...input, tabId: independentTabId!, tabName: roles[3]!.name });
       await expectExactNativeTopology({ activeTabId: independentTabId!, gameWindow: targetWindow,
         orderedTabIds: [independentTabId!], platform: input.platform });
       await fixtureRequest("/api/release", { roleId: projectionGateId });
-    });
+    }, true);
   } finally { await fixtureRequest("/api/release", { roleId: projectionGateId }); }
 }
 

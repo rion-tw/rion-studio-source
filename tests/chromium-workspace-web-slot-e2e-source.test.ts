@@ -82,11 +82,15 @@ describe("Chromium mixed Workspace Web exact replacement", () => {
     expect(appKitPointer).toContain("await browser.waitUntil(async () =>");
     expect(await readFile("e2e/desktop/support/macos-native-focus.swift", "utf8"))
       .toContain("AXUIElementPerformAction(target, kAXRaiseAction as CFString)");
-    expect(appKitPointer).toContain("AXUIElementCopyElementAtPosition(");
+    expect(appKitPointer).toContain('runCompiledMacosSwift("macos-divider-hit-test"');
+    expect(await source("e2e/desktop/support/macos-divider-hit-test.swift"))
+      .toContain("AXUIElementCopyElementAtPosition(");
     expect(appKitPointer).toContain('hitProcessId !== processId');
     expect(appKitPointer).toContain("hitWindowIdentifier !== exactWindowIdentifier");
-    expect(appKitPointer).toContain("CGEvent(mouseEventSource: source");
-    expect(appKitPointer).toContain(".leftMouseDragged");
+    expect(appKitPointer).toContain("await dragMacosNativeDivider({ startX, startY, endX, endY,");
+    const dividerDrag = await source("e2e/desktop/support/macos-divider-drag.swift");
+    expect(dividerDrag).toContain("CGEvent(mouseEventSource: source");
+    expect(dividerDrag).toContain(".leftMouseDragged");
     expect(appKitLifecycle).toContain(
       "addLocalMonitorForEventsMatchingMask:"
     );

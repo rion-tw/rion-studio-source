@@ -1,9 +1,9 @@
+import { runCompiledMacosSwift } from "./compiled-macos-swift";
 import { dragMacosNativeDivider } from "./macos-native-divider-input";
 import { readMacosNativeWindowGeometry } from "./macos-native-window-controls";
 import { focusVisibleMacosAppKitRuntime } from "./native-application-actions";
 import { resolveMacosNativeTabPoint } from "./macos-native-tab-geometry";
 import { execFile } from "node:child_process";
-import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import {
@@ -102,26 +102,8 @@ export async function clickMacosVisibleRoleControl(
     windowId, roleId, point, surfaceBounds: surface.bounds,
     windowGeometry, nativeFrameInsetY, clickX, clickY
   }));
-  const script = `
-import CoreGraphics
-import Foundation
-guard let source = CGEventSource(stateID: .hidSystemState) else {
-  fatalError("system pointer source unavailable")
-}
-let point = CGPoint(x: ${clickX}, y: ${clickY})
-CGEvent(mouseEventSource: source, mouseType: .mouseMoved,
-  mouseCursorPosition: point, mouseButton: .${button})?.post(tap: .cghidEventTap)
-usleep(50_000)
-CGEvent(mouseEventSource: source, mouseType: .${button}MouseDown,
-  mouseCursorPosition: point, mouseButton: .${button})?.post(tap: .cghidEventTap)
-CGEvent(mouseEventSource: source, mouseType: .${button}MouseUp,
-  mouseCursorPosition: point, mouseButton: .${button})?.post(tap: .cghidEventTap)
-usleep(100_000)
-`;
-  await executeFile("/usr/bin/xcrun", ["swift", "-e", script], {
-    encoding: "utf8",
-    timeout: 30_000
-  });
+  await runCompiledMacosSwift("macos-pointer-input",
+    [`${button}-click`, String(clickX), String(clickY)], 30_000);
 }
 
 /** Presses the visible green AppKit fullscreen traffic-light control. */
@@ -183,38 +165,8 @@ export async function movePointerToMacosRuntimeContent(
   const geometry = await focusedNativeWindowGeometry(probe.processId, windowId);
   const pointX = geometry.x + Math.round(geometry.width * 0.5);
   const pointY = geometry.y + Math.round(geometry.height * 0.65);
-  const script = `
-import CoreGraphics
-import Foundation
-guard let source = CGEventSource(stateID: .hidSystemState) else {
-  fatalError("system pointer source unavailable")
-}
-let point = CGPoint(x: ${pointX}, y: ${pointY})
-let start = CGEvent(source: nil)!.location
-var previous = start
-for step in 1...12 {
-  let progress = CGFloat(step) / 12.0
-  let next = CGPoint(x: start.x + (point.x - start.x) * progress,
-                     y: start.y + (point.y - start.y) * progress)
-  let event = CGEvent(mouseEventSource: source, mouseType: .mouseMoved,
-    mouseCursorPosition: next, mouseButton: .left)!
-  event.flags = []
-  event.setIntegerValueField(.mouseEventDeltaX, value: Int64(next.x - previous.x))
-  event.setIntegerValueField(.mouseEventDeltaY, value: Int64(next.y - previous.y))
-  event.post(tap: .cghidEventTap)
-  previous = next
-  usleep(40_000)
-}
-usleep(100_000)
-guard let settled = CGEvent(source: nil)?.location,
-      abs(settled.x - point.x) <= 2, abs(settled.y - point.y) <= 2 else {
-  fatalError("system pointer missed the exact AppKit content target")
-}
-`;
-  await executeFile("/usr/bin/xcrun", ["swift", "-e", script], {
-    encoding: "utf8",
-    timeout: 30_000
-  });
+  await runCompiledMacosSwift("macos-pointer-input",
+    ["glide", String(pointX), String(pointY)], 30_000);
 }
 
 /** Pushes the real system pointer into the exact AppKit fullscreen display edge. */
@@ -244,51 +196,15 @@ export async function movePointerToMacosFullscreenRevealEdge(
   const x = bounds.x + Math.round(bounds.width * 0.25);
   const startY = bounds.y + 96;
   const edgeY = bounds.y;
-  const script = `
-import CoreGraphics
-import Foundation
-guard let source = CGEventSource(stateID: .hidSystemState) else {
-  fatalError("system pointer source unavailable")
-}
-let start = CGPoint(x: ${x}, y: ${startY})
-let edge = CGPoint(x: ${x}, y: ${edgeY})
-var previous = CGEvent(source: nil)!.location
-func move(_ point: CGPoint) {
-  let event = CGEvent(mouseEventSource: source, mouseType: .mouseMoved,
-    mouseCursorPosition: point, mouseButton: .left)!
-  event.flags = []
-  event.setIntegerValueField(.mouseEventDeltaX, value: Int64(point.x - previous.x))
-  event.setIntegerValueField(.mouseEventDeltaY, value: Int64(point.y - previous.y))
-  event.post(tap: .cghidEventTap)
-  previous = point
-}
-move(start)
-usleep(100_000)
-for step in 1...12 {
-  let progress = CGFloat(step) / 12.0
-  move(CGPoint(x: edge.x, y: start.y + (edge.y - start.y) * progress))
-  usleep(40_000)
-}
-for _ in 1...3 {
-  move(CGPoint(x: edge.x, y: edge.y - 1))
-  usleep(200_000)
-}
-guard let settled = CGEvent(source: nil)?.location else {
-  fatalError("system pointer readback unavailable")
-}
-print("\\(settled.x),\\(settled.y)")
-`;
-  const result = await executeFile("/usr/bin/xcrun", ["swift", "-e", script], {
-    encoding: "utf8",
-    timeout: 30_000
-  });
-  const settled = result.stdout.trim().split(",").map(Number);
+  const result = await runCompiledMacosSwift("macos-pointer-input",
+    ["reveal-edge", String(x), String(startY), String(edgeY)], 30_000);
+  const settled = result.trim().split(",").map(Number);
   if (
     settled.length !== 2 || settled.some((value) => !Number.isFinite(value)) ||
     Math.abs(settled[0]! - x) > 2 || Math.abs(settled[1]! - edgeY) > 2
   ) {
     throw new Error(
-      `The system pointer missed the exact AppKit reveal edge (${result.stdout.trim()})`
+      `The system pointer missed the exact AppKit reveal edge (${result.trim()})`
     );
   }
 }
@@ -312,11 +228,8 @@ export async function dragMacosVisibleWorkspaceDivider(
   let pendingDiagnostic = "";
   try {
     await browser.waitUntil(async () => {
-      const result = await executeFile("/usr/bin/xcrun", [
-        "swift", resolve(import.meta.dirname, "macos-native-divider-geometry.swift"),
-        processId, windowId, axis, String(dividerIndex)
-      ], { encoding: "utf8", timeout: 10_000 });
-      const candidate = result.stdout.trim();
+      const candidate = (await runCompiledMacosSwift("macos-native-divider-geometry",
+        [processId, windowId, axis, String(dividerIndex)], 10_000)).trim();
       if (candidate.startsWith("PENDING|")) {
         pendingDiagnostic = candidate;
         return false;
@@ -364,74 +277,10 @@ export async function dragMacosVisibleWorkspaceDivider(
   const startY = values[1]! + values[3]! * (axis === "vertical" ? 0.25 : 0.5);
   const endX = startX + (axis === "vertical" ? deltaScreenPixels : 0);
   const endY = startY + (axis === "horizontal" ? deltaScreenPixels : 0);
-  const hitTestScript = `
-import ApplicationServices
-import Foundation
-func stringAttribute(_ element: AXUIElement, _ attribute: String) -> String {
-  var value: CFTypeRef?
-  guard AXUIElementCopyAttributeValue(
-    element, attribute as CFString, &value
-  ) == .success else { return "" }
-  return value as? String ?? ""
-}
-func elementAttribute(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
-  var value: CFTypeRef?
-  guard AXUIElementCopyAttributeValue(
-    element, attribute as CFString, &value
-  ) == .success else { return nil }
-  return (value as! AXUIElement)
-}
-func childrenSummary(_ element: AXUIElement) -> String {
-  var value: CFTypeRef?
-  guard AXUIElementCopyAttributeValue(
-    element, kAXChildrenAttribute as CFString, &value
-  ) == .success, let children = value as? [AXUIElement] else { return "" }
-  return children.prefix(16).map {
-    stringAttribute($0, kAXRoleAttribute) + ":" +
-    stringAttribute($0, kAXDescriptionAttribute)
-  }.joined(separator: ";")
-}
-func ancestorWindowIdentifier(_ element: AXUIElement) -> String {
-  var current: AXUIElement? = element
-  for _ in 0..<64 {
-    guard let candidate = current else { return "" }
-    if stringAttribute(candidate, kAXRoleAttribute) == "AXWindow" {
-      return stringAttribute(candidate, kAXIdentifierAttribute)
-    }
-    current = elementAttribute(candidate, kAXParentAttribute)
-  }
-  return ""
-}
-let systemWide = AXUIElementCreateSystemWide()
-var hit: AXUIElement?
-let result = AXUIElementCopyElementAtPosition(
-  systemWide, Float(${startX}), Float(${startY}), &hit
-)
-guard result == .success, let hit else {
-  print("0\\t\\t\\t\\(result.rawValue)")
-  exit(2)
-}
-var processId: pid_t = 0
-AXUIElementGetPid(hit, &processId)
-let parent = elementAttribute(hit, kAXParentAttribute)
-let grandparent = parent.flatMap { elementAttribute($0, kAXParentAttribute) }
-print(
-  "\\(processId)\\t" + stringAttribute(hit, kAXRoleAttribute) + "\\t" +
-  stringAttribute(hit, kAXDescriptionAttribute) + "\\t\\(result.rawValue)\\t" +
-  childrenSummary(hit) + "\\t" +
-  (parent.map { stringAttribute($0, kAXRoleAttribute) + ":" +
-    stringAttribute($0, kAXDescriptionAttribute) } ?? "") + "\\t" +
-  (grandparent.map { stringAttribute($0, kAXRoleAttribute) + ":" +
-    stringAttribute($0, kAXDescriptionAttribute) } ?? "") + "\\t" +
-  ancestorWindowIdentifier(hit)
-)
-`;
-  const hitTest = await executeFile("/usr/bin/xcrun", ["swift", "-e", hitTestScript], {
-    encoding: "utf8",
-    timeout: 30_000
-  });
+  const hitTest = await runCompiledMacosSwift("macos-divider-hit-test",
+    [String(startX), String(startY)], 30_000);
   const [hitProcessId, hitRole, hitDescription, , hitChildren, hitParent,
-    hitGrandparent, hitWindowIdentifier] = hitTest.stdout.trim().split("\t");
+    hitGrandparent, hitWindowIdentifier] = hitTest.trim().split("\t");
   const expectedDescription = axis === "vertical"
     ? "Resize workspace columns"
     : "Resize workspace rows";
@@ -526,33 +375,8 @@ export async function dragMacosVisibleRuntimeTab(input: Readonly<{
     ? targetLeft + targetInset
     : targetRight - targetInset;
   const endY = tabScreenCenterY;
-  const script = `
-import CoreGraphics
-import Foundation
-let source = CGEventSource(stateID: .hidSystemState)
-let start = CGPoint(x: ${startX}, y: ${startY})
-let end = CGPoint(x: ${endX}, y: ${endY})
-CGEvent(mouseEventSource: source, mouseType: .mouseMoved,
-  mouseCursorPosition: start, mouseButton: .left)?.post(tap: .cghidEventTap)
-CGEvent(mouseEventSource: source, mouseType: .leftMouseDown,
-  mouseCursorPosition: start, mouseButton: .left)?.post(tap: .cghidEventTap)
-for step in 1...12 {
-  let progress = CGFloat(step) / 12.0
-  let point = CGPoint(
-    x: start.x + (end.x - start.x) * progress,
-    y: start.y + (end.y - start.y) * progress
-  )
-  CGEvent(mouseEventSource: source, mouseType: .leftMouseDragged,
-    mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
-  usleep(25_000)
-}
-CGEvent(mouseEventSource: source, mouseType: .leftMouseUp,
-  mouseCursorPosition: end, mouseButton: .left)?.post(tap: .cghidEventTap)
-`;
-  await executeFile("/usr/bin/xcrun", ["swift", "-e", script], {
-    encoding: "utf8",
-    timeout: 30_000
-  });
+  await runCompiledMacosSwift("macos-pointer-input",
+    ["tab-reorder", startX, startY, endX, endY].map(String), 30_000);
 }
 
 const TAB_MENU_LABELS = Object.freeze({
@@ -639,23 +463,8 @@ export async function selectMacosVisibleRuntimeTabMenuAction(input: Readonly<{
   const processId = String((await electronDesktopE2eProbe()).processId);
   await focusVisibleMacosAppKitRuntime({ processId: Number(processId), windowId: input.windowId });
   const { x: clickX, y: clickY } = await readMacosVisibleRuntimeTabPoint(input);
-  const rightClickScript = `
-import CoreGraphics
-import Foundation
-let source = CGEventSource(stateID: .hidSystemState)
-let point = CGPoint(x: ${clickX}, y: ${clickY})
-CGEvent(mouseEventSource: source, mouseType: .mouseMoved,
-  mouseCursorPosition: point, mouseButton: .right)?.post(tap: .cghidEventTap)
-CGEvent(mouseEventSource: source, mouseType: .rightMouseDown,
-  mouseCursorPosition: point, mouseButton: .right)?.post(tap: .cghidEventTap)
-usleep(25_000)
-CGEvent(mouseEventSource: source, mouseType: .rightMouseUp,
-  mouseCursorPosition: point, mouseButton: .right)?.post(tap: .cghidEventTap)
-`;
-  await executeFile("/usr/bin/xcrun", ["swift", "-e", rightClickScript], {
-    encoding: "utf8",
-    timeout: 30_000
-  });
+  await runCompiledMacosSwift("macos-pointer-input",
+    ["context-click", String(clickX), String(clickY)], 30_000);
   const labels = TAB_MENU_LABELS[input.language ?? "en"];
   const selectionInput = JSON.stringify({
     actionLabels: [labels[input.action]],
@@ -664,11 +473,7 @@ CGEvent(mouseEventSource: source, mouseType: .rightMouseUp,
     processId: Number(processId),
     targetWindowName: input.targetWindowName ?? null
   });
-  await executeFile("/usr/bin/xcrun", [
-    "swift",
-    resolve(import.meta.dirname, "macos-appkit-menu.swift"),
-    selectionInput
-  ], { encoding: "utf8", timeout: 10_000 });
+  await runCompiledMacosSwift("macos-appkit-menu", [selectionInput], 10_000);
 }
 
 /** Presses the retained AppKit `+` control and selects one scoped source. */
@@ -686,18 +491,15 @@ export async function selectMacosVisibleRuntimeLauncherRole(input: Readonly<{
     processId,
     windowId: input.windowId
   });
-  const runPhase = async (phase: "open" | "select" | "complete") => executeFile("/usr/bin/xcrun", [
-    "swift",
-    resolve(import.meta.dirname, "macos-appkit-launcher-menu.swift"),
-    JSON.stringify({
+  const runPhase = (phase: "open" | "select" | "complete") =>
+    runCompiledMacosSwift("macos-appkit-launcher-menu", [JSON.stringify({
       phase,
       actionLabel: input.roleName,
       groupLabel: LAUNCHER_ROLE_LABELS[input.language ?? "en"],
       launcherLabel: APPKIT_LAUNCHER_LABELS[input.language ?? "en"],
       processId,
       windowId: input.windowId
-    })
-  ], { encoding: "utf8", timeout: 15_000 });
+    })], 15_000);
   if (input.afterOpen) {
     await runPhase("open");
     await input.afterOpen();

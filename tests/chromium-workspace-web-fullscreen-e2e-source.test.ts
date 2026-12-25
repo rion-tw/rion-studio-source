@@ -178,8 +178,9 @@ describe("Chromium Workspace Web contained-fullscreen exact replacement", () => 
     expect(nativeTerminal).toBeGreaterThan(deferredClose);
     expect(transportCancellation).toBeGreaterThan(nativeTerminal);
     expect(spec).toContain("popupParentBeforeOpen = await electronDesktopE2eWorkspaceWebRuntime(");
-    expect(nativeTabs).toContain("let flags: CGEventFlags = ${shift");
-    expect(nativeTabs).toContain("[.maskShift]");
+    expect(nativeTabs).toContain('shift ? "tab-shift-click"');
+    expect(await source("e2e/desktop/support/macos-pointer-input.swift"))
+      .toContain('let flags: CGEventFlags = gesture == "tab-shift-click" ? [.maskShift] : []');
     expect(nativeUpload).not.toContain("System.Windows.Automation");
     expect(spec).toContain("isTrusted: true");
     expect(spec).toContain('"shift"');
@@ -222,7 +223,7 @@ describe("Chromium Workspace Web contained-fullscreen exact replacement", () => 
       'perform action "AXRaise"',
       'resolve(homedir(), "RionE2E-")',
       "await link(fixturePath, stagedFixturePath)",
-      'new URL("./macos-native-file-panel.swift", import.meta.url)',
+      'runCompiledMacosSwift("macos-native-file-panel"',
       '"select-directory"',
       'actionNames(current).contains("AXOpen")',
       'AXUIElementPerformAction(target, "AXOpen" as CFString)',

@@ -82,6 +82,11 @@ export async function verifyWorkspaceWebNavigation(input: {
     await expect($("#location-form")).toHaveAttribute("data-state", "failed");
     await expect($("nav")).toHaveAttribute("aria-busy", "false");
   });
+  // The toolbar reports the network failure before Chromium ends that navigation.
+  // A reload requested in between does not request the failed address again.
+  await browser.waitUntil(async () => browser.electron.execute(
+    (electron, id) => electron.webContents.fromId(id)?.isLoading() === false, contentId
+  ), { timeout: 15_000, timeoutMsg: "The failed Web navigation did not end" });
   const retryCursor = await fixtureCursor();
   await withChrome(async () => {
     await $("#reload").click();

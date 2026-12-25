@@ -1,14 +1,9 @@
 import { browser } from "@wdio/globals";
 import type {} from "@wdio/electron-service";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 
 import { runEncodedPowerShellJson } from "../../../scripts/encodedPowerShell.mjs";
+import { runCompiledMacosSwift } from "./compiled-macos-swift";
 
-const MACOS_KEYS = {
-  closeWindow: { code: 13, flags: ".maskCommand" },
-  escape: { code: 53, flags: "[]" }
-} as const;
 const WINDOWS_KEYS = { closeWindow: "^w", escape: "{ESC}" } as const;
 
 /**
@@ -28,18 +23,7 @@ export async function pressKeyInFocusedWindow(input: Readonly<{
     timeout: 10_000, timeoutMsg: `The window "${title}" has no keyboard focus`
   });
   if (platform === "macos") {
-    const { code, flags } = MACOS_KEYS[key];
-    await promisify(execFile)("/usr/bin/xcrun", ["swift", "-e", `
-import AppKit
-guard NSWorkspace.shared.frontmostApplication?.processIdentifier == ${processId},
-  let source = CGEventSource(stateID: .hidSystemState) else { fatalError("The app is not in front") }
-for down in [true, false] {
-  let event = CGEvent(keyboardEventSource: source, virtualKey: ${code}, keyDown: down)!
-  event.flags = ${flags}
-  event.post(tap: .cghidEventTap)
-  usleep(20_000)
-}
-`], { timeout: 30_000 });
+    await runCompiledMacosSwift("macos-focused-window-key", [String(processId), key], 30_000);
     return;
   }
   await runEncodedPowerShellJson(String.raw`

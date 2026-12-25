@@ -4,16 +4,13 @@ import { link, mkdtemp, rmdir, stat, unlink, writeFile } from "node:fs/promises"
 import { homedir } from "node:os";
 import { basename, isAbsolute, resolve } from "node:path";
 import { promisify } from "node:util";
-import { fileURLToPath } from "node:url";
 
+import { runCompiledMacosSwift } from "./compiled-macos-swift";
 import { runEncodedPowerShellJson } from "../../../scripts/encodedPowerShell.mjs";
 
 import { windowsNativeDialogDeclarations } from "./windows-native-dialog";
 
 const executeFile = promisify(execFile);
-const macosNativeFilePanelScript = fileURLToPath(
-  new URL("./macos-native-file-panel.swift", import.meta.url)
-);
 
 const FIXTURE_FILE_NAME = "rion-e2e.txt";
 const FIXTURE_SOURCE = "Rion Studio Chromium visible file-upload parity fixture.\n";
@@ -128,13 +125,8 @@ async function selectMacosFile(
     await rmdir(stagingDirectory);
   };
   try {
-    await executeFile("/usr/bin/xcrun", [
-      "swift",
-      macosNativeFilePanelScript,
-      String(processId),
-      "select-directory",
-      stagedFixturePath
-    ], { encoding: "utf8", timeout: 15_000 });
+    await runCompiledMacosSwift("macos-native-file-panel",
+      [String(processId), "select-directory", stagedFixturePath], 15_000);
     return Object.freeze({ cleanup });
   } catch {
     // Older AppKit accessibility trees can omit the Go to Folder sheet. The

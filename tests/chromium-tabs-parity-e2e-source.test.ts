@@ -38,6 +38,11 @@ describe("Chromium native tab exact replacements", () => {
       expect(spec).toContain(marker);
     }
     expect(spec).not.toContain("runtimeUiAction(");
+    // An owner read of the window whose projection the journey holds would
+    // report the launch's wait on its own and block until the script timeout.
+    expect(await source("e2e/desktop/specs/chromium-launch-diagnostic.ts"))
+      .toMatch(/targetProjectionHeld\s*\? \{ omitted: /u);
+    expect(spec).toContain("await waitFixtureEvent({ afterSequence: submitSequence, roleId: projectionGateId,");
     // The one-shot sender could exit before the WindowServer delivered KeyY.
     expect(spec).toContain('withVisibleMacosRoleKeyReceipt({ code: "KeyY"');
     expect(spec).not.toContain("pressVisibleMacosRoleKey");
@@ -50,8 +55,12 @@ describe("Chromium native tab exact replacements", () => {
     expect(closeTab).toContain("await focusVisibleMacosAppKitRuntime({ processId, windowId });");
     expect(closeTab).toContain("await clickMacosScreenPoint(evidence.x, evidence.y, false, true)");
     expect(helper).toContain("await clickMacosScreenPoint(point.x, point.y)");
-    expect(helper).toContain(".leftMouseDown");
-    expect(helper).toContain(".leftMouseUp");
+    expect(helper).toContain(
+      'const gesture = revealCloseSlot ? "tab-close-click" : shift ? "tab-shift-click" : "tab-click"'
+    );
+    const nativePointer = await source("e2e/desktop/support/macos-pointer-input.swift");
+    expect(nativePointer).toContain("post(.leftMouseDown, point, flags: flags)");
+    expect(nativePointer).toContain("post(.leftMouseUp, point, flags: flags)");
     expect(helper).toContain("waitForFocusedMacosAppKitRuntime({ processId, windowId, runtimeTabName: tabName })");
     const nativeFocus = await source(
       "e2e/desktop/support/macos-native-focus.swift"
@@ -117,7 +126,9 @@ describe("Chromium native tab exact replacements", () => {
     expect(appKitHelper).not.toContain(
       "set runtimeElements to entire contents of targetWindow"
     );
-    expect(appKitHelper).toContain("CGEvent(mouseEventSource: source");
+    expect(appKitHelper).toContain('["tab-reorder", startX, startY, endX, endY]');
+    expect(appKitHelper).toContain('["context-click", String(clickX), String(clickY)]');
+    expect(nativePointer).toContain("CGEvent(mouseEventSource: source");
     expect(helper).toContain('.down("right")');
     expect(helper).toContain("readVisibleWindowsRuntimeHostLayout");
     expect(helper).toContain("resizeVisibleWindowsRuntimeWindow");

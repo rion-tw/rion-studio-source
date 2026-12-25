@@ -1,3 +1,4 @@
+import { runCompiledMacosSwift } from "./compiled-macos-swift";
 import { selectWindowsNativeMenuItem } from "./windows-native-menu";
 import { resizeWorkspaceWindow } from "./workspace-window-resize";
 import { runtimeTabMenuLabels } from "../../../src/shared/runtimeTabMenuLabels";
@@ -15,7 +16,6 @@ import { pressWindowsRuntimeWindowControl } from "./windows-runtime-window-contr
 import { $, browser } from "@wdio/globals";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { resolve } from "node:path";
 
 import { runEncodedPowerShellJson } from "../../../scripts/encodedPowerShell.mjs";
 import {
@@ -135,34 +135,8 @@ async function clickMacosScreenPoint(
   if (!Number.isFinite(x) || !Number.isFinite(y)) {
     throw new Error("The exact AppKit click point is invalid");
   }
-  const script = `
-import CoreGraphics
-import Foundation
-guard let source = CGEventSource(stateID: .hidSystemState) else {
-  fatalError("system pointer source unavailable")
-}
-let point = CGPoint(x: ${x}, y: ${y})
-let flags: CGEventFlags = ${shift ? "[.maskShift]" : "[]"}
-func post(_ event: CGEvent?) {
-  event?.flags = flags
-  event?.post(tap: .cghidEventTap)
-}
-${revealCloseSlot ? `post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved,
-  mouseCursorPosition: CGPoint(x: ${x} - 40, y: ${y}), mouseButton: .left))
-usleep(50_000)` : ""}
-post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved,
-  mouseCursorPosition: point, mouseButton: .left))
-usleep(${revealCloseSlot ? "250_000" : "50_000"})
-post(CGEvent(mouseEventSource: source, mouseType: .leftMouseDown,
-  mouseCursorPosition: point, mouseButton: .left))
-post(CGEvent(mouseEventSource: source, mouseType: .leftMouseUp,
-  mouseCursorPosition: point, mouseButton: .left))
-usleep(100_000)
-`;
-  await executeFile("/usr/bin/xcrun", ["swift", "-e", script], {
-    encoding: "utf8",
-    timeout: 30_000
-  });
+  const gesture = revealCloseSlot ? "tab-close-click" : shift ? "tab-shift-click" : "tab-click";
+  await runCompiledMacosSwift("macos-pointer-input", [gesture, String(x), String(y)], 30_000);
 }
 
 /** Shift-clicks one visible screen point after its AppKit owner was focused. */
@@ -314,9 +288,7 @@ async function closeMacosAppKitWindow(windowId?: string, tabName?: string): Prom
     windowId = candidates[0]!;
   }
   await focusVisibleMacosAppKitRuntime({ processId, windowId });
-  await executeFile("/usr/bin/xcrun", [
-    "swift", resolve("e2e/desktop/support/macos-native-window-close.swift"), String(processId), windowId
-  ], { encoding: "utf8", timeout: 10_000 });
+  await runCompiledMacosSwift("macos-native-window-close", [String(processId), windowId], 10_000);
 }
 
 async function readVisibleWindowsRuntimeTabPoint(tabId: string, expectedWindowId?: string) {

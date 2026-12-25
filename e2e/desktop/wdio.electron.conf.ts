@@ -7,6 +7,7 @@ import type {} from "@wdio/electron-service";
 
 import { desktopE2eSpecForPhase } from "./phaseSpecs";
 import { requestElectronDesktopE2eClose, electronDesktopE2eProbe } from "./support/electron-driver";
+import { refuseElectronReleaseIndexDownload } from "./support/electron-release-index";
 import { electronLauncherWindowHandle } from "./support/window-target";
 import { focusWindowsLauncherForVisibleLaunch } from "./support/windows-launcher-foreground";
 import { prepareMacosNativeFocus } from "./support/compiled-macos-native-focus";
@@ -28,6 +29,7 @@ const userDataDir = packaged
   ? required("RION_STUDIO_E2E_CHROMIUM_USER_DATA_DIR")
   : required("RION_STUDIO_USER_DATA_DIR");
 await mkdir(resolve(artifactDir, "screenshots"), { recursive: true });
+refuseElectronReleaseIndexDownload();
 
 const electronApplication = packaged
   ? {

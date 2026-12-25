@@ -5,7 +5,8 @@ import type { TrustedInputTerminalEvidenceRecord } from "../../../src/shared/gen
 import { electronDesktopE2eProbe, electronDesktopE2eTrustedInputRuntime } from "../support/electron-driver";
 import { fixtureCursor, fixtureEvents, fixtureState } from "../support/fixture";
 import { modifierReleaseFault } from "../support/modifier-release-fault";
-import { pressVisibleMacosRoleKey, pressVisibleWindowsApplicationShortcut } from "../support/native-application-actions";
+import { pressVisibleMacosRoleKey, pressVisibleWindowsApplicationShortcut,
+  withVisibleMacosRoleKeyReceipt } from "../support/native-application-actions";
 import { requiredMacroEnvironment } from "./chromium-macro-cutover-support";
 
 export async function exerciseModifierReconciliation(input: Readonly<{
@@ -23,19 +24,28 @@ export async function exerciseModifierReconciliation(input: Readonly<{
       await pressVisibleWindowsApplicationShortcut({ command: commands[action], processId, targetMode: "focused-runtime" });
     }
   };
+  // A one-shot macOS sender can exit before the WindowServer delivers its only
+  // event, so it stays alive until the receiver has seen this exact edge.
+  const receivedKey = async (action: "down" | "up", received: () => Promise<unknown>) => {
+    if (input.platform === "macos") {
+      await withVisibleMacosRoleKeyReceipt({ code: action === "down" ? "AltDown" : "AltUp", processId,
+        runtimeTabName: input.roleName, runtimeWindowId: input.windowId }, received);
+    } else {
+      await key(action);
+      await received();
+    }
+  };
   const afterSequence = await fixtureCursor();
   const priorRequestIds = new Set((await electronDesktopE2eTrustedInputRuntime(input.roleId))
     .map(observation => observation.request.requestId));
   try {
-    await key("down");
-    await browser.waitUntil(async () => (await fixtureEvents({ afterSequence,
+    await receivedKey("down", () => browser.waitUntil(async () => (await fixtureEvents({ afterSequence,
       roleId: input.fixtureRoleId, kind: "consumer-keydown" })).some(event => event.code === "AltLeft"),
-    { timeout: 5000, timeoutMsg: "The physical Alt-down did not reach the consumer" });
+    { timeout: 5000, timeoutMsg: "The physical Alt-down did not reach the consumer" }));
     await modifierReleaseFault(input.launchUrl, "arm");
-    await key("up");
-    await browser.waitUntil(() => modifierReleaseFault(input.launchUrl, "read"), {
+    await receivedKey("up", () => browser.waitUntil(() => modifierReleaseFault(input.launchUrl, "read"), {
       timeout: 5000, timeoutMsg: "The classified missing-Alt-keyup precondition was not reached"
-    });
+    }));
     // The player starts the existing Shift+3 macro through real visible input.
     // Its Shift-down proves Alt is released before managed shortcut admission.
     await key("trigger");

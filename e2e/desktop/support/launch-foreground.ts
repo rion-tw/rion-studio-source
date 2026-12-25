@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { browser, expect } from "@wdio/globals";
+import { runCompiledMacosSwift } from "./compiled-macos-swift";
 import { runEncodedPowerShellJson } from "../../../scripts/encodedPowerShell.mjs";
 import { WINDOWS_PROBE_CAPTION_HANDLERS } from "../../../scripts/electronWindowsProbeInitialClick.mjs";
 import { electronDesktopE2eGameWindowRuntime } from "./electron-driver";
@@ -23,11 +24,9 @@ public static class LaunchForeground {
 
 async function foregroundProcessId(processId: number): Promise<number> {
   if (process.platform === "darwin") {
-    const { stdout } = await execute("/usr/bin/xcrun", ["swift",
-      fileURLToPath(new URL("./macos-application-observation.swift", import.meta.url)),
-      String(processId)
-    ], { timeout: 15_000 });
-    return (JSON.parse(stdout) as { foregroundProcessId: number }).foregroundProcessId;
+    const observation = await runCompiledMacosSwift(
+      "macos-application-observation", [String(processId)], 15_000);
+    return (JSON.parse(observation) as { foregroundProcessId: number }).foregroundProcessId;
   }
   const output = await runEncodedPowerShellJson(foregroundApi + String.raw`
 $foregroundPid = [uint32]0

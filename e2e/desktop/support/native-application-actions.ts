@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { fileURLToPath } from "node:url";
 
+import { runCompiledMacosSwift } from "./compiled-macos-swift";
 import { runEncodedPowerShellJson } from "../../../scripts/encodedPowerShell.mjs";
 import { boundedNativeProcessFailure as boundedPowerShellFailure, runMacosNativeFocus,
   withMacosNativeFocusReceipt } from "./compiled-macos-native-focus";
@@ -13,24 +13,19 @@ import { pressWindowsRuntimeWindowControl } from "./windows-runtime-window-contr
 import { focusWindowsRuntimeNativeWindow } from "./windows-runtime-foreground";
 
 const executeFile = promisify(execFile);
-const macosInputSourceScript = fileURLToPath(new URL("./macos-input-source.swift", import.meta.url));
 
 /** Keep physical key assertions independent of the user's active IME. */
 export async function withMacosAnsiInputSource<T>(task: () => Promise<T>): Promise<T> {
   if (process.platform !== "darwin") throw new Error("The ANSI input source precondition is macOS-only");
-  const current = (await executeFile("/usr/bin/xcrun", ["swift", macosInputSourceScript, "current"], {
-    encoding: "utf8", timeout: 15_000
-  })).stdout.trim();
-  const ansi = (await executeFile("/usr/bin/xcrun", ["swift", macosInputSourceScript, "select-ansi"], {
-    encoding: "utf8", timeout: 15_000
-  })).stdout.trim();
+  const inputSource = async (...command: string[]) =>
+    (await runCompiledMacosSwift("macos-input-source", command, 15_000)).trim();
+  const current = await inputSource("current");
+  const ansi = await inputSource("select-ansi");
   if (current === ansi) return task();
   try {
     return await task();
   } finally {
-    await executeFile("/usr/bin/xcrun", ["swift", macosInputSourceScript, "select", current], {
-      encoding: "utf8", timeout: 15_000
-    });
+    await inputSource("select", current);
   }
 }
 
@@ -39,11 +34,7 @@ function validProcessId(value: number): boolean {
 }
 
 async function cancelMacosNativeSaveDialog(processId: number): Promise<void> {
-  await executeFile("/usr/bin/xcrun", [
-    "swift",
-    fileURLToPath(new URL("./macos-native-file-panel.swift", import.meta.url)),
-    String(processId), "cancel"
-  ], { encoding: "utf8", timeout: 15_000 });
+  await runCompiledMacosSwift("macos-native-file-panel", [String(processId), "cancel"], 15_000);
 }
 
 async function cancelWindowsNativeSaveDialog(processId: number): Promise<void> {
@@ -148,7 +139,8 @@ export type VisibleMacosRoleKey =
   | "ShiftUp"
   | "AltDown" | "AltUp" | "Alt+Digit1" | "Alt+Digit1Tap";
 
-export type VisibleMacosRoleReceiptKey = VisibleFunctionKey | "KeyY" | "Digit2" | "Digit3" | "ShiftUp";
+export type VisibleMacosRoleReceiptKey = VisibleFunctionKey | "KeyY" | "Digit2" | "Digit3" | "ShiftUp"
+  | "AltDown" | "AltUp";
 
 async function settleMacosAppKitRuntimeFocus(input: Readonly<{
   activate: boolean;
@@ -332,25 +324,7 @@ end run`;
     throw error;
   });
   if (input.command === "escape") {
-    const swift = `
-import CoreGraphics
-import Foundation
-import AppKit
-let targetPid = pid_t(${input.processId})
-guard NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPid
-else { fatalError("exact Rion process lost foreground before native Escape") }
-guard let source = CGEventSource(stateID: .hidSystemState),
-      let down = CGEvent(keyboardEventSource: source, virtualKey: 53, keyDown: true),
-      let up = CGEvent(keyboardEventSource: source, virtualKey: 53, keyDown: false)
-else { fatalError("native Escape CGEvent unavailable") }
-down.post(tap: .cghidEventTap)
-usleep(20_000)
-up.post(tap: .cghidEventTap)
-`;
-    await executeFile("/usr/bin/xcrun", ["swift", "-e", swift], {
-      encoding: "utf8",
-      timeout: 30_000
-    });
+    await runCompiledMacosSwift("macos-pointer-input", ["escape", String(input.processId)], 30_000);
   }
 }
 
@@ -385,7 +359,7 @@ export async function withVisibleMacosRoleKeyReceipt<T>(input: Readonly<{
   runtimeWindowId: string;
 }>, receive: (signal: AbortSignal) => Promise<T>, parentSignal?: AbortSignal): Promise<T> {
   if (process.platform !== "darwin" || !validProcessId(input.processId) ||
-      !/^(?:(?:Ctrl\+)?F(?:[1-9]|1[0-2])|KeyY|Digit[23]|ShiftUp)$/u.test(input.code) ||
+      !/^(?:(?:Ctrl\+)?F(?:[1-9]|1[0-2])|KeyY|Digit[23]|ShiftUp|Alt(?:Down|Up))$/u.test(input.code) ||
       input.runtimeTabName.length === 0 || input.runtimeTabName.trim() !== input.runtimeTabName ||
       input.runtimeWindowId.length === 0 || input.runtimeWindowId.trim() !== input.runtimeWindowId) {
     throw new Error("The native macOS Role key receipt requires one exact AppKit owner");
@@ -716,11 +690,9 @@ async function activateVisibleMacosDockQuickMenu(
   processId: number,
   selection: NativeQuickMenuSelection
 ): Promise<void> {
-  await executeFile("/usr/bin/xcrun", [
-    "swift",
-    fileURLToPath(new URL("./macos-native-quick-menu.swift", import.meta.url)),
+  await runCompiledMacosSwift("macos-native-quick-menu", [
     String(processId), selection.windowLabel ?? "", selection.absentWindowLabel ?? ""
-  ], { encoding: "utf8", timeout: 20_000 });
+  ], 20_000);
 }
 
 async function activateVisibleWindowsTrayQuickMenu(

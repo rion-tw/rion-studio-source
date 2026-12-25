@@ -1,14 +1,10 @@
-import { execFile } from "node:child_process";
 import { writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { promisify } from "node:util";
-import { fileURLToPath } from "node:url";
 
+import { runCompiledMacosSwift } from "./compiled-macos-swift";
 import { runEncodedPowerShellJson } from "../../../scripts/encodedPowerShell.mjs";
 import { windowsNativeDialogDeclarations } from "./windows-native-dialog";
 import { captureNativeProcessAttribution } from "./native-process-attribution";
-
-const execute = promisify(execFile);
 
 /** Operates the actual chooser opened by the visible consent action. */
 export async function selectNativeChromeImportDirectory(input: Readonly<{
@@ -68,13 +64,8 @@ do {
       JSON.stringify(JSON.parse(receipt), null, 2));
     return;
   }
-  await execute("/usr/bin/xcrun", [
-    "swift", fileURLToPath(new URL("./macos-native-file-panel.swift", import.meta.url)),
-    String(input.processId), "select-directory", input.path
-  ], {
-    timeout: 15_000,
-    encoding: "utf8"
-  }).catch(async (error: unknown) => {
+  await runCompiledMacosSwift("macos-native-file-panel",
+    [String(input.processId), "select-directory", input.path], 15_000).catch(async (error: unknown) => {
     await captureNativeProcessAttribution();
     throw error;
   });

@@ -76,7 +76,7 @@ describe("Chromium Macro paired cutover E2E source", () => {
   });
 
   it("uses visible managed Role/native controls and read-only exact evidence", async () => {
-    const [support, keyboard, recovery, topology, cleanup, driver, evidence, launcher] =
+    const [support, keyboard, recovery, topology, cleanup, driver, evidence, launcher, focusedControl] =
       await Promise.all([
         source("e2e/desktop/specs/chromium-macro-cutover-support.ts"),
         source("e2e/desktop/specs/chromium-macro-cutover-keyboard.ts"),
@@ -85,9 +85,10 @@ describe("Chromium Macro paired cutover E2E source", () => {
         source("e2e/desktop/specs/chromium-macro-cutover-cleanup.ts"),
         source("e2e/desktop/support/electron-role-surface.ts"),
         source("scripts/desktopE2eChromiumMacroCutoverEvidence.mjs"),
-        source("e2e/desktop/support/macos-launcher-activation.swift")
+        source("e2e/desktop/support/macos-launcher-activation.swift"),
+        source("e2e/desktop/support/macos-focused-control.swift")
       ]);
-    const combined = [support, launcher, keyboard, recovery, topology, cleanup].join("\n");
+    const combined = [support, launcher, focusedControl, keyboard, recovery, topology, cleanup].join("\n");
     for (const marker of [
       "button[aria-label='Start']",
       "button[aria-label='Stop']",
@@ -153,10 +154,11 @@ describe("Chromium Macro paired cutover E2E source", () => {
     ]) {
       expect(support).toContain(displayFingerprintField);
     }
-    expect(support).toContain("let launcherRoots = roots.filter");
-    expect(support).toContain("launcherRoots.count == 1");
+    expect(support).toContain('runCompiledMacosSwift("macos-focused-control"');
+    expect(focusedControl).toContain("let launcherRoots = roots.filter");
+    expect(focusedControl).toContain("launcherRoots.count == 1");
     expect(support).toContain("await control.getComputedLabel()");
-    expect(support).toContain(
+    expect(focusedControl).toContain(
       "useAccessibilityAction || elementRole == physicalRole"
     );
     expect(keyboard.indexOf('kind: "keyup"')).toBeLessThan(

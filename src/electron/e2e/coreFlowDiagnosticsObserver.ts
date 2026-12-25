@@ -1,4 +1,3 @@
-import { writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 
 import type {
@@ -18,9 +17,16 @@ import {
   type ElectronDesktopE2eDiagnosticsExportJournalInspection,
   type ElectronDesktopE2eDiagnosticsExportObservation
 } from "./desktopE2eBridge";
+import { JsonArrayJournalFile } from "./jsonArrayJournalFile";
 
 const artifactDirectory = process.env.RION_STUDIO_E2E_ARTIFACT_DIR;
 const CORE_FLOW_OBSERVATION_CAPACITY = 4_096;
+const coreFlowJournal = artifactDirectory && isAbsolute(artifactDirectory)
+  ? new JsonArrayJournalFile(
+      join(artifactDirectory, "electron-core-flow-observations.json"),
+      CORE_FLOW_OBSERVATION_CAPACITY * 2
+    )
+  : undefined;
 const coreFlowObservations: Array<Readonly<{
   boundary: "ack" | "command" | "effect" | "launch";
   identity: string;
@@ -39,10 +45,11 @@ let nextDiagnosticsExportObservationSequence = 1;
 export function appendCoreFlowObservation(
   observation: Omit<typeof coreFlowObservations[number], "sequence">
 ): void {
-  coreFlowObservations.push(Object.freeze({
+  const entry = Object.freeze({
     ...observation,
     sequence: nextCoreFlowSequence++
-  }));
+  });
+  coreFlowObservations.push(entry);
   if (coreFlowObservations.length > CORE_FLOW_OBSERVATION_CAPACITY) {
     const routineRead = coreFlowObservations.findIndex((candidate) =>
       candidate.boundary === "command" &&
@@ -53,13 +60,7 @@ export function appendCoreFlowObservation(
     );
     coreFlowObservations.splice(routineRead < 0 ? 0 : routineRead, 1);
   }
-  if (artifactDirectory && isAbsolute(artifactDirectory)) {
-    writeFileSync(
-      join(artifactDirectory, "electron-core-flow-observations.json"),
-      `${JSON.stringify(coreFlowObservations, null, 2)}\n`,
-      "utf8"
-    );
-  }
+  coreFlowJournal?.append(entry, coreFlowObservations);
 }
 
 export function describeCoreFlowError(error: unknown): string {

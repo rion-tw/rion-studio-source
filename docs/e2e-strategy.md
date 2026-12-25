@@ -72,23 +72,33 @@ separately from the ordered tab lifecycle. Both cases are mandatory in the same
 process and retain the existing per-action and per-case failure bounds. Only a
 successfully verified launch cohort can enter the lifecycle case; splitting the
 cases does not skip an outcome or infer completion from elapsed time.
-The macOS Workspace evidence helpers bound cold Swift SDK compilation separately
-from native execution (120 seconds and 30 seconds respectively). Both failures
-record their stage, elapsed time, exit code, signal, and compiler/native stderr;
-a failed compilation stays failed for the phase, and native input is never retried.
-The macOS focus/shortcut helper likewise compiles once per phase before the WDIO
-session can capture input eligibility. Compilation has its own 120-second bound;
-each acknowledged executable invocation retains its original 15/30-second bound.
-Compiler failure remains terminal, and an unknown input outcome is never replayed.
-The launcher AX activation helper also compiles before session eligibility with
-the same separate 120-second compilation bound. Its exact-owner activation keeps
-the original 10-second native bound and strict receipt checks; compile and run
-failures retain bounded process metadata without retrying an unknown action.
-The retained AppKit window-control helper (geometry, minimize, drag and resize)
-also compiles once per phase under that 120-second bound instead of being
-interpreted by `xcrun swift` on every call; a cold first interpretation exceeded
-the 15-second geometry bound on CI. Each executable call keeps its original
-10/15/30-second native bound, and a compiler failure stays terminal for the phase.
+
+Every macOS Swift helper (pointer, focus, shortcut, menu, file-panel, geometry,
+window-control and pixel evidence) is a checked-in source under
+`e2e/desktop/support`, and the runner compiles all of them once per run, before
+the first phase. Journeys do not interpret Swift per call: a cold first
+interpretation exceeded the 15-second geometry bound on CI, and each later call
+paid for the interpreter again. Only the file-upload fallback for an incomplete
+AppKit accessibility tree is still interpreted, because it almost never runs.
+The compiled files belong to one run directory
+and are never reused. Compilation has its own 120-second bound for each helper,
+and a compiler failure stops the run before any phase. A phase that runs without
+the prepared directory compiles the same source once under the same bound.
+Each executable call keeps its own shorter native bound and its exact-owner and
+receipt checks. A failure records its stage, elapsed time, exit
+code, signal and stderr. Native input is never retried, and an unknown input
+outcome is never replayed.
+
+The desktop E2E build runs the steps of `build:electron` (type check, Rust addon,
+bundles with their verification) at the same time, because none reads another's
+output. `runDesktopE2e.mjs` downloads Electron and compiles the Swift helpers
+beside that build. The first phase starts only after every step has succeeded.
+Each phase resolves its Chromium version from the installed Electron service map
+or the Electron binary; it does not download the online Electron release index.
+
+`electron-core-flow-observations.json` is a complete JSON array after every
+observation. The E2E main process appends to the file instead of rewriting it,
+so a long phase keeps a constant cost for each Core command.
 
 The paired `chromium-workspace-gap-dividers-seed` / `restart` phases create a
 `main_left_stack_right` Workspace with two Roles and one Website, open it with a

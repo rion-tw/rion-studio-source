@@ -5,11 +5,13 @@ import {
 
 // Phases a focused `--phase` run must also execute, and the user-data namespace
 // each phase shares. Desktop E2E sharding keeps both relationships on one runner.
-const chromiumAppCrudFocusedDependencies = [
+const chromiumAppCrudWorkspaceDependencies = [
   "chromium-entity-persistence-seed",
   "chromium-entity-persistence-restart",
   "chromium-workspace-web-slot-seed",
-  "chromium-workspace-web-slot-restart",
+  "chromium-workspace-web-slot-restart"
+];
+const chromiumAppCrudFeatureDependencies = [
   "chromium-workspace-web-fullscreen-seed",
   "chromium-workspace-web-fullscreen-restart",
   "chromium-fullscreen-toolbar-seed",
@@ -22,28 +24,25 @@ const chromiumAppCrudFocusedDependencies = [
   "chromium-macro-ui-restart",
   "chromium-macro-native-effect"
 ];
+// A focused run executes prerequisites in listed order. The mutations rename
+// entities the gap-divider phases look up, so keep the full profile's order.
+const chromiumAppCrudCleanupDependencies = [
+  ...chromiumAppCrudWorkspaceDependencies,
+  "chromium-workspace-gap-dividers-seed",
+  "chromium-workspace-gap-dividers-restart",
+  ...chromiumAppCrudFeatureDependencies,
+  "chromium-app-crud-mutations"
+];
 export const focusedPhaseDependencies = new Map([
   ["chromium-graphics-settings-restart", ["chromium-graphics-settings-seed"]],
   [
     "chromium-app-crud-mutations",
-    chromiumAppCrudFocusedDependencies
+    [...chromiumAppCrudWorkspaceDependencies, ...chromiumAppCrudFeatureDependencies]
   ],
-  [
-    "chromium-app-crud-cleanup",
-    [
-      ...chromiumAppCrudFocusedDependencies,
-      "chromium-workspace-gap-dividers-seed",
-      "chromium-workspace-gap-dividers-restart",
-      "chromium-app-crud-mutations"
-    ]
-  ],
+  ["chromium-app-crud-cleanup", chromiumAppCrudCleanupDependencies],
   [
     "chromium-app-crud-final-restart",
-    [
-      ...chromiumAppCrudFocusedDependencies,
-      "chromium-app-crud-mutations",
-      "chromium-app-crud-cleanup"
-    ]
+    [...chromiumAppCrudCleanupDependencies, "chromium-app-crud-cleanup"]
   ],
   ["chromium-game-crud-restart", ["chromium-game-crud-seed"]],
   ["chromium-game-window-ui-restart", ["chromium-game-window-ui-seed"]],

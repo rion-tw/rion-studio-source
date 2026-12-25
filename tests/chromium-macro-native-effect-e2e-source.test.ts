@@ -54,6 +54,25 @@ describe("Chromium Macro native-effect exact replacement source", () => {
     }
   });
 
+  it("shows the tools button before dragging it and refocuses the main window before reading Settings", async () => {
+    const drag = await source("e2e/desktop/specs/chromium-macro-tool-button-drag.ts");
+    const journey = drag.slice(
+      drag.indexOf("export async function exerciseMacroToolButtonDrag"),
+      drag.indexOf("async function showToolButton")
+    );
+    const order = [
+      "await showToolButton();",
+      "await focusGameWindow(role);",
+      "await withRolePageTarget(",
+      "await electronDesktopE2eFocusMainWindow();",
+      "await openInterfaceSettings();"
+    ].map((marker) => journey.indexOf(marker));
+
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((left, right) => left - right));
+    expect(drag).toContain("button[role='switch'][aria-label='Show macro tools button']");
+  });
+
   it("pairs separate AppKit and Windows foreground-only replacement verdicts", async () => {
     const manifest = JSON.parse(await source("docs/e2e-coverage.json")) as {
       journeys: Array<Record<string, unknown>>;

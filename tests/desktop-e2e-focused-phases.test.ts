@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { resolveDesktopE2eFocusedPhases } from "../scripts/desktopE2eFocusedPhases.mjs";
 import { resolveDesktopE2eProfile } from "../scripts/desktopE2eManifest.mjs";
+import { focusedPhaseDependencies, phaseNamespaces } from "../scripts/desktopE2ePhaseTopology.mjs";
 import { withChromiumMacroCutoverNativePrerequisites } from
   "../scripts/desktopE2eChromiumMacroCutoverEvidence.mjs";
 
@@ -55,5 +56,48 @@ describe("focused desktop E2E prerequisites", () => {
     expect(resolveDesktopE2eFocusedPhases({
       configuredPhases: [seed, restart], dependencies, phase: seed
     })).toEqual([seed]);
+  });
+
+  describe.each(["chromium-macos-appkit-smoke", "chromium-windows-smoke"])("%s", (profile) => {
+    const configuredPhases = resolveDesktopE2eProfile(manifest, profile).phases;
+    const resolve = (phase: string) => resolveDesktopE2eFocusedPhases({
+      configuredPhases, dependencies: focusedPhaseDependencies, phase
+    });
+
+    it("runs the gap dividers before app CRUD renames the entities they look up", () => {
+      expect(resolve("chromium-app-crud-final-restart")).toEqual([
+        "chromium-entity-persistence-seed",
+        "chromium-entity-persistence-restart",
+        "chromium-workspace-web-slot-seed",
+        "chromium-workspace-web-slot-restart",
+        "chromium-workspace-gap-dividers-seed",
+        "chromium-workspace-gap-dividers-restart",
+        "chromium-workspace-web-fullscreen-seed",
+        "chromium-workspace-web-fullscreen-restart",
+        "chromium-fullscreen-toolbar-seed",
+        "chromium-fullscreen-toolbar-restart",
+        "chromium-quick-access-seed",
+        "chromium-quick-access-restart",
+        "chromium-settings-persistence-seed",
+        "chromium-settings-persistence-restart",
+        "chromium-macro-ui-seed",
+        "chromium-macro-ui-restart",
+        "chromium-macro-native-effect",
+        "chromium-app-crud-mutations",
+        "chromium-app-crud-cleanup",
+        "chromium-app-crud-final-restart"
+      ]);
+    });
+
+    it("keeps phases that share user data in profile order for every focused run", () => {
+      const namespace = (phase: string) => phaseNamespaces.get(phase) ?? phase;
+      for (const phase of configuredPhases) {
+        const resolved = resolve(phase);
+        for (const member of resolved) {
+          const shared = resolved.filter(other => namespace(other) === namespace(member));
+          expect(shared, phase).toEqual(configuredPhases.filter(other => shared.includes(other)));
+        }
+      }
+    });
   });
 });

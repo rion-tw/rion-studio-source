@@ -44,7 +44,11 @@ describe("native application shortcut target modes", () => {
     expect(panel).toContain('com.apple.appkit.xpc.openAndSavePanelService');
     expect(panel).toContain('if role == "AXWebArea" { return }');
     expect(panel).toContain('CFEqual(currentPanels[0], panel)');
-    expect(panel).toContain('text($0, "AXRole") == "AXButton" && text($0, "AXTitle") == "Cancel"');
+    expect(panel).toContain('text($0, "AXRole") == "AXButton" && text($0, "AXIdentifier") == identifier');
+    expect(panel).toContain('panelButtons(panel, "CancelButton")');
+    expect(panel).toContain('panelButtons(panel, "OKButton")');
+    // AppKit localizes button titles, so matching them fails on non-English systems.
+    expect(panel).not.toContain("AXTitle");
     expect(panel).toContain('AXUIElementPerformAction(buttons[0], kAXPressAction');
     expect(panel).toContain('awaitCondition("cancelled panel closure") { panels().isEmpty }');
   });

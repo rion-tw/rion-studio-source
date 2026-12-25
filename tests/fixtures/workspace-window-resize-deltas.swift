@@ -11,12 +11,14 @@ struct ResizeDeltaFixture {
     let expected: [Int64]
   }
 
+  static func samples(origin: CGFloat, movement: CGFloat, rapid: Bool) -> [CGFloat] {
+    resizeDragSamples(from: CGPoint(x: origin, y: 0), to: CGPoint(x: origin + movement, y: 0),
+                      rapid: rapid).map { $0.x }
+  }
+
   static func deltas(origin: CGFloat, movement: CGFloat, rapid: Bool) -> [Int64] {
-    let fractions = rapid ? [0.25, 0.9, 0.4, 1.0, 0.25, 1.0, 1.0]
-      : [1.0 / 6, 2.0 / 6, 3.0 / 6, 4.0 / 6, 5.0 / 6, 1.0]
     var previous = origin
-    return fractions.map { fraction in
-      let target = origin + movement * CGFloat(fraction)
+    return samples(origin: origin, movement: movement, rapid: rapid).map { target in
       let delta = quantizedResizeMouseDelta(from: previous, to: target)
       previous = target
       return delta
@@ -33,29 +35,29 @@ struct ResizeDeltaFixture {
   static func main() throws {
     let cases: [Case] = [
       Case(name: "ordinary-positive-32", origin: 0, movement: 32, rapid: false,
-           expected: [5, 6, 5, 5, 6, 5]),
+           expected: [5, 6, 5, 5, 6, 5, 0]),
       Case(name: "ordinary-negative-32", origin: 0, movement: -32, rapid: false,
-           expected: [-5, -6, -5, -5, -6, -5]),
+           expected: [-5, -6, -5, -5, -6, -5, 0]),
       Case(name: "ordinary-positive-48", origin: 0, movement: 48, rapid: false,
-           expected: [8, 8, 8, 8, 8, 8]),
+           expected: [8, 8, 8, 8, 8, 8, 0]),
       Case(name: "ordinary-negative-48", origin: 0, movement: -48, rapid: false,
-           expected: [-8, -8, -8, -8, -8, -8]),
+           expected: [-8, -8, -8, -8, -8, -8, 0]),
       Case(name: "ordinary-positive-half", origin: 0, movement: 0.5, rapid: false,
-           expected: [0, 0, 0, 0, 0, 1]),
+           expected: [0, 0, 0, 0, 0, 0, 1]),
       Case(name: "ordinary-negative-half", origin: 0, movement: -0.5, rapid: false,
-           expected: [0, 0, 0, 0, 0, -1]),
+           expected: [0, 0, 0, 0, 0, 0, -1]),
       Case(name: "ordinary-positive-one-and-half", origin: 0, movement: 1.5, rapid: false,
-           expected: [0, 1, 0, 0, 0, 1]),
+           expected: [0, 1, 0, 0, 0, 0, 1]),
       Case(name: "ordinary-negative-one-and-half", origin: 0, movement: -1.5, rapid: false,
-           expected: [0, -1, 0, 0, 0, -1]),
+           expected: [0, -1, 0, 0, 0, 0, -1]),
       Case(name: "ordinary-positive-half-origin", origin: 100.5, movement: 32, rapid: false,
-           expected: [5, 5, 6, 5, 5, 6]),
+           expected: [5, 5, 6, 5, 5, 5, 1]),
       Case(name: "ordinary-negative-half-origin", origin: -100.5, movement: -32, rapid: false,
-           expected: [-5, -5, -6, -5, -5, -6]),
+           expected: [-5, -5, -6, -5, -5, -5, -1]),
       Case(name: "ordinary-crosses-zero", origin: -0.5, movement: 1, rapid: false,
-           expected: [1, 0, 0, 0, 0, 1]),
+           expected: [1, 0, 0, 0, 0, 0, 1]),
       Case(name: "ordinary-half-origin-same-integer-endpoint", origin: 100.5, movement: 0.5,
-           rapid: false, expected: [0, 0, 0, 0, 0, 0]),
+           rapid: false, expected: [0, 0, 0, 0, 0, 0, 0]),
       Case(name: "rapid-positive-32", origin: 0, movement: 32, rapid: true,
            expected: [8, 21, -16, 19, -24, 24, 0]),
       Case(name: "rapid-negative-32", origin: 0, movement: -32, rapid: true,
@@ -65,9 +67,9 @@ struct ResizeDeltaFixture {
       Case(name: "rapid-negative-48", origin: 0, movement: -48, rapid: true,
            expected: [-12, -31, 24, -29, 36, -36, 0]),
       Case(name: "rapid-positive-half", origin: 0, movement: 0.5, rapid: true,
-           expected: [0, 0, 0, 1, -1, 1, 0]),
+           expected: [0, 0, 0, 1, -1, 0, 1]),
       Case(name: "rapid-negative-half", origin: 0, movement: -0.5, rapid: true,
-           expected: [0, 0, 0, -1, 1, -1, 0])
+           expected: [0, 0, 0, -1, 1, 0, -1])
     ]
     var passed: [String] = []
     for test in cases {
@@ -78,7 +80,7 @@ struct ResizeDeltaFixture {
 
     let x = deltas(origin: 100.5, movement: 32, rapid: false)
     let y = deltas(origin: -200.25, movement: -48, rapid: false)
-    try require(x == [5, 5, 6, 5, 5, 6] && y == [-8, -8, -8, -8, -8, -8],
+    try require(x == [5, 5, 6, 5, 5, 5, 1] && y == [-8, -8, -8, -8, -8, -8, 0],
                 "two-axis path mixed coordinate histories")
     passed.append("independent-axes")
     let movements: [CGFloat] = [-48, -32, 32, 48]
@@ -91,6 +93,16 @@ struct ResizeDeltaFixture {
       }
     }
     passed.append("ordinary-and-rapid-round-trips")
+    // AppKit can defer either of the last two drags; both must mean one frame.
+    for rapid in [false, true] {
+      for movement in movements {
+        let path = samples(origin: 100.5, movement: movement, rapid: rapid)
+        let target = 100.5 + movement
+        try require(path.last == target && path[path.count - 2] == target - (movement > 0 ? 0.25 : -0.25),
+                    "rapid=\(rapid) movement=\(movement) did not arrive within a quarter point")
+      }
+    }
+    passed.append("quarter-point-arrival")
     try require(quantizedResizeMouseDelta(from: -56.5, to: -56.5) == 0,
                 "stationary endpoint produced a relative movement")
     passed.append("stationary-endpoint")

@@ -72,6 +72,13 @@ func panels() -> [AXUIElement] {
   for window in windows { visit(window, 0) }
   return result
 }
+// AppKit localizes the button titles, so match the identifiers it assigns. The
+// attached panel does not publish AXDefaultButton or AXCancelButton.
+func panelButtons(_ panel: AXUIElement, _ identifier: String) -> [AXUIElement] {
+  descendants(panel).filter {
+    text($0, "AXRole") == "AXButton" && text($0, "AXIdentifier") == identifier
+  }
+}
 func awaitCondition(_ stage: String, _ condition: () -> Bool) {
   while !condition() {
     if Date() >= expiry { fail("native file-panel action did not complete: " + stage) }
@@ -100,9 +107,7 @@ guard let running = NSRunningApplication(processIdentifier: targetPid) else { fa
 running.activate(options: [])
 awaitCondition("foreground") { NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPid }
 if action == "cancel" {
-  let buttons = descendants(panel).filter {
-    text($0, "AXRole") == "AXButton" && text($0, "AXTitle") == "Cancel"
-  }
+  let buttons = panelButtons(panel, "CancelButton")
   let currentPanels = panels()
   guard currentPanels.count == 1, CFEqual(currentPanels[0], panel),
         buttons.count == 1,
@@ -145,17 +150,15 @@ key(36)
 awaitCondition("resolved folder") {
   descendants(panel).filter { !CFEqual($0, panel) && text($0, "AXRole") == "AXSheet" }.isEmpty
 }
-let buttonTitle = action == "save-file" ? "Save" : "Open"
+let buttonName = action == "save-file" ? "Save" : "Open"
 var actionButton: AXUIElement?
-awaitCondition("enabled \(buttonTitle) button in the exact attached panel") {
+awaitCondition("enabled \(buttonName) button in the exact attached panel") {
   let currentPanels = panels()
   guard currentPanels.count == 1, CFEqual(currentPanels[0], panel) else {
     fail("exact attached folder panel changed")
   }
-  let buttons = descendants(panel).filter {
-    text($0, "AXRole") == "AXButton" && text($0, "AXTitle") == buttonTitle
-  }
-  if buttons.count > 1 { fail("multiple exact \(buttonTitle) buttons") }
+  let buttons = panelButtons(panel, "OKButton")
+  if buttons.count > 1 { fail("multiple exact \(buttonName) buttons") }
   guard let button = buttons.first,
         (attribute(button, "AXEnabled") as? NSNumber)?.boolValue == true else { return false }
   actionButton = button
@@ -163,7 +166,7 @@ awaitCondition("enabled \(buttonTitle) button in the exact attached panel") {
 }
 guard let actionButton,
       AXUIElementPerformAction(actionButton, kAXPressAction as CFString) == .success else {
-  fail("native \(buttonTitle) action failed")
+  fail("native \(buttonName) action failed")
 }
 awaitCondition("panel closure") { panels().isEmpty }
 print("selected")

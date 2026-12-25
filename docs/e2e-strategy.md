@@ -139,6 +139,12 @@ complete resize matrices, and the coverage targets. Focused helper tests verify
 minimum clamping and receipt ownership; actual AppKit geometry and pixel
 acceptance still require the macOS seed/restart CI phases after helper changes.
 
+On macOS 27.0.1, AppKit applies every third drag of a bottom or left border resize
+only when the next drag to a different position arrives; waiting, repeating the
+position, and mouse up do not apply it. Each macOS move therefore arrives a quarter
+point before its target and, once AppKit has taken those drags, submits the target
+itself, so deferring either one leaves the same frame.
+
 When explicitly run, the optional `chromium-*-hardware-extended` profiles require a real secondary
 display; equal scale factors are supported. On 2026-09-07 the owner removed the
 physical mixed-DPI acceptance requirement because suitable hardware is unavailable.

@@ -32,13 +32,14 @@ describe.skipIf(process.platform !== "darwin")("Workspace resize Swift endpoint 
   it("retains ordinary, reversal, half-step, and two-axis endpoint movements in real Swift", async () => {
     const { stdout } = await promisify(execFile)(executable, [], { timeout: 10_000 });
     const result = JSON.parse(stdout) as { status: string; cpuOnly: boolean; caseCount: number; cases: string[] };
-    expect(result).toEqual({ status: "passed", cpuOnly: true, caseCount: 21, cases: [
+    expect(result).toEqual({ status: "passed", cpuOnly: true, caseCount: 22, cases: [
       "ordinary-positive-32", "ordinary-negative-32", "ordinary-positive-48", "ordinary-negative-48",
       "ordinary-positive-half", "ordinary-negative-half", "ordinary-positive-one-and-half",
       "ordinary-negative-one-and-half", "ordinary-positive-half-origin", "ordinary-negative-half-origin",
       "ordinary-crosses-zero", "ordinary-half-origin-same-integer-endpoint", "rapid-positive-32",
       "rapid-negative-32", "rapid-positive-48", "rapid-negative-48", "rapid-positive-half",
-      "rapid-negative-half", "independent-axes", "ordinary-and-rapid-round-trips", "stationary-endpoint"
+      "rapid-negative-half", "independent-axes", "ordinary-and-rapid-round-trips", "quarter-point-arrival",
+      "stationary-endpoint"
     ] });
   }, 15_000);
 });

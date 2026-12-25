@@ -13,6 +13,11 @@ let keys: [String: (code: CGKeyCode, flags: CGEventFlags)] = [
 ]
 guard CommandLine.arguments.count == 3, let processId = pid_t(CommandLine.arguments[1]),
       let key = keys[CommandLine.arguments[2]] else { fail("invalid focused window key input") }
+// The caller has activated the app; macOS reports the front app a little later.
+let activationDeadline = Date(timeIntervalSinceNow: 2)
+while NSWorkspace.shared.frontmostApplication?.processIdentifier != processId && Date() < activationDeadline {
+  RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+}
 guard NSWorkspace.shared.frontmostApplication?.processIdentifier == processId else {
   fail("The app is not in front")
 }

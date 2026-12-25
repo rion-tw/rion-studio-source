@@ -82,18 +82,30 @@ guard CommandLine.arguments.count == 2,
 let application = AXUIElementCreateApplication(input.processId)
 if input.phase != "select" {
   let windowIdentifier = "com.rionstudio.runtime.appkit-window.v1:" + input.windowId
-  let windows = (attribute(application, kAXWindowsAttribute as CFString)
-    as? [AXUIElement] ?? []).filter {
-      text($0, kAXIdentifierAttribute as CFString) == windowIdentifier
-    }
-  guard windows.count == 1 else { fail("exact AppKit launcher window is unavailable") }
-  let buttons = descendants(windows[0]).filter {
-    let identifier = text($0, kAXIdentifierAttribute as CFString)
-    let label = text($0, kAXDescriptionAttribute as CFString)
-    return text($0, kAXRoleAttribute as CFString) == "AXButton" &&
-      identifier == "com.rionstudio.runtime.appkit-launcher.v1" &&
-      label == input.launcherLabel
+  func launcherWindows() -> [AXUIElement] {
+    (attribute(application, kAXWindowsAttribute as CFString)
+      as? [AXUIElement] ?? []).filter {
+        text($0, kAXIdentifierAttribute as CFString) == windowIdentifier
+      }
   }
+  func launcherButtons(_ windows: [AXUIElement]) -> [AXUIElement] {
+    windows.flatMap { descendants($0) }.filter {
+      let identifier = text($0, kAXIdentifierAttribute as CFString)
+      let label = text($0, kAXDescriptionAttribute as CFString)
+      return text($0, kAXRoleAttribute as CFString) == "AXButton" &&
+        identifier == "com.rionstudio.runtime.appkit-launcher.v1" &&
+        label == input.launcherLabel
+    }
+  }
+  // AppKit publishes the control asynchronously; only the lookup may repeat.
+  var windows = launcherWindows()
+  var buttons = launcherButtons(windows)
+  for _ in 0..<100 where !(buttons.count == 1 && enabled(buttons[0])) {
+    usleep(50_000)
+    windows = launcherWindows()
+    buttons = launcherButtons(windows)
+  }
+  guard windows.count == 1 else { fail("exact AppKit launcher window is unavailable") }
   guard buttons.count == 1, enabled(buttons[0]),
         let position = attribute(buttons[0], kAXPositionAttribute as CFString),
         CFGetTypeID(position) == AXValueGetTypeID(),

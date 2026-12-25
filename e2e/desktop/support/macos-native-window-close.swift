@@ -24,16 +24,27 @@ func object(_ element: AXUIElement, _ name: String) -> AXUIElement? {
   guard let value = attribute(element, name), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
   return (value as! AXUIElement)
 }
-let windows = attribute(application, "AXWindows") as? [AXUIElement] ?? []
-let matches = windows.filter { attribute($0, "AXIdentifier") as? String == identifier }
-guard matches.count == 1, let window = matches.first,
-      NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPid,
-      let focused = object(application, "AXFocusedWindow"), CFEqual(focused, window),
-      let button = object(window, "AXCloseButton"),
-      attribute(button, "AXRole") as? String == "AXButton",
-      attribute(button, "AXSubrole") as? String == "AXCloseButton",
-      (attribute(button, "AXEnabled") as? NSNumber)?.boolValue == true,
-      let owner = object(button, "AXWindow"), CFEqual(owner, window) else {
+func focusedCloseButton() -> AXUIElement? {
+  let windows = attribute(application, "AXWindows") as? [AXUIElement] ?? []
+  let matches = windows.filter { attribute($0, "AXIdentifier") as? String == identifier }
+  guard matches.count == 1, let window = matches.first,
+        NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPid,
+        let focused = object(application, "AXFocusedWindow"), CFEqual(focused, window),
+        let button = object(window, "AXCloseButton"),
+        attribute(button, "AXRole") as? String == "AXButton",
+        attribute(button, "AXSubrole") as? String == "AXCloseButton",
+        (attribute(button, "AXEnabled") as? NSNumber)?.boolValue == true,
+        let owner = object(button, "AXWindow"), CFEqual(owner, window) else { return nil }
+  return button
+}
+// AppKit publishes window focus asynchronously; only the lookup may repeat.
+var closeButton = focusedCloseButton()
+let focusDeadline = Date(timeIntervalSinceNow: 5)
+while closeButton == nil && Date() < focusDeadline {
+  RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+  closeButton = focusedCloseButton()
+}
+guard let button = closeButton else {
   fail("exact focused AppKit close control or its native owner unavailable")
 }
 guard AXUIElementPerformAction(button, kAXPressAction as CFString) == .success else {

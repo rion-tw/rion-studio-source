@@ -104,50 +104,61 @@ let launcherRoots = roots.filter { element in
 guard launcherRoots.count == 1 else {
   fail("exact Rion launcher AXWindow count was " + String(launcherRoots.count))
 }
-var queue = launcherRoots
-var cursor = 0
-var matches: [AXUIElement] = []
-while cursor < queue.count {
-  guard queue.count <= 4096 else {
-    fail("exact Rion accessibility tree exceeded its bounded search")
-  }
-  let element = queue[cursor]
-  cursor += 1
-  var ownerPid: pid_t = 0
-  guard AXUIElementGetPid(element, &ownerPid) == .success, ownerPid == targetPid else {
-    fail("accessibility control escaped the exact Rion process")
-  }
-  var actionValues: CFArray?
-  let elementRole = stringAttribute(element, kAXRoleAttribute as CFString)
-  let physicalRole = expectedRole.isEmpty
-    ? (kAXMenuItemRole as String)
-    : expectedRole
-  if (useAccessibilityAction || elementRole == physicalRole),
-      AXUIElementCopyActionNames(element, &actionValues) == .success,
-      let actions = actionValues as? [String],
-      actions.contains(kAXPressAction as String),
-      boolAttribute(element, kAXFocusedAttribute as CFString) {
-    let labels = [
-      stringAttribute(element, kAXTitleAttribute as CFString),
-      stringAttribute(element, kAXDescriptionAttribute as CFString),
-      stringAttribute(element, kAXValueAttribute as CFString),
-      stringAttribute(element, kAXHelpAttribute as CFString)
-    ].compactMap { $0 }
-    let normalizedExpectedLabel = normalizedLabel(expectedLabel)
-    if labels.contains(where: {
-      let candidate = normalizedLabel($0)
-      return candidate == normalizedExpectedLabel
-        || candidate.hasPrefix(normalizedExpectedLabel + " ")
-    }) {
-      if !matches.contains(where: { CFEqual($0, element) }) {
-        matches.append(element)
+func focusedMatches() -> [AXUIElement] {
+  var queue = launcherRoots
+  var cursor = 0
+  var matches: [AXUIElement] = []
+  while cursor < queue.count {
+    guard queue.count <= 4096 else {
+      fail("exact Rion accessibility tree exceeded its bounded search")
+    }
+    let element = queue[cursor]
+    cursor += 1
+    var ownerPid: pid_t = 0
+    guard AXUIElementGetPid(element, &ownerPid) == .success, ownerPid == targetPid else {
+      fail("accessibility control escaped the exact Rion process")
+    }
+    var actionValues: CFArray?
+    let elementRole = stringAttribute(element, kAXRoleAttribute as CFString)
+    let physicalRole = expectedRole.isEmpty
+      ? (kAXMenuItemRole as String)
+      : expectedRole
+    if (useAccessibilityAction || elementRole == physicalRole),
+        AXUIElementCopyActionNames(element, &actionValues) == .success,
+        let actions = actionValues as? [String],
+        actions.contains(kAXPressAction as String),
+        boolAttribute(element, kAXFocusedAttribute as CFString) {
+      let labels = [
+        stringAttribute(element, kAXTitleAttribute as CFString),
+        stringAttribute(element, kAXDescriptionAttribute as CFString),
+        stringAttribute(element, kAXValueAttribute as CFString),
+        stringAttribute(element, kAXHelpAttribute as CFString)
+      ].compactMap { $0 }
+      let normalizedExpectedLabel = normalizedLabel(expectedLabel)
+      if labels.contains(where: {
+        let candidate = normalizedLabel($0)
+        return candidate == normalizedExpectedLabel
+          || candidate.hasPrefix(normalizedExpectedLabel + " ")
+      }) {
+        if !matches.contains(where: { CFEqual($0, element) }) {
+          matches.append(element)
+        }
       }
     }
+    queue.append(contentsOf: elementArrayAttribute(
+      element,
+      kAXChildrenAttribute as CFString
+    ))
   }
-  queue.append(contentsOf: elementArrayAttribute(
-    element,
-    kAXChildrenAttribute as CFString
-  ))
+  return matches
+}
+// Chromium publishes a DOM focus change to its accessibility tree
+// asynchronously, so the exact control may appear focused a little later.
+var matches = focusedMatches()
+let focusDeadline = Date(timeIntervalSinceNow: 5)
+while matches.isEmpty && Date() < focusDeadline {
+  usleep(50_000)
+  matches = focusedMatches()
 }
 guard matches.count == 1 else {
   fail("exact Rion focused AXPress control count was " + String(matches.count))

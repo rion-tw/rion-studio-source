@@ -33,14 +33,32 @@ describe("extension verification beside the updater builds", () => {
     expect(tasks[0]!.environment).not.toHaveProperty("TAURI_SIGNING_PRIVATE_KEY_PATH");
   });
 
-  it("starts the builds while the extension verification still runs", async () => {
+  it("keeps the macOS probe alone and starts the builds after it, even when it fails", async () => {
+    for (const fails of [false, true]) {
+      const events: string[] = [];
+      const run = verifyElectronExtensionsBesideUpdaterBuild({
+        environment: {},
+        platform: "darwin",
+        runTask: async (task) => {
+          events.push(`start ${script(task)}`);
+          await new Promise((resolve) => setImmediate(resolve));
+          events.push(`end ${script(task)}`);
+          if (fails && script(task) === EXTENSIONS) throw new Error("Extension verification failed: 1.");
+        }
+      });
+      await (fails ? expect(run).rejects.toThrow("Extension verification failed: 1.") : run);
+      expect(events).toEqual([EXTENSIONS, FIXTURES, "cargo"].flatMap((name) => [`start ${name}`, `end ${name}`]));
+    }
+  });
+
+  it("starts the Windows builds while the extension verification still runs", async () => {
     let finishExtensions!: () => void;
     const extensions = new Promise<void>((resolve) => { finishExtensions = resolve; });
     const runTask = vi.fn(async (task: ConcurrentTask) => {
       if (script(task) === EXTENSIONS) await extensions;
       if (script(task) === "cargo") finishExtensions();
     });
-    await verifyElectronExtensionsBesideUpdaterBuild({ environment: {}, runTask });
+    await verifyElectronExtensionsBesideUpdaterBuild({ environment: {}, platform: "win32", runTask });
     expect(runTask).toHaveBeenCalledTimes(3);
   });
 
@@ -48,6 +66,7 @@ describe("extension verification beside the updater builds", () => {
     const ended: string[] = [];
     await expect(verifyElectronExtensionsBesideUpdaterBuild({
       environment: {},
+      platform: "win32",
       runTask: async (task) => {
         if (script(task) === failing) throw new Error(`${task.label} failed: 1.`);
         await new Promise((resolve) => setImmediate(resolve));

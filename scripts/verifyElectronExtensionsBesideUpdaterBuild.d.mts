@@ -8,6 +8,7 @@ export type ConcurrentTask = Readonly<{
 
 export function verifyElectronExtensionsBesideUpdaterBuild(options?: Readonly<{
   environment?: Readonly<Record<string, string | undefined>>;
+  platform?: NodeJS.Platform;
   runTask?: (task: ConcurrentTask) => Promise<void>;
 }>): Promise<void>;
 

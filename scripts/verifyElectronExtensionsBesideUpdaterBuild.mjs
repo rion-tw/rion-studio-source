@@ -16,9 +16,13 @@ import {
  * timer. The updater fixtures and the updater probe binary need no window or
  * input, so they are built during that wait, at a priority that leaves the probe
  * its processor. Every task runs to its end and any failure fails the whole step.
+ *
+ * The hosted macOS machine has three processors. A Rust build beside the probe
+ * pushed it past its own deadline there, so on macOS the builds follow it.
  */
 export async function verifyElectronExtensionsBesideUpdaterBuild({
   environment = process.env,
+  platform = process.platform,
   runTask = runConcurrentTask
 } = {}) {
   const beside = async () => {
@@ -38,15 +42,16 @@ export async function verifyElectronExtensionsBesideUpdaterBuild({
       label: "Updater transaction probe build"
     });
   };
+  const extensions = runTask({
+    arguments: ["scripts/verifyElectronExtensions.mjs"],
+    background: false,
+    environment: sanitizeUpdaterRuntimeEnvironment(environment),
+    executable: process.execPath,
+    label: "Extension verification"
+  });
   const outcomes = await Promise.allSettled([
-    runTask({
-      arguments: ["scripts/verifyElectronExtensions.mjs"],
-      background: false,
-      environment: sanitizeUpdaterRuntimeEnvironment(environment),
-      executable: process.execPath,
-      label: "Extension verification"
-    }),
-    beside()
+    extensions,
+    platform === "darwin" ? extensions.then(beside, beside) : beside()
   ]);
   const failures = outcomes.flatMap((outcome) =>
     outcome.status === "rejected" ? [outcome.reason] : []);

@@ -379,7 +379,8 @@ manifest failures are reported as unsupported.
   worker may open only once after a click. CI runs it on both supported native
   hosts through `scripts/verifyElectronExtensionsBesideUpdaterBuild.mjs`, which
   builds the updater fixtures and probe binary while it waits for Chromium's
-  worker idle timer. The committed signing key is a throwaway test fixture,
+  worker idle timer. On macOS, whose hosted machine is small, the builds follow
+  the probe instead. The committed signing key is a throwaway test fixture,
   never a production trust anchor.
 - `pnpm run verify:electron-extension-compat` checks that the built compatibility
   bundles contain the required APIs and do not contain forbidden native,

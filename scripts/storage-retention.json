@@ -9,7 +9,7 @@
       "maxGiB": 2,
       "keepNewest": 3,
       "quietHours": 24,
-      "namePattern": "^\\d{4}-\\d{2}-\\d{2}T[\\d-]+Z-(darwin|win32|linux)$"
+      "namePattern": "^(?:\\d{4}-\\d{2}-\\d{2}T[\\d-]+Z-(?:[\\da-f]{8}(?:-[\\da-f]{4}){3}-[\\da-f]{12}-)?(?:darwin|win32|linux)(?:-packaged-black-box)?|(?:packaged-)?drm-\\d{4}-\\d{2}-\\d{2}T[\\d-]+Z|nsis-process-gate-[\\da-f]{8}(?:-[\\da-f]{4}){3}-[\\da-f]{12})$"
     }
   ]
 }

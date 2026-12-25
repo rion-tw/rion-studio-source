@@ -5,6 +5,7 @@ import { type JSX, useState } from "react";
 
 import { useSearchParams } from "react-router";
 
+import { useConfirmation } from "../../components/confirmation";
 import { Button } from "../../components/ui/button";
 
 import { LegalDocumentDialog } from "../legal/LegalDocumentDialog";
@@ -151,6 +152,7 @@ function SettingsViewBase({
     useState(false);
   const [isQuickAccessClearing, setIsQuickAccessClearing] = useState(false);
   const [isGlobalWebProfileClearing, setIsGlobalWebProfileClearing] = useState(false);
+  const confirm = useConfirmation();
   const isMacOS = document.documentElement.dataset.platform === "mac";
   const canCheckForUpdates =
     Boolean(updateStatus?.isPackaged) &&
@@ -230,13 +232,28 @@ function SettingsViewBase({
     setIsPortableExportOpen(true);
   }
 
-  function handleClearGlobalWebProfile(): void {
+  async function handleClearGlobalWebProfile(): Promise<void> {
     if (isGlobalWebProfileClearing) {
+      return;
+    }
+    const accepted = await confirm({
+      title: t("confirm.clearGlobalWebProfile.title"),
+      description: t("confirm.clearGlobalWebProfile.description"),
+      details: [
+        t("confirm.clearGlobalWebProfile.target"),
+        t("confirm.clearGlobalWebProfile.preserve")
+      ],
+      warning: t("confirm.clearGlobalWebProfile.warning"),
+      cancelLabel: t("confirm.cancel"),
+      confirmLabel: t("confirm.clearData"),
+      tone: "destructive"
+    });
+    if (!accepted) {
       return;
     }
     setIsGlobalWebProfileClearing(true);
     setPortableMessage(null);
-    void window.rionStudio.clearGlobalWebProfile()
+    await window.rionStudio.clearGlobalWebProfile()
       .then(() => setPortableMessage(t("settings.globalWebProfileCleared")))
       .catch(onError)
       .finally(() => setIsGlobalWebProfileClearing(false));
@@ -579,7 +596,7 @@ function SettingsViewBase({
                   type="button"
                   variant="outline"
                   disabled={isGlobalWebProfileClearing}
-                  onClick={handleClearGlobalWebProfile}
+                  onClick={() => void handleClearGlobalWebProfile()}
                 >
                   <RotateCcw className={isGlobalWebProfileClearing ? "spin" : undefined} size={14} />
                   {t("settings.globalWebProfileClear")}

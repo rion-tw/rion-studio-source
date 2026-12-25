@@ -13,9 +13,12 @@ permissions:
   actions: read
   contents: write
 
+# Release and Resume Release share one queue: they write the same tag and draft.
+# `queue: max` keeps a waiting run from being replaced by the next one.
 concurrency:
-  group: private-electron-release-${{ inputs.tag }}
+  group: private-electron-release
   cancel-in-progress: false
+  queue: max
 
 jobs:
   resolve-release:

@@ -1078,6 +1078,12 @@ describe("desktop shell migration workflows", () => {
     expect(resumeWorkflow).toContain("Checkout immutable release source");
     expect(resumeWorkflow).toContain("run_quality: true");
     expect(resumeWorkflow).toContain("uses: ./.github/workflows/finalize-private-release.yml");
+    // Both write the same tag and draft, so neither may run beside the other.
+    for (const source of [workflow, resumeWorkflow]) {
+      expect(source).toContain(
+        "\nconcurrency:\n  group: private-electron-release\n  cancel-in-progress: false\n  queue: max\n"
+      );
+    }
     expect(workflow).not.toContain("--clobber");
     expect(awaitIndex).toBeGreaterThan(-1);
     expect(stageIndex).toBeGreaterThan(awaitIndex);

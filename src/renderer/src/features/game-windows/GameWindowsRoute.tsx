@@ -1,6 +1,7 @@
 import {
   ArrowDown,
   ArrowUp,
+  Eraser,
   Eye,
   EyeOff,
   Monitor,
@@ -148,6 +149,7 @@ export default function GameWindowsRoute({
     () => new Map(runtime.windows.map((window) => [window.windowId, window])),
     [runtime.windows]
   );
+  const openTabIds = useMemo(() => new Set(runtime.tabs.map((tab) => tab.id)), [runtime.tabs]);
   const savedWindowById = useMemo(
     () => new Map(runtime.savedWindows?.map((window) => [window.id, window]) ?? []),
     [runtime.savedWindows]
@@ -290,6 +292,7 @@ export default function GameWindowsRoute({
   function renderMenuItems(gameWindow: GameWindow, parts: MenuParts): JSX.Element {
     const isBusy = isWindowBusy(gameWindow.id);
     const isLive = liveWindowById.has(gameWindow.id);
+    const openTabs = gameWindow.tabs.filter((tab) => openTabIds.has(tab.id));
     return (
       <>
         <parts.Sub>
@@ -325,6 +328,17 @@ export default function GameWindowsRoute({
               isDisabled: isBusy || !isLive,
               label: t("gameWindows.hide"),
               onSelect: () => void runWindow(gameWindow.id, () => hideGameWindow(gameWindow.id))
+            },
+            {
+              Icon: Eraser,
+              id: "removeClosedTabs",
+              // Every tab of a window that is not open counts as saved, not closed.
+              isDisabled: isBusy || !isLive || openTabs.length === gameWindow.tabs.length,
+              label: t("gameWindows.removeClosedTabs"),
+              onSelect: () => void runWindow(
+                gameWindow.id,
+                () => window.rionStudio.updateGameWindow(gameWindow.id, { tabs: openTabs })
+              )
             },
             {
               id: "stopAll",

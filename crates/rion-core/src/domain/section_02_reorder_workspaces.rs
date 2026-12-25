@@ -203,6 +203,8 @@ pub fn delete_game_window(
     Ok(())
 }
 
+pub(crate) const MAX_SAVED_GAME_WINDOW_TABS: usize = 256;
+
 pub fn validate_game_window_collection(game_windows: &[StateGameWindowRecord]) -> CoreResult<()> {
     if game_windows.len() > 32 {
         return Err(domain(
@@ -239,7 +241,7 @@ pub fn validate_game_window_collection(game_windows: &[StateGameWindowRecord]) -
             }
         }
     }
-    if tab_count > 256 {
+    if tab_count > MAX_SAVED_GAME_WINDOW_TABS {
         return Err(domain(
             "GAME_WINDOW_TAB_LIMIT_REACHED",
             "No more than 256 game-window tabs can be saved.",

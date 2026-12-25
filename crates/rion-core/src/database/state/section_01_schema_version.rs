@@ -20,7 +20,7 @@ use crate::domain::{
     macro_shortcut_source_role_ids, normalize_game_browser_settings, normalize_macro_settings,
     prune_game_window_sources, reorder_game_windows, reorder_roles, reorder_workspaces, reset_builtin_game,
     save_runtime_game_window, update_game, update_game_window, update_macro, update_role,
-    update_workspace, validate_game_window_collection,
+    update_workspace, validate_game_window_collection, MAX_SAVED_GAME_WINDOW_TABS,
 };
 use crate::error::{CoreError, CoreResult};
 use crate::macro_graph::validate_macro_graph;
@@ -210,6 +210,9 @@ pub(crate) enum StateMutation {
     },
     GameWindowRuntimeSnapshotBatch {
         inputs: Vec<GameWindowRuntimeSnapshotCommitInputRecord>,
+        /// Every tab open in any window. When present, saved tabs outside it are
+        /// closed rather than moved, so they stay in their saved window.
+        live_tab_ids: Option<std::collections::HashSet<String>>,
     },
     GameWindowsDisplayRemap {
         updates: Vec<GameWindowDisplayRemapRecord>,

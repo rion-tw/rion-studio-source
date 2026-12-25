@@ -94,14 +94,14 @@ impl AppCore {
                 }
                 return Ok("notRequired".to_owned());
             };
-        let batch = self.commit_runtime_window_snapshot_batch_inner(vec![
+        let batch = self.commit_live_runtime_window_snapshot_batch(vec![
             crate::model::GameWindowRuntimeSnapshotCommitInputRecord {
                 snapshot: logical,
                 name: saved.name.clone(),
                 target_display: event.target_display.clone(),
                 placement: event.placement.clone(),
             },
-        ])?;
+        ], true)?;
         let receipt = batch.receipts.first().ok_or_else(|| {
             windows_runtime_placement_error(
                 "WINDOWS_RUNTIME_PLACEMENT_PERSISTENCE_RECEIPT_MISSING",

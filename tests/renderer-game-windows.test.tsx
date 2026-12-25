@@ -344,6 +344,35 @@ describe("Game Window management", () => {
     expect(stopGameWindow).toHaveBeenCalledTimes(1);
   });
 
+  it("removes only the closed tabs of an open window from its saved tabs", async () => {
+    const user = userEvent.setup();
+    const updateGameWindow = vi.fn(() => Promise.resolve(multiTabGameWindow));
+    Object.defineProperty(window, "rionStudio", { configurable: true, value: { updateGameWindow } });
+    const [openTab, closedTab, otherOpenTab] = multiTabGameWindow.tabs;
+    const dormantWindow = { ...multiTabGameWindow, id: "window-2", name: "Dormant window" };
+    const props = { gameWindows: [multiTabGameWindow, dormantWindow] };
+    const removeItem = async (name: string): Promise<HTMLElement> => {
+      const row = screen.getByText(name).closest("tr");
+      if (!row) throw new Error("Expected a game window row.");
+      await user.click(within(row).getByRole("button", { name: "Game window actions" }));
+      return screen.getByRole("menuitem", { name: "Remove closed tabs" });
+    };
+
+    renderRoute({ ...props, runtime: multiTabRuntime });
+    expect((await removeItem(multiTabGameWindow.name)).hasAttribute("data-disabled")).toBe(true);
+    await user.keyboard("{Escape}");
+    expect((await removeItem("Dormant window")).hasAttribute("data-disabled")).toBe(true);
+    cleanup();
+
+    renderRoute({
+      ...props,
+      runtime: { ...multiTabRuntime, tabs: multiTabRuntime.tabs.filter((tab) => tab.id !== closedTab!.id) }
+    });
+    await user.click(await removeItem(multiTabGameWindow.name));
+    await waitFor(() => expect(updateGameWindow).toHaveBeenCalledTimes(1));
+    expect(updateGameWindow).toHaveBeenCalledWith("window-1", { tabs: [openTab, otherOpenTab] });
+  });
+
   it("keeps window management in the list and changes displays from the action submenu", async () => {
     const user = userEvent.setup();
     const showGameWindow = vi.fn(() => Promise.resolve());

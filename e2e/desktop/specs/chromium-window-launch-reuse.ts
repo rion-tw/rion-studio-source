@@ -101,10 +101,26 @@ export async function exerciseWindowLaunchReuse(input: {
   for (let index = tabIds.length - 1; index >= 0; index--) {
     await closeVisibleRuntimeTab({ ...input, windowId, tabId: tabIds[index]!, tabName: roles[index]!.name });
     await browser.waitUntil(async () => !(await rendererCall("getEmbeddedRuntimeState")).tabs.some(tab => tab.id === tabIds[index]), { timeout: 20_000 });
+    if (index === tabIds.length - 1) await removeClosedTabsVisible(windowId, tabIds);
   }
-  await $(".app-main-sidebar").$("button*=Windows").click();
-  await waitForRoute("/game-windows");
+  await openGameWindowsRoute();
   await clickEntityMenuAction(windowId, "Game window actions", "Delete window");
   await clickConfirmation("Delete");
   await browser.waitUntil(async () => !(await rendererCall("listGameWindows")).some(window => window.id === windowId), { timeout: 20_000 });
+}
+
+async function openGameWindowsRoute(): Promise<void> {
+  await $(".app-main-sidebar").$("button*=Windows").click();
+  await waitForRoute("/game-windows");
+}
+
+/** A closed tab stays saved until its open window is told to drop it. */
+async function removeClosedTabsVisible(windowId: string, tabIds: readonly string[]): Promise<void> {
+  const savedTabIds = async () => (await rendererCall("listGameWindows"))
+    .find(window => window.id === windowId)?.tabs.map(tab => tab.id);
+  expect(await savedTabIds()).toEqual(tabIds);
+  await openGameWindowsRoute();
+  await clickEntityMenuAction(windowId, "Game window actions", "Remove closed tabs");
+  await browser.waitUntil(async () => (await savedTabIds())?.length === tabIds.length - 1, { timeout: 20_000 });
+  expect(await savedTabIds()).toEqual(tabIds.slice(0, -1));
 }

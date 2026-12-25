@@ -111,3 +111,4 @@ include!("behavior_72_slot_ready_keeps_sibling_failure.rs");
 include!("behavior_73_appkit_failed_tab_selection.rs");
 include!("behavior_74_last_tab_close_recovery_cohort.rs");
 include!("behavior_75_move_launching_tab.rs");
+include!("behavior_76_closed_tabs_stay_saved.rs");

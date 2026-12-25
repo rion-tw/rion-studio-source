@@ -234,7 +234,7 @@ fn authoritative_runtime_snapshot_repairs_a_stale_shell_revision_fence() {
         .unwrap()
         .insert(window_id.clone(), (8, 99));
     let repaired = core
-        .commit_authoritative_runtime_window_snapshot_batch_inner(vec![snapshot("Repaired", 20)])
+        .commit_live_runtime_window_snapshot_batch(vec![snapshot("Repaired", 20)], false)
         .unwrap();
     assert_eq!(repaired.receipts[0].status, "applied");
     let duplicate = core

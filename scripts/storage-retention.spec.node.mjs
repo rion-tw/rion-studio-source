@@ -7,6 +7,7 @@ import {
   mkdirSync,
   utimesSync,
   existsSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   realpathSync,
@@ -16,7 +17,7 @@ import {
   chmodSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import process from "node:process";
 import {
   planRetention,
@@ -149,6 +150,41 @@ test("fresh activity and edits appearing after the preview are checked again", (
   writeFileSync(join(path, "changed.txt"), "new evidence");
   assert.equal(applyPlan(plan, idle), 0);
   assert.ok(existsSync(path));
+});
+test("the checked-in policy expires every generated E2E output and nothing placed by hand", (t) => {
+  const { rules } = JSON.parse(
+    readFileSync(new URL("./storage-retention.json", import.meta.url), "utf8"),
+  );
+  const { namePattern } = rules.find(
+    (rule) => rule.path === ".desktop-e2e-artifacts",
+  );
+  const stamp = "2026-11-15T17-06-31-268Z";
+  const id = "0b9f3c52-6c1e-4b7e-9d0a-5f2f6f1f8a11";
+  const generated = [
+    `${stamp}-darwin`,
+    `${stamp}-${id}-win32-packaged-black-box`,
+    `packaged-drm-${stamp}`,
+    `drm-${stamp}`,
+    `nsis-process-gate-${id}`,
+  ];
+  const root = fixture(t);
+  for (const name of [
+    ...generated,
+    `${stamp}-darwin-baseline`,
+    `my-drm-${stamp}`,
+    "nsis-process-gate-notes",
+    "diagnostics-20261013",
+    "release-9.1.3-20261014",
+  ])
+    run(root, name, 20);
+  const plan = planRetention(root, policy({ namePattern }), options);
+  assert.deepEqual(
+    selected(plan)
+      .flatMap((entry) => entry.paths)
+      .map((path) => basename(path))
+      .sort(),
+    [...generated].sort(),
+  );
 });
 test("path escapes and symlink ancestors are rejected", (t) => {
   const root = fixture(t);

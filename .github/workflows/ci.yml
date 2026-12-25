@@ -292,6 +292,11 @@ jobs:
         id: target_rust_tests
         run: pnpm run test:rust
 
+      # Pruning needs ps and lsof, so it never deletes anything on Windows.
+      - name: Test storage deletion safety
+        if: runner.os == 'macOS'
+        run: pnpm run test:storage
+
       # One command per step: the Windows default shell reports only the last
       # command of a multi-line step, which hid a failing lint behind its test.
       - name: Lint isolated session migration diagnostic fixtures

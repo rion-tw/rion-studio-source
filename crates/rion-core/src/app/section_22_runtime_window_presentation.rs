@@ -43,14 +43,14 @@ impl AppCore {
             .iter()
             .map(|tab| (tab.id.as_str(), tab))
             .collect();
-        let batch = self.commit_runtime_window_snapshot_batch_inner(vec![
+        let batch = self.commit_live_runtime_window_snapshot_batch(vec![
             GameWindowRuntimeSnapshotCommitInputRecord {
                 snapshot: runtime_window_tab_snapshot(window, &ownership),
                 name: saved.name.clone(),
                 target_display,
                 placement,
             },
-        ])?;
+        ], true)?;
         let receipt = batch.receipts.first().ok_or_else(|| {
             runtime_ui_error(
                 "RUNTIME_WINDOW_PRESENTATION_PERSISTENCE_RECEIPT_MISSING",

@@ -521,7 +521,7 @@ impl AppCore {
             // These snapshots were read from RuntimeKernel, the logical authority. A stale shell
             // persistence fence cannot supersede them; the public shell snapshot command retains
             // its strict latest-revision-wins contract.
-            self.commit_authoritative_runtime_window_snapshot_batch_inner(inputs)?;
+            self.commit_live_runtime_window_snapshot_batch(inputs, false)?;
         }
         self.mark_runtime_ui_windows_live(&touched_live_window_ids)
     }

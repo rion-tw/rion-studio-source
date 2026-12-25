@@ -72,20 +72,35 @@ impl AppCore {
         &self,
         inputs: Vec<GameWindowRuntimeSnapshotCommitInputRecord>,
     ) -> CoreResult<RuntimeWindowPersistenceBatchReceiptRecord> {
-        self.commit_runtime_window_snapshot_batch_with_revision_fence(inputs, true)
+        self.commit_runtime_window_snapshot_batch_with_revision_fence(inputs, true, None)
     }
 
-    fn commit_authoritative_runtime_window_snapshot_batch_inner(
+    /// Saves windows as RuntimeKernel holds them. A tab that is open nowhere was
+    /// closed and stays in its saved window; a tab open elsewhere has moved.
+    fn commit_live_runtime_window_snapshot_batch(
         &self,
         inputs: Vec<GameWindowRuntimeSnapshotCommitInputRecord>,
+        enforce_revision_fence: bool,
     ) -> CoreResult<RuntimeWindowPersistenceBatchReceiptRecord> {
-        self.commit_runtime_window_snapshot_batch_with_revision_fence(inputs, false)
+        let live_tab_ids = self
+            .browser_runtime
+            .snapshot()?
+            .windows
+            .values()
+            .flat_map(|window| window.tabs.iter().map(|tab| tab.id.clone()))
+            .collect();
+        self.commit_runtime_window_snapshot_batch_with_revision_fence(
+            inputs,
+            enforce_revision_fence,
+            Some(live_tab_ids),
+        )
     }
 
     fn commit_runtime_window_snapshot_batch_with_revision_fence(
         &self,
         inputs: Vec<GameWindowRuntimeSnapshotCommitInputRecord>,
         enforce_revision_fence: bool,
+        live_tab_ids: Option<std::collections::HashSet<String>>,
     ) -> CoreResult<RuntimeWindowPersistenceBatchReceiptRecord> {
         if inputs.is_empty() {
             return Err(CoreError::InvalidInput(
@@ -134,6 +149,7 @@ impl AppCore {
         if !applied.is_empty() {
             self.mutate_state(StateMutation::GameWindowRuntimeSnapshotBatch {
                 inputs: applied,
+                live_tab_ids,
             })?;
             for receipt in receipts.iter().filter(|receipt| receipt.status == "applied") {
                 revisions.insert(

@@ -554,7 +554,10 @@ fn apply_domain_mutation(
             upsert_game_window(&transaction, &json_value(&game_window)?, ordinal)?;
             serde_json::to_value(game_window)
         }
-        StateMutation::GameWindowRuntimeSnapshotBatch { inputs } => {
+        StateMutation::GameWindowRuntimeSnapshotBatch {
+            inputs,
+            live_tab_ids,
+        } => {
             let restoring_window_ids = read_scalar(&transaction, "runtimeRestoreSession")?
                 .map(|value| {
                     serde_json::from_value::<crate::model::RuntimeRestoreSessionRecord>(value)
@@ -584,19 +587,32 @@ fn apply_domain_mutation(
                     ));
                 }
                 let id = snapshot.window_id;
+                let saved = game_windows
+                    .iter()
+                    .find(|window| window.id == id)
+                    .ok_or_else(|| CoreError::Domain {
+                        code: "GAME_WINDOW_NOT_FOUND",
+                        message: "Game window not found.".to_owned(),
+                    })?;
                 let (tabs, active_tab_id) = if restoring_window_ids.contains(&id) {
-                    let saved = game_windows
-                        .iter()
-                        .find(|window| window.id == id)
-                        .ok_or_else(|| CoreError::Domain {
-                            code: "GAME_WINDOW_NOT_FOUND",
-                            message: "Game window not found.".to_owned(),
-                        })?;
                     merge_runtime_restore_snapshot(
                         saved,
                         snapshot.tabs,
                         snapshot.active_tab_id,
                     )?
+                } else if let Some(live_tab_ids) = &live_tab_ids {
+                    let other_tab_count = game_windows
+                        .iter()
+                        .filter(|window| window.id != id)
+                        .map(|window| window.tabs.len())
+                        .sum::<usize>();
+                    let tabs = retain_closed_tabs(
+                        saved,
+                        snapshot.tabs,
+                        live_tab_ids,
+                        MAX_SAVED_GAME_WINDOW_TABS.saturating_sub(other_tab_count),
+                    );
+                    (tabs, snapshot.active_tab_id)
                 } else {
                     (snapshot.tabs, snapshot.active_tab_id)
                 };
@@ -793,6 +809,31 @@ fn merge_runtime_restore_snapshot(
         saved.active_tab_id.clone()
     };
     Ok((tabs, active_tab_id))
+}
+
+/// Keeps each closed tab behind its nearest open saved predecessor. A closed tab
+/// yields to an open tab of the same source and to the saved-tab limit, so it
+/// does not keep its window's open tabs from being saved.
+fn retain_closed_tabs(
+    saved: &StateGameWindowRecord,
+    open_tabs: Vec<crate::model::GameWindowTabRecord>,
+    live_tab_ids: &std::collections::HashSet<String>,
+    capacity: usize,
+) -> Vec<crate::model::GameWindowTabRecord> {
+    let mut tabs = open_tabs;
+    let mut insert_at = 0;
+    for saved_tab in &saved.tabs {
+        if let Some(index) = tabs.iter().position(|tab| {
+            tab.id == saved_tab.id
+                || (tab.tab_type == saved_tab.tab_type && tab.source_id == saved_tab.source_id)
+        }) {
+            insert_at = index + 1;
+        } else if !live_tab_ids.contains(&saved_tab.id) && tabs.len() < capacity {
+            tabs.insert(insert_at, saved_tab.clone());
+            insert_at += 1;
+        }
+    }
+    tabs
 }
 
 fn normalize_bulk_ids(ids: Vec<String>) -> CoreResult<Vec<String>> {

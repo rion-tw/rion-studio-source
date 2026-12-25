@@ -11,6 +11,10 @@ It runs locally on demand, not through a background schedule. Housekeeping error
 | ------------------------ | ------- | ----------- |
 | `.desktop-e2e-artifacts` | 14 days | 2 GiB       |
 
+For `.desktop-e2e-artifacts`, only the names the E2E runner, the packaged smoke
+test, the two DRM probes and the NSIS process gate generate qualify. Reports,
+diagnostics and release folders placed there by hand are never candidates.
+
 Expiry removes old candidates even if they are among the newest three. Size-based eviction otherwise keeps the newest three groups (two for isolated D1 state). Outputs modified in the last 24 hours are protected; Turbo cache has a one-hour grace period. These are soft size targets: in-use, recent or pinned data wins over the target, and excess is reported.
 
 Only explicitly listed, Git-ignored, untracked outputs qualify. Nested Git repositories, symlinks, environment files, Blender/model/design source files, and directories containing `.keep`, `.retain` or `.storage-keep` are preserved. Put a `.keep` file in a run directory or in its configured output root to retain review baselines. Directory age uses the newest descendant modification time, not only the parent timestamp.

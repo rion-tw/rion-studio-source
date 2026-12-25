@@ -71,6 +71,11 @@ describe("CI workflow integrity", () => {
     expect(checked).toBeGreaterThan(1);
   });
 
+  it("runs the storage deletion safety tests where pruning can delete", () => {
+    const step = steps(ci).find((candidate) => candidate.includes("run: pnpm run test:storage"));
+    expect(step).toContain("if: runner.os == 'macOS'");
+  });
+
   it("passes the requested extended E2E ref to scripts as data", () => {
     const scripts = steps(read("desktop-e2e-extended.yml"))
       .filter((step) => step.includes("run: |"))

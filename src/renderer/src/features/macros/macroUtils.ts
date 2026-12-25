@@ -13,7 +13,7 @@ import {
   isMacroModifierCode,
   NUMPAD_MACRO_KEY_CODES
 } from "../../../../shared/macroKeys";
-import { macroDependsOn } from "../../../../shared/macroDependencies";
+import { findMacroIdsDependingOn } from "../../../../shared/macroDependencies";
 import { MACRO_DELAY_MAX_MS } from "../../../../shared/macroSettings";
 import type { MacroFormState } from "../../app/types";
 import type { TranslationKey, Translator } from "../../i18n";
@@ -26,49 +26,19 @@ export function isMacroRunActive(status: MacroRunStatus | undefined): boolean {
   return status?.state === "running" || status?.state === "recovering";
 }
 
-export type MacroTargetUnavailableReason = "missing" | "self" | "cycle";
-
 export interface MacroTargetOption {
   macro: Macro;
-  unavailableReason?: MacroTargetUnavailableReason;
-}
-
-export function getMacroTargetUnavailableReason(
-  macros: Macro[],
-  currentMacroId: string | undefined,
-  targetMacroId: string
-): MacroTargetUnavailableReason | undefined {
-  const target = macros.find((macro) => macro.id === targetMacroId);
-  if (!target) return "missing";
-  if (target.id === currentMacroId) return "self";
-  if (currentMacroId && macroDependsOn(macros, target.id, currentMacroId)) {
-    return "cycle";
-  }
-  return undefined;
-}
-
-export function isCallableMacroTarget(
-  macros: Macro[],
-  currentMacroId: string | undefined,
-  targetMacroId: string
-): boolean {
-  return getMacroTargetUnavailableReason(macros, currentMacroId, targetMacroId) === undefined;
-}
-
-export function getCallableMacroTargets(
-  macros: Macro[],
-  currentMacroId?: string
-): Macro[] {
-  return macros.filter((macro) => isCallableMacroTarget(macros, currentMacroId, macro.id));
+  unavailableReason?: "self" | "cycle";
 }
 
 export function getMacroTargetOptions(
   macros: Macro[],
   currentMacroId?: string
 ): MacroTargetOption[] {
+  const cyclicIds = currentMacroId ? findMacroIdsDependingOn(macros, currentMacroId) : new Set<string>();
   return macros.map((macro) => ({
     macro,
-    unavailableReason: getMacroTargetUnavailableReason(macros, currentMacroId, macro.id)
+    unavailableReason: macro.id === currentMacroId ? "self" : cyclicIds.has(macro.id) ? "cycle" : undefined
   }));
 }
 
@@ -181,27 +151,14 @@ export const commonMacroKeyCodes = [
   "F24",
 ] as const;
 
-export function isMacroKeyCodeSupportedForCreation(
-  code: string,
-  _platform = typeof document === "undefined"
-    ? undefined
-    : document.documentElement.dataset.platform
-): boolean {
+export function isMacroKeyCodeSupportedForCreation(code: string): boolean {
   return commonMacroKeyCodes.includes(code as typeof commonMacroKeyCodes[number]);
 }
 
-export function selectableMacroKeyCodes(
-  currentCode?: string,
-  platform = typeof document === "undefined"
-    ? undefined
-    : document.documentElement.dataset.platform
-): readonly string[] {
-  const supported = commonMacroKeyCodes.filter(
-    code => isMacroKeyCodeSupportedForCreation(code, platform)
-  );
-  return currentCode && !supported.includes(currentCode as typeof supported[number])
-    ? [currentCode, ...supported]
-    : supported;
+export function selectableMacroKeyCodes(currentCode?: string): readonly string[] {
+  return currentCode && !isMacroKeyCodeSupportedForCreation(currentCode)
+    ? [currentCode, ...commonMacroKeyCodes]
+    : commonMacroKeyCodes;
 }
 
 /** Shortcut triggers also accept the numpad; Macro key steps do not. */

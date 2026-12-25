@@ -49,6 +49,14 @@
     0 4px 12px hsl(var(--glass-shadow));
 }
 
+@media (prefers-reduced-transparency: reduce) {
+  [data-macro-mind-map] .macro-mind-map-floating-controls {
+    background: hsl(var(--card));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
 [data-macro-mind-map] .react-flow__node {
   border-radius: 0.5rem;
 }

@@ -80,6 +80,26 @@ describe("renderer error localization", () => {
       .toBe("Macro is already running for this role.");
   });
 
+  it("names the entity for Core's shared name and URL validation messages in every language", async () => {
+    const codes = {
+      GAME_BUILTIN_FIELD_PROTECTED: ["Built-in game fields cannot be changed.", "error.gameBuiltinProtected"],
+      GAME_NAME_TOO_LONG: ["Name must be 80 characters or fewer.", "error.gameNameTooLong"],
+      GAME_URL_INVALID: ["URL must use HTTP or HTTPS.", "error.gameUrlInvalid"],
+      MACRO_NAME_REQUIRED: ["Name is required.", "error.macroNameRequired"],
+      ROLE_LAUNCH_URL_INVALID: ["URL must use HTTP or HTTPS.", "error.roleLaunchUrlInvalid"],
+      ROLE_NAME_REQUIRED: ["Name is required.", "error.roleNameRequired"],
+      WORKSPACE_NAME_TOO_LONG: ["Name must be 80 characters or fewer.", "error.workspaceNameTooLong"]
+    } as const;
+
+    for (const language of languages) {
+      const translations = await loadTranslations(language);
+      const t = (key: TranslationKey) => translations[key];
+      for (const [code, [message, key]] of Object.entries(codes)) {
+        expect(toMessage({ code, message }, language, t)).toBe(translations[key]);
+      }
+    }
+  });
+
   it("localizes hidden browser helper launch failures", () => {
     expect(localizeErrorMessage("Unable to start the hidden Rion Studio browser helper.", "en")).toBe(
       "Unable to start the hidden browser helper."

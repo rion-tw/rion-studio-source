@@ -213,7 +213,6 @@ function renderRoles(
       games={[]}
       gameWindows={gameWindows}
       isReordering={false}
-      language="en"
       roleStats={{ total: 1, running: runtime.tabs.length > 0 ? 1 : 0, stopped: 0 }}
       roles={[role]}
       runtime={runtime}

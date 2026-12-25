@@ -18,6 +18,10 @@
                 reliable: true,
                 statuses: Vec::new(),
             },
+            // The only copy of the new settings: nothing re-reads after a drop.
+            CoreEvent::GraphicsSettingsChanged {
+                snapshot: Default::default(),
+            },
         ];
 
         for event in authoritative {

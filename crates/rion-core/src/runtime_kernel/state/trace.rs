@@ -8,9 +8,6 @@ fn intent_trace_identity(intent: &RuntimeIntent) -> (&'static str, &'static str)
             ("commitPlacement", normalized_event_source(&input.source))
         }
         RuntimeIntent::InitializeWindowContext(_) => ("initializeWindowContext", "executor"),
-        RuntimeIntent::EnsureWindow { .. } => ("ensureWindow", "executor"),
-        RuntimeIntent::SetWindowGeneration { .. } => ("setWindowGeneration", "nativeEvent"),
-        RuntimeIntent::SetPersistedName { .. } => ("setPersistedName", "command"),
         RuntimeIntent::SetTabAudioMuted { .. } => ("setTabAudioMuted", "command"),
         RuntimeIntent::SetRoleZoom { .. } => ("setRoleZoom", "command"),
         RuntimeIntent::ReplaceTabRoleSlots { .. } => ("replaceTabRoleSlots", "command"),
@@ -23,9 +20,6 @@ fn intent_trace_identity(intent: &RuntimeIntent) -> (&'static str, &'static str)
         RuntimeIntent::BeginTabActivation { .. } => ("beginTabActivation", "appCore"),
         RuntimeIntent::ActivateTab { .. } => ("activateTab", "command"),
         RuntimeIntent::SetTabActivationPhase { .. } => ("setTabActivationPhase", "nativeEvent"),
-        RuntimeIntent::ReplaceWindow { source, .. } => {
-            ("replaceWindow", normalized_event_source(source))
-        }
         RuntimeIntent::RemoveWindow { .. } => ("removeWindow", "nativeEvent"),
         RuntimeIntent::BeginOperation(_) => ("beginOperation", "appCore"),
         RuntimeIntent::CloseTab { .. } => ("closeTab", "command"),
@@ -131,7 +125,7 @@ fn intent_trace_context(intent: &RuntimeIntent) -> RuntimeTraceContext {
 }
 
 fn record_trace(
-    state: &mut RuntimeKernelState,
+    history: &mut RuntimeKernelHistory,
     commit: &RuntimeCommit,
     intent_kind: &str,
     event_source: &str,
@@ -142,7 +136,7 @@ fn record_trace(
         RuntimeCommitStatus::Duplicate => "duplicate",
         RuntimeCommitStatus::Superseded => "superseded",
     };
-    state.trace.push_back(RuntimeOperationTraceRecord {
+    history.trace.push_back(RuntimeOperationTraceRecord {
         attempt_id: context.attempt_id,
         event_source: event_source.to_owned(),
         intent_kind: intent_kind.to_owned(),
@@ -155,7 +149,7 @@ fn record_trace(
         window_generation: context.window_generation,
         window_ids: commit.window_ids.clone(),
     });
-    while state.trace.len() > RETAINED_OPERATION_TRACES {
-        state.trace.pop_front();
+    while history.trace.len() > RETAINED_OPERATION_TRACES {
+        history.trace.pop_front();
     }
 }

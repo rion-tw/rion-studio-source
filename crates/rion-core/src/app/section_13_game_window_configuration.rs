@@ -1,3 +1,15 @@
+fn sorted_logical_windows(
+    windows: &std::collections::HashMap<String, crate::RuntimeLiveWindowRecord>,
+    ownership_tab_by_id: &std::collections::HashMap<&str, &crate::model::BrowserRuntimeTabRecord>,
+) -> Vec<crate::model::RuntimeWindowTabSnapshotRecord> {
+    let mut logical_windows = windows
+        .values()
+        .map(|window| runtime_window_tab_snapshot(window, ownership_tab_by_id))
+        .collect::<Vec<_>>();
+    logical_windows.sort_by(|left, right| left.window_id.cmp(&right.window_id));
+    logical_windows
+}
+
 // Convert only a captured Kernel snapshot; never combine tabs from one revision
 // with placement or ownership metadata from a later snapshot.
 fn runtime_window_tab_snapshot(

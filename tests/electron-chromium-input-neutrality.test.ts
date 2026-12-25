@@ -49,7 +49,7 @@ function setup(platform: "darwin" | "win32") {
 }
 const key = (code: string, phase: "hold" | "release" = "hold"): BrowserAction => ({ type: "key", code,
   key: code, phase, modifiers: [], exactModifierCodes: [], modifierOwnership: "synthetic",
-  ownerId: "owner", suppressOverlayShortcut: true });
+  ownerId: "owner" });
 const uncertain = { code: "SYSTEM_TRUSTED_INPUT_INDETERMINATE" };
 const blocked = { code: "SYSTEM_TRUSTED_INPUT_QUARANTINED" };
 

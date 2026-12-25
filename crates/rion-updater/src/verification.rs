@@ -116,7 +116,7 @@ fn parse_signature(value: &str) -> Result<Signature, UpdateVerificationError> {
     decoded.ok_or(UpdateVerificationError::InvalidSignature)
 }
 
-fn hex_lower(bytes: &[u8]) -> String {
+pub(crate) fn hex_lower(bytes: &[u8]) -> String {
     use std::fmt::Write;
 
     bytes.iter().fold(

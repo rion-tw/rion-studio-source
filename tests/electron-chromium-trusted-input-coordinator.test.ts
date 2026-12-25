@@ -165,8 +165,7 @@ describe("Electron Chromium trusted-input coordinator", () => {
       modifiers: [],
       exactModifierCodes: null,
       modifierOwnership: "synthetic" as const,
-      ownerId: "macro-1",
-      suppressOverlayShortcut: true
+      ownerId: "macro-1"
     };
 
     await expect(harness.coordinator.execute(request("uncertain-keydown", {
@@ -234,8 +233,7 @@ describe("Electron Chromium trusted-input coordinator", () => {
         modifiers: ["primary"],
         exactModifierCodes: null,
         modifierOwnership: "synthetic",
-        ownerId: "macro-1",
-        suppressOverlayShortcut: true
+        ownerId: "macro-1"
       }
     });
 
@@ -282,8 +280,7 @@ describe("Electron Chromium trusted-input coordinator", () => {
         modifiers: [],
         exactModifierCodes: [],
         modifierOwnership: "physical-pass-through",
-        ownerId: "managed-shortcut:press-1",
-        suppressOverlayShortcut: true
+        ownerId: "managed-shortcut:press-1"
       }
     }));
     harness.emitLifecycle({
@@ -315,8 +312,7 @@ describe("Electron Chromium trusted-input coordinator", () => {
         modifiers: [],
         exactModifierCodes: [],
         modifierOwnership: "physical-pass-through",
-        ownerId: "managed-shortcut:press-1",
-        suppressOverlayShortcut: true
+        ownerId: "managed-shortcut:press-1"
       }
     }))).rejects.toMatchObject({ code: "BROWSER_ACTION_STALE" });
     expect(harness.dispatch).toHaveBeenCalledTimes(1);
@@ -336,8 +332,7 @@ describe("Electron Chromium trusted-input coordinator", () => {
       modifiers: [] as Array<"primary" | "ctrl" | "alt" | "shift" | "meta">,
       exactModifierCodes: null,
       modifierOwnership: "synthetic" as const,
-      ownerId: "macro-1",
-      suppressOverlayShortcut: false
+      ownerId: "macro-1"
     });
 
     await expect(harness.coordinator.execute(request("tap", { action: key("tap") })))
@@ -384,8 +379,7 @@ describe("Electron Chromium trusted-input coordinator", () => {
         modifiers: [],
         exactModifierCodes: null,
         modifierOwnership: "synthetic",
-        ownerId: "macro-1",
-        suppressOverlayShortcut: false
+        ownerId: "macro-1"
       }
     }))).rejects.toMatchObject({ code: "SYSTEM_TRUSTED_INPUT_INDETERMINATE" });
     await expect(harness.coordinator.execute(request("after-neutralization", {
@@ -473,8 +467,7 @@ describe("Electron Chromium trusted-input coordinator", () => {
         modifiers: [],
         exactModifierCodes: null,
         modifierOwnership: "synthetic",
-        ownerId: "macro-1",
-        suppressOverlayShortcut: false
+        ownerId: "macro-1"
       }
     }))).resolves.toMatchObject({ status: "applied" });
     expect(harness.dispatch).toHaveBeenCalledTimes(2);

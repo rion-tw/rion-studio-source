@@ -49,14 +49,8 @@ fn assert_session_migration_blocks_launch(core: &Arc<AppCore>, role_id: &str) {
         .iter()
         .find(|role| role.id == role_id)
         .unwrap();
-    let game = snapshot
-        .games
-        .iter()
-        .find(|game| game.id == role.game_id)
-        .unwrap();
-    let settings = snapshot.game_browser_settings.as_ref().unwrap();
     let resolution = core
-        .resolve_role_browser_engine(role, game, settings)
+        .resolve_launch_browser_engine(std::slice::from_ref(role))
         .unwrap();
     assert_eq!(
         resolution.issue_reason,

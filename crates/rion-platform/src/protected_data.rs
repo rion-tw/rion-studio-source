@@ -426,12 +426,35 @@ fn unprotect_windows_v2(binding: &[u8], payload: &[u8]) -> Result<Vec<u8>, Platf
     crypt_unprotect_v2(payload, binding)
 }
 
+/// Copies the output blob of a successful DPAPI call and releases the buffer.
+/// A failed call yields no bytes: its length is not defined.
+#[cfg(windows)]
+pub(crate) fn take_dpapi_output(
+    output: windows::Win32::Security::Cryptography::CRYPT_INTEGER_BLOB,
+    succeeded: bool,
+) -> Vec<u8> {
+    use windows::Win32::Foundation::{HLOCAL, LocalFree};
+
+    if output.pbData.is_null() {
+        return Vec::new();
+    }
+    // SAFETY: a successful DPAPI call returned this buffer with its exact length.
+    // DPAPI transferred its ownership, and it is never used after the release.
+    unsafe {
+        let bytes = if succeeded {
+            std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec()
+        } else {
+            Vec::new()
+        };
+        let _ = LocalFree(Some(HLOCAL(output.pbData.cast())));
+        bytes
+    }
+}
+
 #[cfg(windows)]
 fn crypt_protect(value: &[u8]) -> Result<Vec<u8>, PlatformError> {
-    use std::slice;
-    use windows::Win32::{
-        Foundation::{HLOCAL, LocalFree},
-        Security::Cryptography::{CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData},
+    use windows::Win32::Security::Cryptography::{
+        CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData,
     };
 
     let mut input_bytes = value.to_vec();
@@ -454,16 +477,7 @@ fn crypt_protect(value: &[u8]) -> Result<Vec<u8>, PlatformError> {
         )
         .map_err(|error| PlatformError::Operation(error.to_string()))?;
     }
-    let result = if output.pbData.is_null() || output.cbData == 0 {
-        Vec::new()
-    } else {
-        unsafe { slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec()
-    };
-    if !output.pbData.is_null() {
-        unsafe {
-            let _ = LocalFree(Some(HLOCAL(output.pbData.cast())));
-        }
-    }
+    let result = take_dpapi_output(output, true);
     (!result.is_empty())
         .then_some(result)
         .ok_or_else(|| PlatformError::Operation("Windows DPAPI returned no data".to_owned()))
@@ -471,12 +485,8 @@ fn crypt_protect(value: &[u8]) -> Result<Vec<u8>, PlatformError> {
 
 #[cfg(windows)]
 fn crypt_unprotect(value: &[u8]) -> Result<Vec<u8>, PlatformError> {
-    use std::slice;
-    use windows::Win32::{
-        Foundation::{HLOCAL, LocalFree},
-        Security::Cryptography::{
-            CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptUnprotectData,
-        },
+    use windows::Win32::Security::Cryptography::{
+        CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptUnprotectData,
     };
 
     let mut input_bytes = value.to_vec();
@@ -499,16 +509,7 @@ fn crypt_unprotect(value: &[u8]) -> Result<Vec<u8>, PlatformError> {
         )
         .map_err(|error| PlatformError::Operation(error.to_string()))?;
     }
-    let result = if output.pbData.is_null() || output.cbData == 0 {
-        Vec::new()
-    } else {
-        unsafe { slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec()
-    };
-    if !output.pbData.is_null() {
-        unsafe {
-            let _ = LocalFree(Some(HLOCAL(output.pbData.cast())));
-        }
-    }
+    let result = take_dpapi_output(output, true);
     (!result.is_empty())
         .then_some(result)
         .ok_or_else(|| PlatformError::Operation("Windows DPAPI returned no data".to_owned()))
@@ -516,10 +517,8 @@ fn crypt_unprotect(value: &[u8]) -> Result<Vec<u8>, PlatformError> {
 
 #[cfg(windows)]
 fn crypt_protect_v2(value: &[u8], binding: &[u8]) -> Result<Vec<u8>, PlatformError> {
-    use std::slice;
-    use windows::Win32::{
-        Foundation::{HLOCAL, LocalFree},
-        Security::Cryptography::{CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData},
+    use windows::Win32::Security::Cryptography::{
+        CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData,
     };
 
     let mut input_bytes = value.to_vec();
@@ -550,24 +549,7 @@ fn crypt_protect_v2(value: &[u8], binding: &[u8]) -> Result<Vec<u8>, PlatformErr
             &raw mut output,
         )
     };
-    if protect_result.is_err() {
-        if !output.pbData.is_null() {
-            unsafe {
-                let _ = LocalFree(Some(HLOCAL(output.pbData.cast())));
-            }
-        }
-        return Err(operation(V2_PROTECTION_FAILED_ERROR));
-    }
-    let result = if output.pbData.is_null() || output.cbData == 0 {
-        Vec::new()
-    } else {
-        unsafe { slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec()
-    };
-    if !output.pbData.is_null() {
-        unsafe {
-            let _ = LocalFree(Some(HLOCAL(output.pbData.cast())));
-        }
-    }
+    let result = take_dpapi_output(output, protect_result.is_ok());
     (!result.is_empty())
         .then_some(result)
         .ok_or_else(|| operation(V2_PROTECTION_FAILED_ERROR))
@@ -575,12 +557,8 @@ fn crypt_protect_v2(value: &[u8], binding: &[u8]) -> Result<Vec<u8>, PlatformErr
 
 #[cfg(windows)]
 fn crypt_unprotect_v2(value: &[u8], binding: &[u8]) -> Result<Vec<u8>, PlatformError> {
-    use std::slice;
-    use windows::Win32::{
-        Foundation::{HLOCAL, LocalFree},
-        Security::Cryptography::{
-            CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptUnprotectData,
-        },
+    use windows::Win32::Security::Cryptography::{
+        CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptUnprotectData,
     };
 
     let mut input_bytes = value.to_vec();
@@ -611,24 +589,7 @@ fn crypt_unprotect_v2(value: &[u8], binding: &[u8]) -> Result<Vec<u8>, PlatformE
             &raw mut output,
         )
     };
-    if unprotect_result.is_err() {
-        if !output.pbData.is_null() {
-            unsafe {
-                let _ = LocalFree(Some(HLOCAL(output.pbData.cast())));
-            }
-        }
-        return Err(operation(V2_AUTHENTICATION_FAILED_ERROR));
-    }
-    let result = if output.pbData.is_null() || output.cbData == 0 {
-        Vec::new()
-    } else {
-        unsafe { slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec()
-    };
-    if !output.pbData.is_null() {
-        unsafe {
-            let _ = LocalFree(Some(HLOCAL(output.pbData.cast())));
-        }
-    }
+    let result = take_dpapi_output(output, unprotect_result.is_ok());
     (!result.is_empty())
         .then_some(result)
         .ok_or_else(|| operation(V2_AUTHENTICATION_FAILED_ERROR))

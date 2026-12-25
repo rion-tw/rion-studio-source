@@ -61,6 +61,7 @@ function harness(payload: unknown = PAYLOAD) {
   let lifecycleListener:
     | ((event: ChromiumRoleOverlayLifecycleEvent) => void)
     | null = null;
+  let opening = false;
   let applicationSequence = 0;
   let refreshSequence = 100;
   const browserFontRuntimePayload = vi.fn(async () => payload as BrowserFontRuntimePayloadRecord);
@@ -98,7 +99,7 @@ function harness(payload: unknown = PAYLOAD) {
         }
         return current;
       },
-      listOverlayFrames: () => Object.freeze([current]),
+      listOverlayFrames: () => Object.freeze(opening ? [] : [current]),
       submitRoleFontsRefresh,
       subscribeOverlayLifecycle: (listener) => {
         lifecycleListener = listener;
@@ -168,6 +169,7 @@ function harness(payload: unknown = PAYLOAD) {
       });
     },
     requestPayload,
+    setOpening: (value: boolean) => { opening = value; },
     subject,
     submitRoleFontsRefresh
   };
@@ -280,6 +282,44 @@ describe("Chromium role browser-font coordinator", () => {
     const replacement = await state.requestPayload(control.refreshId);
     await state.apply(replacement);
     await expect(refresh).resolves.toHaveLength(1);
+  });
+
+  it("catches up a document that read its payload before a refresh could select it", async () => {
+    const state = harness();
+    state.setOpening(true);
+    await state.apply(await state.requestPayload(null));
+    await expect(state.subject.refresh([])).resolves.toEqual([]);
+    state.setOpening(false);
+
+    let installed = false;
+    const install = state.subject.install(["role-1"], () => 3)
+      .then(() => { installed = true; });
+    await vi.waitFor(() => expect(state.submitRoleFontsRefresh).toHaveBeenCalledOnce());
+    expect(installed).toBe(false);
+    const control = state.submitRoleFontsRefresh.mock.calls[0]![1];
+    await state.apply(await state.requestPayload(control.refreshId));
+    await install;
+
+    await state.subject.install(["role-1"], () => 3);
+    expect(state.submitRoleFontsRefresh).toHaveBeenCalledOnce();
+  });
+
+  it("shares one Core read between concurrent requests but never across a refresh", async () => {
+    const state = harness();
+    const reads: Array<(payload: BrowserFontRuntimePayloadRecord) => void> = [];
+    state.browserFontRuntimePayload.mockImplementation(() =>
+      new Promise((resolve) => { reads.push(resolve); }));
+    state.setOpening(true);
+
+    const requests = [state.requestPayload(null), state.requestPayload(null)];
+    expect(state.browserFontRuntimePayload).toHaveBeenCalledOnce();
+    await state.subject.refresh([]);
+    const later = state.requestPayload(null);
+    expect(state.browserFontRuntimePayload).toHaveBeenCalledTimes(2);
+
+    reads.forEach((resolve) => resolve(PAYLOAD));
+    const responses = await Promise.all([...requests, later]);
+    expect(responses.map((response) => response.payloadRevision)).toEqual([1, 2, 3]);
   });
 
   it("does not submit the next role refresh before the prior receipt terminalizes", async () => {

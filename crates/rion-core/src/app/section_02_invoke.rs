@@ -50,6 +50,10 @@ impl AppCore {
                     .map_err(|error| CoreError::Internal(error.to_string()))
             }
             CoreCommand::StateSnapshot => self.with_runtime(|runtime| runtime.state.snapshot()),
+            CoreCommand::RuntimeTopologySnapshot => {
+                serde_json::to_value(self.runtime_topology_snapshot()?)
+                    .map_err(|error| CoreError::Internal(error.to_string()))
+            }
             CoreCommand::AppSnapshot => serde_json::to_value(self.app_snapshot()?)
                 .map_err(|error| CoreError::Internal(error.to_string())),
             CoreCommand::GamesList => self.read_state_collection("games"),
@@ -456,12 +460,21 @@ impl AppCore {
                 let mut cache = self.system_fonts.lock().map_err(|_| {
                     CoreError::Internal("system font cache lock poisoned".to_owned())
                 })?;
+                // The fallback stands in for a query that could not answer yet
+                // (a hidden or replaced renderer), so only a real inventory is
+                // retained; the next request may still supply one.
                 if cache.is_none() {
-                    let queried = families.unwrap_or_default();
-                    *cache = Some(crate::system_fonts::normalize_or_fallback(queried));
+                    *cache = families
+                        .map(crate::system_fonts::normalize)
+                        .filter(|fonts| !fonts.is_empty());
                 }
-                serde_json::to_value(cache.as_ref().expect("font cache initialized"))
-                    .map_err(|error| CoreError::Internal(error.to_string()))
+                match cache.as_ref() {
+                    Some(fonts) => serde_json::to_value(fonts),
+                    None => serde_json::to_value(crate::system_fonts::normalize_or_fallback(
+                        Vec::new(),
+                    )),
+                }
+                .map_err(|error| CoreError::Internal(error.to_string()))
             }
             CoreCommand::WindowsGraphicsEventsCollect { since } => serde_json::to_value(
                 crate::windows_graphics_events::collect(self.platform, &since)?,
@@ -903,26 +916,12 @@ impl AppCore {
                 expected_owner_generation,
             )?)
             .map_err(|error| CoreError::Internal(error.to_string())),
-            CoreCommand::EmbeddedSystemSurfaceRecovered { role_id } => {
-                serde_json::to_value(self.report_recovered_system_surface(&role_id)?)
-                    .map_err(|error| CoreError::Internal(error.to_string()))
-            }
             CoreCommand::EmbeddedWindowRegister {
                 target,
                 target_display,
             } => {
                 serde_json::to_value(self.register_embedded_window(target, target_display)?)
                     .map_err(|error| CoreError::Internal(error.to_string()))
-            }
-            CoreCommand::EmbeddedWindowDelete { window_id: _ } => {
-                serde_json::to_value(self.apply_embedded_runtime_command(
-                    Vec::new(),
-                    None,
-                    Vec::new(),
-                    Vec::new(),
-                    None,
-                )?)
-                .map_err(|error| CoreError::Internal(error.to_string()))
             }
             CoreCommand::EmbeddedWindowsShow { window_id } => self.show_embedded_windows(window_id),
             CoreCommand::EmbeddedWindowVisibility {

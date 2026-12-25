@@ -25,6 +25,7 @@ use crate::{
         read_pending_receipt, read_private_bytes_bounded, reconcile_install_journal,
         staging_directory, write_install_journal, write_preferences,
     },
+    verification::hex_lower,
 };
 
 #[path = "manager/automatic.rs"]
@@ -240,7 +241,12 @@ impl ChromiumUpdateManager {
                 );
                 Some(terminal_attempt)
             }
+            InstallJournalRecovery::Superseded(attempt) => {
+                installer.reclaim_abandoned(attempt);
+                None
+            }
             InstallJournalRecovery::Failed(attempt, code) => {
+                installer.reclaim_abandoned(attempt);
                 status.state = "install_failed".to_owned();
                 status.available_version = Some(attempt.target_version.clone());
                 status.error = Some((*code).to_owned());
@@ -296,6 +302,10 @@ impl ChromiumUpdateManager {
             status.available_version = Some(pending.candidate.version.to_string());
             status.download_progress = Some(100);
             status.checked_at = Some(chrono::Utc::now().to_rfc3339());
+        } else if status.can_retry_install == Some(true) {
+            // Without the staged artifact a retry can only report
+            // UPDATE_NOT_READY; the way forward is a new check.
+            status.can_retry_install = Some(false);
         }
         Ok(Self {
             config,
@@ -467,17 +477,23 @@ impl ChromiumUpdateManager {
         can_retry: Option<bool>,
     ) -> Result<InstallAttemptRecord, UpdateManagerError> {
         self.ensure_recovery_mutations_allowed(state)?;
-        let attempt = state
+        let mut attempt = state
             .install_attempt
-            .as_mut()
+            .clone()
             .ok_or(UpdateManagerError::InvalidInstallAttempt)?;
         attempt.transition(phase, failure_code);
-        write_install_journal(
+        let persisted = write_install_journal(
             &self.config.user_data_dir.join(INSTALL_JOURNAL_FILE),
-            attempt,
-        )
-        .map_err(UpdateManagerError::Persistence)?;
-        let attempt = attempt.clone();
+            &attempt,
+        );
+        // Forward progress needs the durable phase. A failure has already
+        // happened: keeping the attempt active because the journal is
+        // unwritable would strand it, and the older phase left on disk still
+        // reconciles to a failure on the next boot.
+        if failure_code.is_none() {
+            persisted.map_err(UpdateManagerError::Persistence)?;
+        }
+        state.install_attempt = Some(attempt.clone());
         state.status.state = status_name.to_owned();
         state.status.available_version = Some(attempt.target_version.clone());
         state.status.install_attempt = Some(attempt.clone());
@@ -511,26 +527,14 @@ fn apply_applied_recovery_status(
     if preserve_configuration_error {
         return;
     }
-    let code = match cleanup {
-        #[cfg(unix)]
-        InstallJournalCleanup::Removed => {
-            status.state = "idle".to_owned();
-            status.error = None;
-            status.error_code = None;
-            status.can_retry_install = None;
-            return;
-        }
-        InstallJournalCleanup::AlreadyAbsent
-        | InstallJournalCleanup::Retained
-        | InstallJournalCleanup::DurabilityUncertain => {
-            status.state = "idle".to_owned();
-            status.error = None;
-            status.error_code = None;
-            status.can_retry_install = None;
-            return;
-        }
-        InstallJournalCleanup::SourceChanged => "UPDATE_INSTALL_JOURNAL_SOURCE_CHANGED",
-    };
+    if cleanup != InstallJournalCleanup::SourceChanged {
+        status.state = "idle".to_owned();
+        status.error = None;
+        status.error_code = None;
+        status.can_retry_install = None;
+        return;
+    }
+    let code = "UPDATE_INSTALL_JOURNAL_SOURCE_CHANGED";
     // The immutable receipt still establishes Applied, but another canonical
     // journal is a separate authority that must quarantine further mutation.
     status.state = "error".to_owned();
@@ -623,18 +627,6 @@ fn envelope(state: &ManagerState) -> UpdateStatusEnvelope {
         revision: state.revision,
         status: state.status.clone(),
     }
-}
-
-pub(super) fn hex_lower(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-
-    bytes.iter().fold(
-        String::with_capacity(bytes.len() * 2),
-        |mut output, byte| {
-            let _ = write!(output, "{byte:02x}");
-            output
-        },
-    )
 }
 
 #[cfg(test)]

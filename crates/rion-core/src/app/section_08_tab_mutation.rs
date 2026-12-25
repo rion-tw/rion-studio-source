@@ -7,26 +7,6 @@ enum EmbeddedCloseProjection {
 }
 
 impl AppCore {
-    fn apply_embedded_runtime_command(
-        &self,
-        commands: Vec<BrowserRuntimeCommand>,
-        target: Option<EmbeddedLaunchTargetRecord>,
-        reveal_window_ids: Vec<String>,
-        focus_window_ids: Vec<String>,
-        focus_tab_id: Option<String>,
-    ) -> CoreResult<crate::model::BrowserRuntimeSnapshot> {
-        let _window_sequence = self.embedded_window_sequence.acquire()?;
-        let _sequence = self.embedded_runtime_sequence.acquire()?;
-        self.apply_embedded_runtime_command_inner(EmbeddedRuntimeTransition {
-            commands,
-            target,
-            reveal_window_ids,
-            focus_window_ids,
-            focus_tab_id,
-            parent_operation_id: None,
-        })
-    }
-
     fn serialized_browser_runtime_snapshot(&self) -> CoreResult<Value> {
         let snapshot = self
             .browser_runtime
@@ -105,7 +85,6 @@ impl AppCore {
             self.stop_embedded_workspace_with_operation_lease(
                 source_id,
                 true,
-                false,
                 close_projection,
                 Some(&request.operation_id),
             )?;

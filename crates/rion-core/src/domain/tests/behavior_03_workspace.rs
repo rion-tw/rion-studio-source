@@ -282,26 +282,25 @@ fn workspace_store_domain_contracts() {
     };
 
     {
-        let rects = normalize_workspace_rect_edges(vec![
-            StateNormalizedRectRecord {
-                x: 0.0,
-                y: 0.0,
-                width: 0.3333,
-                height: 1.0,
-            },
-            StateNormalizedRectRecord {
-                x: 0.3333,
-                y: 0.0,
-                width: 0.3333,
-                height: 1.0,
-            },
-            StateNormalizedRectRecord {
-                x: 0.6667,
-                y: 0.0,
-                width: 0.3333,
-                height: 1.0,
-            },
-        ]);
+        let rects = normalize_workspace_slots(
+            "three_columns",
+            [0.0, 0.3333, 0.6667]
+                .into_iter()
+                .map(|x| WorkspaceSlotInputRecord {
+                    rect: Some(StateNormalizedRectRecord {
+                        x,
+                        y: 0.0,
+                        width: 0.3333,
+                        height: 1.0,
+                    }),
+                    ..Default::default()
+                })
+                .collect(),
+        )
+        .unwrap()
+        .into_iter()
+        .map(|slot| slot.rect)
+        .collect::<Vec<_>>();
         assert_eq!(rects[1].width, 0.3334);
         assert_eq!(rects[0].width, 0.3333);
         assert_eq!(rects[2].width, 0.3333);

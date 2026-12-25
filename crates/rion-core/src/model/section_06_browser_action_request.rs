@@ -88,9 +88,6 @@ pub enum BrowserAction {
         #[serde(rename = "ownerId")]
         #[ts(rename = "ownerId")]
         owner_id: String,
-        #[serde(default, rename = "suppressOverlayShortcut")]
-        #[ts(rename = "suppressOverlayShortcut")]
-        suppress_overlay_shortcut: bool,
     },
     ReassertHeldKeys,
     NeutralizeInput,
@@ -1158,6 +1155,10 @@ pub enum MacroOverlayRequestRecord {
     },
     List,
     Open,
+    MoveToolButton {
+        #[serde(flatten)]
+        position: MacroToolButtonPositionRecord,
+    },
     CopyCoordinate {
         #[serde(flatten)]
         coordinate: MacroCoordinateRecord,

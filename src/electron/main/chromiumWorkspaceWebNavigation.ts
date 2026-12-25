@@ -24,6 +24,7 @@ export class ChromiumWorkspaceWebNavigation {
   #pending: Navigation | null = null;
   #url: string | undefined;
   #failed = false;
+  #uncommitted = false;
   loading = false;
   errorCode: number | undefined;
 
@@ -72,6 +73,7 @@ export class ChromiumWorkspaceWebNavigation {
       this.#pending.url = url ?? this.#pending.url;
     }
     this.#url = url ?? this.#pending?.url;
+    this.#uncommitted = true;
     this.#failed = false;
     this.loading = true;
     this.errorCode = undefined;
@@ -87,6 +89,7 @@ export class ChromiumWorkspaceWebNavigation {
     if (this.#failed || (this.#pending && !this.#pending.started) || url !== this.contents.getURL() ||
         (this.#pending?.url !== undefined && this.#pending.url !== url)) return false;
     this.#url = url;
+    this.#uncommitted = false;
     const pending = this.#pending;
     this.#pending = null;
     pending?.resolve();
@@ -99,6 +102,14 @@ export class ChromiumWorkspaceWebNavigation {
     this.changed();
   }
 
+  /** EventBound: a start that never commits (204, download, refused redirect)
+   * reports neither a commit nor a failure; the page stays on its document. */
+  stopped(): void {
+    // A stop before this intent's start still belongs to the previous document.
+    if (!this.loading || (this.#pending && !this.#pending.started)) return;
+    this.#abandon();
+  }
+
   fail(code: number, url: string, source: WorkspaceWebFailureSource, networkError?: string): void {
     if (source === "render-process-gone") url = this.#pending?.url ?? this.#url ?? url;
     // Before this intent's start, native events still belong to the previous
@@ -107,12 +118,14 @@ export class ChromiumWorkspaceWebNavigation {
         source !== "render-process-gone") return;
     if (url !== (this.#pending?.url ?? this.#url ?? this.contents.getURL())) return;
     if (this.#failed) return;
-    this.loading = false;
     if (code === -3) {
-      this.cancel("CANCELLED");
-      this.changed();
+      // Starting a navigation aborts a page that is still loading; that
+      // did-fail-load names the page being left, even on a reload of its URL.
+      if (source === "did-fail-load" && this.#uncommitted) return;
+      this.#abandon();
       return;
     }
+    this.loading = false;
     this.#failed = true;
     this.#url = url;
     this.errorCode = code;
@@ -125,5 +138,14 @@ export class ChromiumWorkspaceWebNavigation {
     const pending = this.#pending;
     this.#pending = null;
     pending?.reject(error(reason));
+  }
+
+  /** The displayed URL returns to the document Chromium still shows. */
+  #abandon(): void {
+    this.loading = false;
+    this.#url = undefined;
+    this.#uncommitted = false;
+    this.cancel("CANCELLED");
+    this.changed();
   }
 }

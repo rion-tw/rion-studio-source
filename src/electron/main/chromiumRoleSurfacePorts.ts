@@ -84,6 +84,7 @@ export interface ChromiumRoleSurfaceEventMap {
     frameProcessId: number,
     frameRoutingId: number
   ) => void;
+  readonly "audio-state-changed": (event: Readonly<{ audible: boolean }>) => void;
   readonly "enter-html-full-screen": () => void;
   readonly "leave-html-full-screen": () => void;
   readonly "content-bounds-updated": (
@@ -137,6 +138,7 @@ export interface ChromiumRoleSurfaceWebContentsPort {
   ) => Promise<unknown>;
   getURL: () => string;
   getZoomFactor: () => number;
+  isCrashed?: () => boolean;
   isAudioMuted: () => boolean;
   isCurrentlyAudible: () => boolean;
   isDestroyed: () => boolean;

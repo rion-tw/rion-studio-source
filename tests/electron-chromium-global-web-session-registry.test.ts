@@ -198,7 +198,7 @@ describe("Chromium global Web session registry", () => {
     expect(registry.releaseSurface(second)).toBe(finalRelease);
     expect(native.flushStorageData).toHaveBeenCalledOnce();
     expect(native.cookieFlush).toHaveBeenCalledOnce();
-    expect(() => registry.acquireSurface("web-tab-3-1", 1, paths))
+    expect(() => registry.acquireSurface("web-tab-2-1", 1, paths))
       .toThrowError(expect.objectContaining({
         code: "ELECTRON_GLOBAL_WEB_SESSION_RELEASING"
       }));
@@ -206,6 +206,28 @@ describe("Chromium global Web session registry", () => {
     await expect(finalRelease).resolves.toBe(true);
     expect(registry.activeSurfaceCount).toBe(0);
     await expect(registry.releaseSurface(second)).resolves.toBe(false);
+  });
+
+  it("keeps the shared session for a surface that opens while the last one flushes", async () => {
+    const paths = profile("darwin");
+    const flush = deferred();
+    const native = createNativeSession(
+      paths.chromiumUserDataDir,
+      vi.fn().mockImplementationOnce(() => flush.promise).mockResolvedValue(undefined)
+    );
+    const { factory, fromPath } = createFactory(() => native.session);
+    const registry = new ChromiumGlobalWebSessionRegistry(factory, "darwin");
+    const closing = registry.releaseSurface(registry.acquireSurface("web-tab-1-1", 1, paths));
+    const next = registry.acquireSurface("web-tab-2-1", 1, paths);
+    expect(next.session).toBe(native.session);
+    const nextClosing = registry.releaseSurface(next);
+    flush.resolve();
+    await expect(closing).resolves.toBe(false);
+    await expect(nextClosing).resolves.toBe(true);
+    expect(fromPath).toHaveBeenCalledOnce();
+    expect(native.cookieFlush).toHaveBeenCalledTimes(2);
+    expect(registry.activeSurfaceCount).toBe(0);
+    expect(registry.acquireMaintenance("clear-global-web", paths).status).toBe("acquired");
   });
 
   it("retains the final lease after an unknown flush and allows an exact retry", async () => {

@@ -532,6 +532,7 @@ pub fn list(user_data_dir: &Path) -> Vec<BrowserFontCatalogEntryRecord> {
         .iter()
         .map(|spec| {
             let cached_bytes = read_manifest(user_data_dir, spec.id)
+                .filter(|manifest| cached_assets_are_complete(user_data_dir, manifest))
                 .map(|manifest| manifest.cached_bytes)
                 .unwrap_or(0);
             BrowserFontCatalogEntryRecord {
@@ -559,8 +560,8 @@ pub fn list(user_data_dir: &Path) -> Vec<BrowserFontCatalogEntryRecord> {
             if !entry.file_type().ok()?.is_dir() || !is_custom_catalog_id(&catalog_id) {
                 return None;
             }
-            let manifest = read_manifest(user_data_dir, &catalog_id)?;
-            read_validated_cached_assets(user_data_dir, &catalog_id, &manifest).ok()?;
+            let manifest = read_manifest(user_data_dir, &catalog_id)
+                .filter(|manifest| cached_assets_are_complete(user_data_dir, manifest))?;
             Some(BrowserFontCatalogEntryRecord {
                 catalog_id,
                 family: manifest.family,

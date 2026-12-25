@@ -25,7 +25,16 @@ impl AppCore {
     }
 
     fn role_session_launch_evidence_ready(&self, role_id: &str) -> CoreResult<bool> {
-        if self.fresh_session_evidence(role_id)?.is_some() { return Ok(true); }
+        let journals = self.with_runtime(|runtime| runtime.state.operation_journals())?;
+        self.role_session_launch_evidence_ready_in(role_id, &journals)
+    }
+
+    fn role_session_launch_evidence_ready_in(
+        &self,
+        role_id: &str,
+        journals: &[OperationJournalRecord],
+    ) -> CoreResult<bool> {
+        if self.fresh_session_evidence_in(role_id, journals)?.is_some() { return Ok(true); }
         let migration = self.role_session_migration(role_id.to_owned())?;
         let expected_platform = self.expected_role_session_migration_platform();
         Ok(migration.as_ref().is_some_and(|journal| {

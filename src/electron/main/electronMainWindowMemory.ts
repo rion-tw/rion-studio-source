@@ -24,9 +24,17 @@ export function fitMainWindowMemory(
 ): Rectangle | null {
   if (!memory) return null;
   const { bounds } = memory;
-  const area = workAreas.find(candidate =>
-    Math.min(bounds.x + bounds.width, candidate.x + candidate.width) - Math.max(bounds.x, candidate.x) >= MINIMUM_VISIBLE &&
-    Math.min(bounds.y + bounds.height, candidate.y + candidate.height) - Math.max(bounds.y, candidate.y) >= MINIMUM_VISIBLE);
+  let area: Rectangle | null = null;
+  let largestOverlap = 0;
+  for (const candidate of workAreas) {
+    const overlapWidth = Math.min(bounds.x + bounds.width, candidate.x + candidate.width) - Math.max(bounds.x, candidate.x);
+    const overlapHeight = Math.min(bounds.y + bounds.height, candidate.y + candidate.height) - Math.max(bounds.y, candidate.y);
+    if (overlapWidth < MINIMUM_VISIBLE || overlapHeight < MINIMUM_VISIBLE) continue;
+    // A frame that spans two displays belongs to the one showing most of it.
+    if (overlapWidth * overlapHeight <= largestOverlap) continue;
+    largestOverlap = overlapWidth * overlapHeight;
+    area = candidate;
+  }
   if (!area) return null;
   const width = Math.min(Math.max(bounds.width, minimum.width), area.width);
   const height = Math.min(Math.max(bounds.height, minimum.height), area.height);

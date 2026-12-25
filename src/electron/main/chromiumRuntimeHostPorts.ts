@@ -17,6 +17,14 @@ import type {
   ChromiumRuntimeWindowPresentationRequest
 } from "./chromiumRuntimeFullscreenToolbar";
 
+export interface ChromiumRuntimeTabAudioState {
+  readonly audible: boolean;
+  readonly audioMuted: boolean;
+}
+
+export type ChromiumRuntimeTabAudioReader =
+  (tabId: string) => ChromiumRuntimeTabAudioState | null;
+
 export interface ChromiumRuntimeHostPort {
   readonly tabDrag?: import("./runtimeTabDragHost").RuntimeTabDragHostPort;
   applyWorkspaceSlotLoads?: (tabId: string, slots: readonly import("./chromiumWorkspaceSlotLoading").WorkspaceSlotLoadPresentation[]) => void;
@@ -49,6 +57,8 @@ export interface ChromiumRuntimeHostPort {
   notifySurfaceAttachment?: () => void;
   readonly appKitIdentity?: AppKitRuntimeHostIdentityRecord;
   initializeAppKitTab?: (tab: EmbeddedTabEffectRecord) => void;
+  /** Shows a changed tab audio state; a projection reads the same owner when it commits. */
+  refreshAppKitTabAudio?: () => void;
   releaseAppKitSurfaceAttachment?: (tabId: string) => void;
   discardAppKitSurfaceAttachment?: (tabId: string) => void;
   prepareAppKitProjection?: (projection: import(
@@ -140,6 +150,7 @@ export interface ChromiumRuntimeHostProjection {
 }
 
 export interface ChromiumRuntimeHostFactoryPort {
+  bindTabAudio?: (read: ChromiumRuntimeTabAudioReader) => void;
   create: (
     target: EmbeddedLaunchTargetRecord,
     initialTab: EmbeddedTabEffectRecord

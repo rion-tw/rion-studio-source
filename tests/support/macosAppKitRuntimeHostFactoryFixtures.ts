@@ -14,6 +14,8 @@ import {
   type RawAppKitRuntimeAddon,
   type RawNativeAppKitRuntimeHost
 } from "../../src/electron/main/macosAppKitRuntimeHostFactory";
+import type { RawAppKitTabStripLabels } from
+  "../../src/electron/main/macosAppKitRuntimePorts";
 
 type Listener = (...arguments_: unknown[]) => unknown;
 
@@ -228,6 +230,7 @@ export class FakeNativeHost implements RawNativeAppKitRuntimeHost {
   readonly destroyAttempts: AppKitRuntimeHostIdentity[] = [];
   projectionRevisionOverride: string | undefined;
   projectionTabCountOverride: number | undefined;
+  metadataThrows = false;
   restoreThrows = false;
   throwTabClosePolicyFor: boolean | undefined;
   readonly windowNameFailures = new Set<string>();
@@ -243,7 +246,10 @@ export class FakeNativeHost implements RawNativeAppKitRuntimeHost {
     name?: string;
     phase?: string;
     tabType?: string;
+    audible: boolean;
+    audioMuted: boolean;
   }>> = [];
+  verifiedProjectionLabels: RawAppKitTabStripLabels | null = null;
   workspaceDividerRevision = "0";
   workspaceDividerContentBounds = { x: 0, y: 40, width: 960, height: 640 };
   workspaceDividers: ReadonlyArray<Readonly<{
@@ -306,7 +312,10 @@ export class FakeNativeHost implements RawNativeAppKitRuntimeHost {
       name?: string;
       phase?: string;
       tabType?: string;
+      audible: boolean;
+      audioMuted: boolean;
     }>>,
+    labels: RawAppKitTabStripLabels,
     activeTabId?: string
   ) {
     expect(expected.nativeGeneration).toBe(this.nativeGeneration);
@@ -321,14 +330,31 @@ export class FakeNativeHost implements RawNativeAppKitRuntimeHost {
       this.verifiedProjectionTabCount = tabs.length;
       this.verifiedProjectionActiveTabId = activeTabId;
       this.verifiedProjectionTabs = tabs.map((tab) => ({ ...tab }));
+      this.verifiedProjectionLabels = { ...labels };
     }
     return receipt;
   }
 
-  restoreLastVerifiedTabProjection(expected: AppKitRuntimeHostIdentity) {
+  applyTabMetadata(
+    expected: AppKitRuntimeHostIdentity,
+    projectionRevision: string,
+    tabs: ReadonlyArray<Readonly<{ tabId: string; audible: boolean; audioMuted: boolean }>>,
+    labels: RawAppKitTabStripLabels
+  ) {
     expect(expected.nativeGeneration).toBe(this.nativeGeneration);
-    this.order.push("controller-project-restore");
-    if (this.restoreThrows) throw new Error("native projection restoration failed");
+    expect(Number(projectionRevision)).toBeGreaterThan(Number(this.verifiedProjectionRevision));
+    expect(tabs.map((tab) => tab.tabId))
+      .toEqual(this.verifiedProjectionTabs.map((tab) => tab.tabId));
+    this.order.push("controller-metadata");
+    if (this.metadataThrows) throw new Error("native metadata rejected");
+    this.verifiedProjectionRevision = projectionRevision;
+    this.verifiedProjectionTabs = this.verifiedProjectionTabs
+      .map((tab, index) => ({ ...tab, ...tabs[index]! }));
+    this.verifiedProjectionLabels = { ...labels };
+    return this.verifiedProjectionReceipt();
+  }
+
+  verifiedProjectionReceipt() {
     return {
       projectionRevision: this.verifiedProjectionRevision,
       tabCount: this.verifiedProjectionTabCount,
@@ -336,6 +362,13 @@ export class FakeNativeHost implements RawNativeAppKitRuntimeHost {
         ? {}
         : { activeTabId: this.verifiedProjectionActiveTabId })
     };
+  }
+
+  restoreLastVerifiedTabProjection(expected: AppKitRuntimeHostIdentity) {
+    expect(expected.nativeGeneration).toBe(this.nativeGeneration);
+    this.order.push("controller-project-restore");
+    if (this.restoreThrows) throw new Error("native projection restoration failed");
+    return this.verifiedProjectionReceipt();
   }
 
   applyWorkspaceDividerProjection(

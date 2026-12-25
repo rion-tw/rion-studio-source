@@ -13,10 +13,12 @@ export function resolveWorkspaceWebAddress(value: string): string | null {
   if (/^https?:/iu.test(input)) {
     return /^https?:\/\//iu.test(input) ? canonicalWorkspaceWebUrl(input) : null;
   }
-  // A port on a host is not a URI scheme. Explicit other schemes stay invalid.
+  // A port on a host is not a URI scheme, and neither is the colon of a phrase
+  // (`error: not found`, `site:example.com cats`). Explicit other schemes stay invalid.
   const host = input.split(/[/?#]/u, 1)[0]!;
   const hostWithPort = /^(?:localhost|[^\s:]+\.[^\s:]+|\[[^\]]+\]):\d+$/iu.test(host);
-  if (/^[a-z][a-z\d+.-]*:/iu.test(input) && !hostWithPort) return null;
+  const isPhrase = /\s/u.test(input) && !/^[^\s:]+:\/\//u.test(input);
+  if (/^[a-z][a-z\d+.-]*:/iu.test(input) && !hostWithPort && !isPhrase) return null;
   if (!/\s/u.test(input) && !isNumericShorthandHost(host) && (
     /^(?:localhost)(?::\d+)?$/iu.test(host) ||
     /^\[[^\]]+\](?::\d+)?$/u.test(host) ||

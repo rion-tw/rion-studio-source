@@ -705,6 +705,32 @@ it.each([
   expect(screen.getByRole("button", { name: "Save changes" }).hasAttribute("disabled"))
     .toBe(true);
 });
+
+it("locks the shortcut controls while the macro is being saved", () => {
+  const router = createMemoryRouter([
+    {
+      path: "/macros/:id/edit",
+      element: <MacroEditorRoute
+        games={[game()]}
+        isSaving
+        macros={[macro({ trigger: { code: "KeyJ", ctrl: false, alt: false, shift: false, meta: false } })]}
+        roles={[role()]}
+        t={t}
+        onSave={vi.fn()}
+      />
+    }
+  ], { initialEntries: ["/macros/macro-1/edit"] });
+
+  render(<ConfirmationProvider><RouterProvider router={router} /></ConfirmationProvider>);
+
+  const controls = [
+    ...screen.getAllByRole<HTMLButtonElement>("combobox", { name: /^(Modifiers|Key)$/ }),
+    ...screen.getAllByRole<HTMLButtonElement>("button", { name: /^(Record|Clear)$/ })
+  ];
+  // The shortcut row and the key step each have both selects and a recorder.
+  expect(controls).toHaveLength(7);
+  expect(controls.filter((control) => !control.disabled)).toEqual([]);
+});
 });
 
 const t: Translator = (key) => en[key];

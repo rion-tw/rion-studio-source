@@ -84,10 +84,18 @@ function localizedErrorKey(code: unknown) {
     PROFILE_INVALID: "error.chromeImportProfileInvalid",
     SOURCE_INVALID: "error.chromeImportSourceInvalid",
     ELECTRON_CHROMIUM_SAVED_WINDOW_RESTORE_UNSUPPORTED: "error.savedWindowLaunchRequiresShow",
+    // Core validates every name and URL with one shared message; only the code
+    // says which entity it was.
+    GAME_BUILTIN_FIELD_PROTECTED: "error.gameBuiltinProtected",
+    GAME_NAME_REQUIRED: "error.gameNameRequired",
+    GAME_NAME_TOO_LONG: "error.gameNameTooLong",
+    GAME_URL_INVALID: "error.gameUrlInvalid",
     GAME_WINDOW_LIMIT_REACHED: "error.gameWindowLimitReached",
     GAME_WINDOW_NAME_DUPLICATE: "error.gameWindowNameDuplicate",
     GAME_WINDOW_NAME_REQUIRED: "error.gameWindowNameRequired",
     GAME_WINDOW_NAME_TOO_LONG: "error.gameWindowNameTooLong",
+    MACRO_NAME_REQUIRED: "error.macroNameRequired",
+    MACRO_NAME_TOO_LONG: "error.macroNameTooLong",
     // Core reports every out-of-range percent click offset with this code.
     MACRO_CLICK_PERCENT_INVALID: "error.macroClickPercentInvalid",
     MACRO_SOURCE_ROLE_REQUIRED: "macros.sourcePicker.description",
@@ -103,8 +111,12 @@ function localizedErrorKey(code: unknown) {
     PORTABLE_IMPORT_GAME_WINDOWS_RUNNING: "error.portableImportGameWindowsRunning",
     PORTABLE_IMPORT_ROLES_RUNNING: "error.portableImportRolesRunning",
     PORTABLE_IMPORT_STATE_CHANGED: "error.portableImportStateChanged",
-    SYSTEM_TRUSTED_INPUT_RECOVERING: "error.trustedInputRecovering",
-    WORKSPACE_CONTENT_REQUIRED: "error.workspaceEmpty"
+    ROLE_LAUNCH_URL_INVALID: "error.roleLaunchUrlInvalid",
+    ROLE_NAME_REQUIRED: "error.roleNameRequired",
+    ROLE_NAME_TOO_LONG: "error.roleNameTooLong",
+    WORKSPACE_CONTENT_REQUIRED: "error.workspaceEmpty",
+    WORKSPACE_NAME_REQUIRED: "error.workspaceNameRequired",
+    WORKSPACE_NAME_TOO_LONG: "error.workspaceNameTooLong"
   } as const;
   return typeof code === "string" ? keys[code as keyof typeof keys] : undefined;
 }

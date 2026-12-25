@@ -13,3 +13,7 @@ cc = "=1.4.5"
 [features]
 default = []
 desktop-e2e = []
+
+[[test]]
+name = "tab_metadata"
+harness = false

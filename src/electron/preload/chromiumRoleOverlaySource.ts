@@ -7,6 +7,8 @@ import presentationAndLifecycleSource from
   "../../shared/browser-overlay/macro-overlay-runtime/presentation-and-lifecycle.js?raw";
 import stateAndInputSource from
   "../../shared/browser-overlay/macro-overlay-runtime/state-and-input.js?raw";
+import toolButtonDragSource from
+  "../../shared/browser-overlay/macro-overlay-runtime/tool-button-drag.js?raw";
 import coordinateMeasurementSource from
   "../../shared/browser-overlay/macroCoordinateMeasurement.js?raw";
 import overlayCss from "../../shared/browser-overlay/macroOverlay.css?raw";
@@ -73,6 +75,7 @@ export function assembleChromiumRoleOverlaySource(): string {
     keyboardInputGuardSource,
     compatibleModifiersSource,
     compatibleInputSource,
+    toolButtonDragSource,
     presentationAndLifecycleSource
   ].join("\n");
   const replacements = [

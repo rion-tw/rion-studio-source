@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use crate::{
     error::{CoreError, CoreResult},
+    layout::normalize_rect_edges,
     model::StateCollection,
     model::{
         BrowserFontSettingsRecord, DisplayTargetRecord,
@@ -19,7 +20,7 @@ use crate::{
         RoleCreateInputRecord,
         QuickAccessItemRefRecord, QuickAccessPreferencesRecord,
         RoleGameAssignmentRecord, RoleUpdateInputRecord, RuntimeRestoreSessionRecord,
-        RuntimeRestoreTabRecord, RuntimeRestoreWindowRecord, RuntimeWindowPreferencesRecord,
+        LayoutRect, RuntimeRestoreTabRecord, RuntimeRestoreWindowRecord, RuntimeWindowPreferencesRecord,
         StateGameRecord, StateGameWindowRecord, StateLaunchWorkspaceRecord, StateMacroRecord,
         StateNormalizedRectRecord, StateRoleRecord, StateWorkspaceSlotRecord,
         WorkspaceAppearanceSettingsRecord, WorkspaceCreateInputRecord, WorkspaceSlotInputRecord,
@@ -28,7 +29,7 @@ use crate::{
 };
 
 const DEFAULT_LAUNCH_URL: &str = "https://universe.flyff.com/play";
-const MAX_IMAGE_DATA_URL_LENGTH: usize = 2_000_128;
+pub(crate) const MAX_IMAGE_DATA_URL_LENGTH: usize = 2_000_128;
 const MAX_ROLE_COVER_DATA_URL_LENGTH: usize = 1_500_000;
 pub fn default_game_browser_settings() -> GameBrowserSettingsRecord {
     GameBrowserSettingsRecord {
@@ -38,6 +39,7 @@ pub fn default_game_browser_settings() -> GameBrowserSettingsRecord {
             horizontal_margin_px: 8,
             top_px: 128,
         },
+        macro_tool_button_position: Default::default(),
         macro_overlay: MacroOverlaySettingsRecord::default(),
         workspace: WorkspaceAppearanceSettingsRecord {
             background: "material".to_owned(),
@@ -345,7 +347,9 @@ pub fn reset_builtin_game(games: &mut [StateGameRecord], id: &str) -> CoreResult
         .iter_mut()
         .find(|game| game.id == id)
         .ok_or_else(|| domain("GAME_NOT_BUILTIN", "Only built-in games can be reset."))?;
-    let definition = builtin_definition(id)
+    let definition = BUILTIN_GAMES
+        .iter()
+        .find(|definition| definition.id == id)
         .ok_or_else(|| domain("GAME_NOT_BUILTIN", "Only built-in games can be reset."))?;
     if game.source != "builtin" {
         return Err(domain(

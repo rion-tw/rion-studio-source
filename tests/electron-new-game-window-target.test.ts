@@ -23,6 +23,7 @@ describe("Electron New Game Window target", () => {
         { targetDisplay: { id: 42 } },
         { targetDisplay: { id: 7 } }
       ] as never,
+      liveWindows: [],
       nativeDisplay: {
         id: 42,
         scaleFactor: 2,
@@ -51,10 +52,26 @@ describe("Electron New Game Window target", () => {
     });
   });
 
+  it("cascades past open transient windows that are never saved", () => {
+    const open = (liveWindows: readonly { windowId: string; displayId: number }[]) =>
+      resolveElectronNewGameWindowTarget({
+        createWindowId: () => "window-new",
+        gameWindows: [{ id: "saved", targetDisplay: { id: 42 } }] as never,
+        liveWindows,
+        nativeDisplay: { id: 42, scaleFactor: 2, workArea: display.workArea },
+        topology: { revision: 3, capturedAt: "2026-08-31T00:00:00.000Z", cause: "test", displays: [display] }
+      }).bounds;
+    const first = open([{ windowId: "saved", displayId: 42 }, { windowId: "elsewhere", displayId: 7 }]);
+    const second = open([{ windowId: "saved", displayId: 42 }, { windowId: "transient", displayId: 42 }]);
+    expect(first).toMatchObject({ x: 184, y: 145 });
+    expect(second).toMatchObject({ x: 208, y: 169 });
+  });
+
   it("fails closed when Electron screen and the revisioned topology disagree", () => {
     expect(() => resolveElectronNewGameWindowTarget({
       createWindowId: () => "window-new",
       gameWindows: [],
+      liveWindows: [],
       nativeDisplay: {
         id: 42,
         scaleFactor: 1,
@@ -76,6 +93,7 @@ describe("Electron New Game Window target", () => {
     const result = resolveElectronNewGameWindowTarget({
       createWindowId: () => "window-compact",
       gameWindows: [],
+      liveWindows: [],
       nativeDisplay: { id: 1, scaleFactor: 1, workArea },
       topology: {
         revision: 1,

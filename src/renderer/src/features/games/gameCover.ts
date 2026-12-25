@@ -1,3 +1,5 @@
+import { loadImageFile } from "./imagePick";
+
 const GAME_COVER_SOURCE_MAX_BYTES = 8_000_000;
 const GAME_COVER_DATA_URL_MAX_LENGTH = 2_000_128;
 const GAME_COVER_WIDTH = 1280;
@@ -22,7 +24,7 @@ export async function createGameCoverImageDataUrl(file: File): Promise<string> {
     throw new Error("Game cover must be a PNG, JPEG, WebP, or GIF image up to 8 MB.");
   }
 
-  const image = await loadImage(file);
+  const image = await loadImageFile(file, "Unable to process game cover.");
   const crop = calculateGameCoverCrop(image.naturalWidth, image.naturalHeight);
   const canvas = document.createElement("canvas");
   canvas.width = GAME_COVER_WIDTH;
@@ -65,20 +67,4 @@ export function calculateGameCoverCrop(width: number, height: number): GameCover
 
   const cropHeight = width / targetAspectRatio;
   return { x: 0, y: (height - cropHeight) / 2, width, height: cropHeight };
-}
-
-function loadImage(file: File): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const objectUrl = URL.createObjectURL(file);
-    const image = new Image();
-    image.onload = () => {
-      URL.revokeObjectURL(objectUrl);
-      resolve(image);
-    };
-    image.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
-      reject(new Error("Unable to process game cover."));
-    };
-    image.src = objectUrl;
-  });
 }

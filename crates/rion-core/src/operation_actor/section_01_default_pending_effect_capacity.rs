@@ -129,8 +129,9 @@ struct PendingEffect {
     operation_id: String,
     deadline: Option<Instant>,
     enqueued_at: Instant,
-    result: oneshot::Sender<CoreEffectResult>,
+    result: oneshot::Sender<CoreResult<CoreEffectResult>>,
     dispatch_phase: PendingEffectDispatchPhase,
+    role: EffectRole,
     cancellation_reason: Option<CoreEffectCancellationReason>,
 }
 
@@ -138,6 +139,14 @@ struct PendingEffect {
 enum PendingEffectDispatchPhase {
     Emitting,
     Dispatched,
+}
+
+/// Cancellation stops the plan's own steps. Compensation is how a cancelled
+/// plan undoes the steps that already committed, so only shutdown stops it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EffectRole {
+    Step,
+    Compensation,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -330,6 +339,7 @@ impl OperationActor {
                 .iter_mut()
                 .filter_map(|(effect_id, pending)| {
                     if pending.operation_id != operation_id
+                        || pending.role == EffectRole::Compensation
                         || pending.cancellation_reason.is_some()
                     {
                         return None;
@@ -390,16 +400,10 @@ impl OperationActor {
                         .remove(&effect_id)
                         .expect("pending effect exists");
                     remember_completed(&mut state, effect_id.clone(), CompletedEffect::TimedOut);
-                    report.late.push(effect_id.clone());
-                    Some((
-                        pending,
-                        failed_result(
-                            effect_id,
-                            result.operation_id,
-                            "CORE_EFFECT_TIMEOUT",
-                            "The desktop shell effect result arrived after its deadline.",
-                        ),
-                    ))
+                    report.late.push(effect_id);
+                    // The deadline already made the native commit indeterminate,
+                    // so this must not reach the plan as an exact rejection.
+                    Some((pending, Err(effect_timeout_error())))
                 } else {
                     let pending = state
                         .pending
@@ -408,7 +412,7 @@ impl OperationActor {
                     record_effect_ack(&mut state, &pending);
                     remember_completed(&mut state, effect_id.clone(), CompletedEffect::Completed);
                     report.accepted.push(effect_id);
-                    Some((pending, result))
+                    Some((pending, Ok(result)))
                 }
             };
             if let Some((pending, result)) = dispatch {
@@ -544,6 +548,7 @@ fn run_operation(
             &operation_id,
             parent_operation_id.as_deref(),
             step.effect,
+            EffectRole::Step,
             first_effect_dispatch
                 .is_pending()
                 .then_some(&mut first_effect_dispatch),
@@ -592,6 +597,7 @@ fn run_operation(
                 &operation_id,
                 parent_operation_id.as_deref(),
                 compensation,
+                EffectRole::Compensation,
                 None,
             ) {
                 Ok(result) => {
@@ -638,6 +644,7 @@ fn execute_effect(
     operation_id: &str,
     parent_operation_id: Option<&str>,
     effect: OperationEffect,
+    role: EffectRole,
     mut first_effect_dispatch: Option<&mut FirstEffectDispatchSignal>,
 ) -> CoreResult<CoreEffectResult> {
     let completion_policy = effect.action.completion_policy();
@@ -654,11 +661,9 @@ fn execute_effect(
         if state.shutting_down {
             return Err(CoreError::ShuttingDown);
         }
-        if state
-            .operations
-            .get(operation_id)
-            .is_none_or(|operation| operation.cancelled.load(Ordering::Acquire))
-        {
+        if state.operations.get(operation_id).is_none_or(|operation| {
+            role == EffectRole::Step && operation.cancelled.load(Ordering::Acquire)
+        }) {
             return Err(CoreError::Domain {
                 code: "CORE_OPERATION_CANCELLED",
                 message: "The core operation was cancelled before effect dispatch.".to_owned(),
@@ -678,6 +683,7 @@ fn execute_effect(
                 enqueued_at: Instant::now(),
                 result: result_sender,
                 dispatch_phase: PendingEffectDispatchPhase::Emitting,
+                role,
                 cancellation_reason: None,
             },
         );
@@ -741,10 +747,10 @@ fn execute_effect(
     match completion_policy {
         OperationCompletionPolicy::EventBound => runtime
             .block_on(result)
-            .map_err(|_| CoreError::ShuttingDown),
+            .unwrap_or(Err(CoreError::ShuttingDown)),
         OperationCompletionPolicy::DeadlineBound => {
             match runtime.block_on(async move { tokio::time::timeout(timeout, result).await }) {
-                Ok(Ok(result)) => Ok(result),
+                Ok(Ok(result)) => result,
                 Ok(Err(_)) => Err(CoreError::ShuttingDown),
                 Err(_) => {
                     let cancellation = if let Ok(mut state) = actor.state.lock()
@@ -768,31 +774,17 @@ fn execute_effect(
                     if let Some(cancellation) = cancellation {
                         emit_cancellations(&actor, vec![cancellation]);
                     }
-                    Err(CoreError::Domain {
-                        code: "CORE_EFFECT_TIMEOUT",
-                        message: "The desktop shell effect timed out.".to_owned(),
-                    })
+                    Err(effect_timeout_error())
                 }
             }
         }
     }
 }
 
-fn failed_result(
-    effect_id: String,
-    operation_id: String,
-    code: &str,
-    message: &str,
-) -> CoreEffectResult {
-    CoreEffectResult {
-        effect_id,
-        operation_id,
-        ok: false,
-        value_json: None,
-        error: Some(CoreErrorPayload {
-            code: code.to_owned(),
-            message: message.to_owned(),
-        }),
+fn effect_timeout_error() -> CoreError {
+    CoreError::Domain {
+        code: "CORE_EFFECT_TIMEOUT",
+        message: "The desktop shell effect timed out.".to_owned(),
     }
 }
 

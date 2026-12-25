@@ -394,6 +394,28 @@ fn first_target_boot_finalizes_a_crash_resumable_real_replacement() {
 }
 
 #[test]
+fn an_interrupted_attempt_reclaims_only_its_own_staging_and_backup() {
+    let (_directory, installer, request, current_bundle) = real_install_fixture();
+    installer.prepare(&request).unwrap();
+    let parent = current_bundle.parent().unwrap();
+    let (staging, backup) = transaction_paths(parent, &request.attempt.attempt_id);
+    let (foreign_staging, _) = transaction_paths(parent, "update-install-other");
+    fs::create_dir(&foreign_staging).unwrap();
+    assert!(staging.is_dir() && backup.is_dir());
+
+    // Opened from the displaced copy, that bundle is the running application.
+    MacosUpdateInstaller::for_test(backup.join("Contents/MacOS/Rion Studio"))
+        .reclaim_abandoned(&request.attempt);
+    assert!(!staging.exists() && backup.is_dir());
+
+    MacosUpdateInstaller::for_test(current_bundle.join("Contents/MacOS/Rion Studio"))
+        .reclaim_abandoned(&request.attempt);
+    assert_transaction_paths_removed(&current_bundle, &request.attempt.attempt_id);
+    validate_bundle(&current_bundle, "23.0.0").unwrap();
+    assert!(foreign_staging.is_dir());
+}
+
+#[test]
 fn recovery_locator_requires_the_exact_canonical_journal_and_handoff() {
     let directory = tempfile::tempdir().unwrap();
     let canonical_root = fs::canonicalize(directory.path()).unwrap();
@@ -448,6 +470,20 @@ fn recovery_locator_requires_the_exact_canonical_journal_and_handoff() {
         .is_err()
     );
 
+    // Reinstalling the same version by hand gives the helper a new inode. The
+    // locator must refuse that record, but the running target still finalizes.
+    let reinstalled = executable.with_extension("reinstalled");
+    fs::copy(&executable, &reinstalled).unwrap();
+    fs::rename(&reinstalled, &executable).unwrap();
+    assert!(
+        verify_relaunch_target_at(
+            &user_data,
+            &attempt.attempt_id,
+            &attempt.target_version,
+            &executable,
+        )
+        .is_err()
+    );
     MacosUpdateInstaller::for_test(executable)
         .finalize_applied(&attempt, &user_data)
         .unwrap();

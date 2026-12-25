@@ -11,6 +11,7 @@ import en from "../src/renderer/src/i18n/en.json";
 import ja from "../src/renderer/src/i18n/ja.json";
 import zhCN from "../src/renderer/src/i18n/zh-CN.json";
 import zhTW from "../src/renderer/src/i18n/zh-TW.json";
+import type { SystemRuntimeOperationSummaryRecord } from "../src/shared/generated";
 import type { EmbeddedRuntimeState, GameWindow } from "../src/shared/types";
 
 const t: Translator = (key) => en[key] ?? key;
@@ -209,10 +210,30 @@ describe("Game Window management", () => {
     expect(windowRowIds(table)).toEqual(["window-3", "window-1", "window-2"]);
   });
 
+  it("reports a hide that Core answered with a failed receipt", async () => {
+    const user = userEvent.setup();
+    const onError = vi.fn();
+    Object.defineProperty(window, "rionStudio", {
+      configurable: true,
+      value: {
+        createGameWindow: vi.fn(() => Promise.resolve(gameWindow)),
+        hideGameWindow: vi.fn(() => Promise.resolve(hideReceipt("failed")))
+      }
+    });
+    renderRoute({ onError });
+
+    fireEvent.click(screen.getByText("Raid window").closest("tr")!, { ctrlKey: true });
+    await user.click(screen.getByRole("button", { name: "Hide 1" }));
+
+    await waitFor(() => expect(onError).toHaveBeenLastCalledWith(
+      expect.objectContaining({ code: "RUNTIME_WINDOW_VISIBILITY_NATIVE_RECEIPT_STALE" })
+    ));
+  });
+
   it("applies the shared bulk selection UI to game window rows", async () => {
     const user = userEvent.setup();
     const showGameWindow = vi.fn(() => Promise.resolve());
-    const hideGameWindow = vi.fn(() => Promise.resolve());
+    const hideGameWindow = vi.fn(() => Promise.resolve(hideReceipt("applied")));
     const stopGameWindow = vi.fn(() => Promise.resolve());
     const deleteGameWindow = vi.fn(() => Promise.resolve());
     Object.defineProperty(window, "rionStudio", {
@@ -252,6 +273,27 @@ describe("Game Window management", () => {
 
     await waitFor(() => expect(deleteGameWindow).toHaveBeenNthCalledWith(2, "window-2"));
     expect(screen.queryByRole("toolbar")).toBeNull();
+  });
+
+  it("finishes a bulk action for the remaining windows when one of them fails", async () => {
+    const user = userEvent.setup();
+    const failure = new Error("Window is closing.");
+    const onError = vi.fn();
+    const showGameWindow = vi.fn((id: string) => id === "window-1" ? Promise.reject(failure) : Promise.resolve());
+    Object.defineProperty(window, "rionStudio", {
+      configurable: true,
+      value: { createGameWindow: vi.fn(() => Promise.resolve(gameWindow)), showGameWindow }
+    });
+    const secondWindow = { ...emptyGameWindow, id: "window-2", name: "Social window" };
+
+    renderRoute({ gameWindows: [gameWindow, secondWindow], onError });
+    fireEvent.click(screen.getByText("Raid window").closest("tr")!, { ctrlKey: true });
+    fireEvent.click(screen.getByText("Social window").closest("tr")!, { ctrlKey: true });
+    await user.click(screen.getByRole("button", { name: "Show 2" }));
+
+    await waitFor(() => expect(onError).toHaveBeenCalledWith(failure));
+    expect(showGameWindow.mock.calls).toEqual([["window-1"], ["window-2"]]);
+    expect(onError).toHaveBeenCalledOnce();
   });
 
   it("offers Stop only for open windows from row menus and bulk actions", async () => {
@@ -305,7 +347,7 @@ describe("Game Window management", () => {
   it("keeps window management in the list and changes displays from the action submenu", async () => {
     const user = userEvent.setup();
     const showGameWindow = vi.fn(() => Promise.resolve());
-    const hideGameWindow = vi.fn(() => Promise.resolve());
+    const hideGameWindow = vi.fn(() => Promise.resolve(hideReceipt("applied")));
     const updateGameWindow = vi.fn(() => Promise.resolve(gameWindow));
     Object.defineProperty(window, "rionStudio", {
       configurable: true,
@@ -520,6 +562,12 @@ describe("Game Window management", () => {
     expect(input).toHaveProperty("disabled", true);
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveProperty("disabled", true);
 
+    // Chromium force-closes the dialog on a second Escape even when `cancel` was prevented.
+    dialog.removeAttribute("open");
+    fireEvent(dialog, new Event("close"));
+    expect(screen.getByRole("dialog", { name: "Rename Raid window" })).toBe(dialog);
+    expect(input.value).toBe("Dungeon window");
+
     await act(async () => {
       resolveRename?.({ ...gameWindow, name: "Dungeon window" });
     });
@@ -702,6 +750,24 @@ function renderRoute({
       <GameWindowsRoute displays={displays} gameWindows={gameWindows} runtime={runtimeState} t={t} onError={onError} />
     </ConfirmationProvider>
   );
+}
+
+function hideReceipt(status: "applied" | "failed"): SystemRuntimeOperationSummaryRecord {
+  return {
+    acceptedAt: "2026-12-25T00:00:00Z",
+    capturedAt: "2026-12-25T00:00:00Z",
+    completionPolicy: "eventBound",
+    platform: "windows",
+    subsystem: "presentation",
+    status,
+    stage: "nativePresentation",
+    completionScope: "nativeAcknowledgement",
+    operationId: `hide-${status}`,
+    trigger: "hideGameWindow",
+    elapsedMs: 5,
+    timeoutMs: 0,
+    failureCode: status === "failed" ? "RUNTIME_WINDOW_VISIBILITY_NATIVE_RECEIPT_STALE" : undefined
+  };
 }
 
 function windowRowIds(table: HTMLElement): Array<string | null> {

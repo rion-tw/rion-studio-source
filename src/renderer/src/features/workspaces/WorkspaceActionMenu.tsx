@@ -1,17 +1,11 @@
-import { Copy, type LucideIcon, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Copy, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { type JSX, type PointerEvent as ReactPointerEvent, useEffect, useState } from "react";
 
 import { Button } from "../../components/ui/button";
-import {
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator
-} from "../../components/ui/context-menu";
+import { ContextMenuContent } from "../../components/ui/context-menu";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger
 } from "../../components/ui/dropdown-menu";
 import type { Translator } from "../../i18n";
@@ -21,53 +15,34 @@ import type {
   GameWindow,
   RuntimeLaunchDestination
 } from "../../../../shared/types";
-import {
-  RuntimeLaunchDestinationContextSubmenu,
-  RuntimeLaunchDestinationDropdownSubmenu
-} from "../game-windows/runtimeLaunchDestination";
+import { contextMenuParts, dropdownMenuParts, MenuActionItems, type MenuParts } from "../game-windows/menuParts";
+import { RuntimeLaunchDestinationSubmenu } from "../game-windows/runtimeLaunchDestination";
 
-interface WorkspaceActionMenuProps {
-  canReorder: boolean;
+interface WorkspaceMenuItemsProps {
   gameWindows: GameWindow[];
-  isDragging: boolean;
   isBusy: boolean;
   isLaunchDisabled: boolean;
   onCopy: () => void;
   onDelete: () => void;
   onEdit: () => void;
   onLaunchDestination: (destination?: RuntimeLaunchDestination) => void;
-  onReorderPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
   runtime: EmbeddedRuntimeState;
   sourceId: string;
   t: Translator;
 }
 
-interface WorkspaceAction {
-  Icon: LucideIcon;
-  id: "copy" | "delete" | "edit";
-  isDestructive?: boolean;
-  isDisabled: boolean;
-  label: string;
-  onSelect: () => void;
-}
-
 export function WorkspaceActionMenu({
   canReorder,
-  gameWindows,
-  isBusy,
-  isLaunchDisabled,
   isDragging,
-  onCopy,
-  onDelete,
-  onLaunchDestination,
   onReorderPointerDown,
-  onEdit,
-  runtime,
-  sourceId,
-  t
-}: WorkspaceActionMenuProps): JSX.Element {
+  ...items
+}: WorkspaceMenuItemsProps & {
+  canReorder: boolean;
+  isDragging: boolean;
+  onReorderPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
+}): JSX.Element {
+  const { t } = items;
   const [isOpen, setIsOpen] = useState(false);
-  const actions = createWorkspaceActions({ isBusy, onCopy, onDelete, onEdit, t });
 
   useEffect(() => {
     if (isDragging) {
@@ -95,43 +70,21 @@ export function WorkspaceActionMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-44">
-          {actions.filter((action) => !action.isDestructive).map(({ Icon, id, isDisabled, label, onSelect }) => (
-            <DropdownMenuItem
-              key={id}
-              className="gap-1.5"
-              disabled={isDisabled}
-              onSelect={onSelect}
-            >
-              <Icon size={14} />
-              <span>{label}</span>
-            </DropdownMenuItem>
-          ))}
-          <RuntimeLaunchDestinationDropdownSubmenu
-            disabled={isLaunchDisabled}
-            gameWindows={gameWindows}
-            runtime={runtime}
-            source={{ id: sourceId, type: "workspace" }}
-            t={t}
-            onSelect={onLaunchDestination}
-          />
-          <DropdownMenuSeparator />
-          {actions.filter((action) => action.isDestructive).map(({ Icon, id, isDisabled, label, onSelect }) => (
-            <DropdownMenuItem
-              key={id}
-              className="gap-1.5 text-destructive"
-              disabled={isDisabled}
-              onSelect={onSelect}
-            >
-              <Icon size={14} />
-              <span>{label}</span>
-            </DropdownMenuItem>
-          ))}
+        <WorkspaceMenuItems {...items} parts={dropdownMenuParts} />
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-export function WorkspaceContextMenuContent({
+export function WorkspaceContextMenuContent(props: WorkspaceMenuItemsProps): JSX.Element {
+  return (
+    <ContextMenuContent>
+      <WorkspaceMenuItems {...props} parts={contextMenuParts} />
+    </ContextMenuContent>
+  );
+}
+
+function WorkspaceMenuItems({
   gameWindows,
   isBusy,
   isLaunchDisabled,
@@ -139,66 +92,36 @@ export function WorkspaceContextMenuContent({
   onDelete,
   onEdit,
   onLaunchDestination,
+  parts,
   runtime,
   sourceId,
   t
-}: Omit<WorkspaceActionMenuProps, "canReorder" | "isDragging" | "onReorderPointerDown">): JSX.Element {
-  const actions = createWorkspaceActions({ isBusy, onCopy, onDelete, onEdit, t });
-
+}: WorkspaceMenuItemsProps & { parts: MenuParts }): JSX.Element {
   return (
-    <ContextMenuContent>
-      {actions.filter((action) => !action.isDestructive).map(({ Icon, id, isDisabled, label, onSelect }) => (
-        <ContextMenuItem
-          key={id}
-          className="gap-1.5"
-          disabled={isDisabled}
-          onSelect={onSelect}
-        >
-          <Icon size={14} />
-          <span>{label}</span>
-        </ContextMenuItem>
-      ))}
-      <RuntimeLaunchDestinationContextSubmenu
+    <>
+      <MenuActionItems
+        parts={parts}
+        actions={[
+          { Icon: Pencil, id: "edit", label: t("workspaces.edit"), onSelect: onEdit },
+          { Icon: Copy, id: "copy", isDisabled: isBusy, label: t("workspaces.copy"), onSelect: onCopy }
+        ]}
+      />
+      <RuntimeLaunchDestinationSubmenu
         disabled={isLaunchDisabled}
         gameWindows={gameWindows}
+        parts={parts}
         runtime={runtime}
         source={{ id: sourceId, type: "workspace" }}
         t={t}
         onSelect={onLaunchDestination}
       />
-      <ContextMenuSeparator />
-      {actions.filter((action) => action.isDestructive).map(({ Icon, id, isDisabled, label, onSelect }) => (
-        <ContextMenuItem
-          key={id}
-          className="gap-1.5 text-destructive"
-          disabled={isDisabled}
-          onSelect={onSelect}
-        >
-          <Icon size={14} />
-          <span>{label}</span>
-        </ContextMenuItem>
-      ))}
-    </ContextMenuContent>
+      <parts.Separator />
+      <MenuActionItems
+        parts={parts}
+        actions={[
+          { Icon: Trash2, id: "delete", isDestructive: true, isDisabled: isBusy, label: t("workspaces.delete"), onSelect: onDelete }
+        ]}
+      />
+    </>
   );
-}
-
-function createWorkspaceActions({
-  isBusy,
-  onCopy,
-  onDelete,
-  onEdit,
-  t
-}: Pick<WorkspaceActionMenuProps, "isBusy" | "onCopy" | "onDelete" | "onEdit" | "t">): WorkspaceAction[] {
-  return [
-    { Icon: Pencil, id: "edit", isDisabled: false, label: t("workspaces.edit"), onSelect: onEdit },
-    { Icon: Copy, id: "copy", isDisabled: isBusy, label: t("workspaces.copy"), onSelect: onCopy },
-    {
-      Icon: Trash2,
-      id: "delete",
-      isDestructive: true,
-      isDisabled: isBusy,
-      label: t("workspaces.delete"),
-      onSelect: onDelete
-    }
-  ];
 }

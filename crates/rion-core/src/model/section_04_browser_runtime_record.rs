@@ -188,3 +188,14 @@ pub struct CoreAppSnapshotRecord {
     pub role_statuses: Vec<BrowserRoleStatusRecord>,
     pub macro_statuses: Vec<MacroRunStatus>,
 }
+
+/// The `logical_windows` of [`CoreAppSnapshotRecord`] without the saved state,
+/// whose embedded cover images make that snapshot megabytes large.
+#[derive(Debug, Clone, Deserialize, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../../src/shared/generated/")]
+pub struct RuntimeTopologySnapshotRecord {
+    #[ts(type = "number")]
+    pub runtime_revision: u64,
+    pub logical_windows: Vec<RuntimeWindowTabSnapshotRecord>,
+}

@@ -83,14 +83,15 @@ async function seedImport(probe: Awaited<ReturnType<typeof electronDesktopE2ePro
   await $(`[role='option']=${GAME_NAME}`).click();
   await dialog.$("[role='checkbox']").click();
   await dialog.$("button=Apply import").click();
-  const confirmation = await $("dialog[open]");
+  // The import window behind it is an open <dialog> with the same button.
+  const confirmation = await $("dialog.confirmation-dialog[open]");
   await confirmation.waitForDisplayed();
   await confirmation.$("button=Cancel").click();
   expect((await rendererCall("listRoles")).filter(role => role.name === CHROME_IMPORT_ROLE)).toHaveLength(0);
   expectNoPendingImport();
   await dialog.$("button=Apply import").click();
   const afterSequence = await rendererEventCursor();
-  await $("dialog[open]").$("button=Apply import").click();
+  await $("dialog.confirmation-dialog[open]").$("button=Apply import").click();
   await dialog.$("button=Close").waitForDisplayed({ timeout: 45_000 });
   await expect(dialog).toHaveText(expect.stringContaining("Imported"));
   await expect(dialog).toHaveText(expect.stringContaining("1 cookies · 1 LocalStorage entries"));

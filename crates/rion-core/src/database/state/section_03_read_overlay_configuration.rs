@@ -1,10 +1,6 @@
 fn read_overlay_configuration(
     connection: &Connection,
-) -> CoreResult<(
-    Vec<MacroDefinition>,
-    MacroBadgePositionRecord,
-    MacroOverlaySettingsRecord,
-)> {
+) -> CoreResult<(Vec<MacroDefinition>, GameBrowserSettingsRecord)> {
     let (macros, _) = read_macro_configuration(connection)?;
     let settings = connection
         .query_row(
@@ -23,11 +19,7 @@ fn read_overlay_configuration(
         })
         .transpose()?
         .unwrap_or_else(default_game_browser_settings);
-    Ok((
-        macros,
-        settings.macro_badge_position,
-        settings.macro_overlay,
-    ))
+    Ok((macros, settings))
 }
 
 fn recover_sqlite_portable_import(
@@ -331,29 +323,13 @@ pub(super) fn create_schema(connection: &Connection, runtime: bool) -> CoreResul
 
 fn seed_builtin_games(connection: &Connection) -> CoreResult<()> {
     let timestamp = chrono::Utc::now().to_rfc3339();
-    for (ordinal, (id, key, name, launch_url)) in [
-        (
-            "builtin-flyff-universe",
-            "flyff-universe",
-            "Flyff Universe",
-            "https://universe.flyff.com/play",
-        ),
-        (
-            "builtin-feifei-infinite-universe",
-            "feifei-infinite-universe",
-            "飞飞：无限宇宙",
-            "https://ffcli.ruiwoo.cn/",
-        ),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    for (ordinal, game) in crate::domain::BUILTIN_GAMES.iter().enumerate() {
         let payload = serde_json::to_string(&json!({
-            "id": id,
+            "id": game.id,
             "source": "builtin",
-            "builtinKey": key,
-            "name": name,
-            "defaultLaunchUrl": launch_url,
+            "builtinKey": game.key,
+            "name": game.name,
+            "defaultLaunchUrl": game.default_launch_url,
             "createdAt": timestamp,
             "updatedAt": timestamp,
         }))
@@ -361,7 +337,7 @@ fn seed_builtin_games(connection: &Connection) -> CoreResult<()> {
         connection
             .execute(
                 "INSERT INTO games(id, ordinal, name, payload_json) VALUES (?1, ?2, ?3, ?4)",
-                params![id, ordinal as i64, name, payload],
+                params![game.id, ordinal as i64, game.name, payload],
             )
             .map_err(|error| CoreError::StateDatabase(error.to_string()))?;
     }
@@ -471,7 +447,8 @@ pub(super) fn read_snapshot(connection: &Connection) -> CoreResult<Value> {
     );
     let mut statement = connection
         .prepare(
-            "SELECT key, payload_json FROM settings WHERE key != 'graphicsSettings' ORDER BY key",
+            "SELECT key, payload_json FROM settings
+             WHERE key NOT IN ('graphicsSettings', 'extensions') ORDER BY key",
         )
         .map_err(|error| CoreError::StateDatabase(error.to_string()))?;
     let rows = statement
@@ -684,7 +661,7 @@ fn replace_snapshot_transaction(transaction: &Transaction<'_>, snapshot: &Value)
             DELETE FROM roles;
             DELETE FROM game_images;
             DELETE FROM games;
-            DELETE FROM settings WHERE key NOT IN ('graphicsSettings', 'extensions');
+            DELETE FROM settings WHERE key NOT IN ('graphicsSettings', 'extensions', 'windowMemory');
             DELETE FROM legal_acceptance;
             ",
         )

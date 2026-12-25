@@ -192,8 +192,7 @@ fn windows_held_key_continuity_does_not_reassert_an_owner_removed_by_stop() {
             role_id: "r1".to_owned(),
         },
     );
-    let input_sequence = input_sequence_role_lock(&runtime.shared, "r1").unwrap();
-    let input_sequence_guard = input_sequence.lock().unwrap();
+    let input_sequence_guard = occupy_input_sequence(&runtime, "r1");
     let replay_runtime = runtime.clone();
     let replay = thread::spawn(move || {
         replay_runtime.reassert_held_keys_after_context_loss(

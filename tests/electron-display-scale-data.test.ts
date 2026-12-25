@@ -49,6 +49,7 @@ describe.each(["macos", "windows"] as const)("%s display-scale data", platform =
       const target = resolveElectronNewGameWindowTarget({
         createWindowId: () => "scale-data-window",
         gameWindows: [],
+        liveWindows: [],
         nativeDisplay: { id: 3, scaleFactor, workArea: secondary.workArea },
         topology
       });
@@ -68,7 +69,7 @@ describe.each(["macos", "windows"] as const)("%s display-scale data", platform =
     const nativeDisplay = {
       id: 3, scaleFactor: 2, workArea: initial.displays[1]!.workArea
     };
-    const input = { createWindowId: () => "scale-data-window", gameWindows: [], nativeDisplay };
+    const input = { createWindowId: () => "scale-data-window", gameWindows: [], liveWindows: [], nativeDisplay };
     const initialTarget = resolveElectronNewGameWindowTarget({ ...input, topology: initial });
 
     // Real screen events drive refresh in production; this test supplies data directly.

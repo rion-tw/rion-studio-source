@@ -17,18 +17,24 @@ const CHANGE_KINDS = new Set([
 const ROUTED_ROOTS = [
   ".agents/",
   ".github/",
+  "build/",
   "crates/",
   "docs/",
   "e2e/",
+  "patches/",
   "release/",
   "scripts/",
   "src/",
-  "tests/"
+  "tests/",
+  "third_party/"
 ];
 const ROUTED_ROOT_FILES = new Set([
   "AGENTS.md",
   "Cargo.lock",
   "Cargo.toml",
+  "electron-builder.config.mjs",
+  "electron-builder.ecs-prototype.config.mjs",
+  "electron.vite.config.ts",
   "eslint.config.mjs",
   "knip.jsonc",
   "package.json",
@@ -36,7 +42,8 @@ const ROUTED_ROOT_FILES = new Set([
   "pnpm-workspace.yaml",
   "release.config.mjs",
   "rust-toolchain.toml",
-  "vitest.config.ts"
+  "vitest.config.ts",
+  "vitest.native-integration.config.mjs"
 ]);
 
 export async function loadContextMap(root = ROOT) {

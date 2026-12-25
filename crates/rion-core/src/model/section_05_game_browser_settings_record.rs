@@ -5,6 +5,8 @@ pub struct GameBrowserSettingsRecord {
     pub fonts: BrowserFontSettingsRecord,
     pub macro_badge_position: MacroBadgePositionRecord,
     #[serde(default)]
+    pub macro_tool_button_position: MacroToolButtonPositionRecord,
+    #[serde(default)]
     pub macro_overlay: MacroOverlaySettingsRecord,
     pub workspace: WorkspaceAppearanceSettingsRecord,
     #[serde(default)]
@@ -18,6 +20,9 @@ pub struct GameBrowserSettingsPatchRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub macro_badge_position: Option<MacroBadgePositionRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub macro_tool_button_position: Option<MacroToolButtonPositionRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub macro_overlay: Option<MacroOverlaySettingsPatchRecord>,
@@ -174,6 +179,36 @@ pub struct MacroBadgePositionRecord {
     pub horizontal_align: String,
     pub horizontal_margin_px: u32,
     pub top_px: u32,
+}
+
+/// Where the in-game macro tools button sits, as basis points of the distance
+/// it can travel inside the role viewport. A share instead of pixels keeps the
+/// button reachable in every slot size, window size, and page zoom.
+#[derive(Debug, Clone, Deserialize, Eq, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../../src/shared/generated/")]
+pub struct MacroToolButtonPositionRecord {
+    pub x_basis_points: u32,
+    pub y_basis_points: u32,
+}
+
+impl MacroToolButtonPositionRecord {
+    pub const MAX_BASIS_POINTS: u32 = 10_000;
+
+    pub(crate) fn is_valid(&self) -> bool {
+        self.x_basis_points <= Self::MAX_BASIS_POINTS
+            && self.y_basis_points <= Self::MAX_BASIS_POINTS
+    }
+}
+
+impl Default for MacroToolButtonPositionRecord {
+    /// The top-right corner, where the button sat before it could be moved.
+    fn default() -> Self {
+        Self {
+            x_basis_points: Self::MAX_BASIS_POINTS,
+            y_basis_points: 0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, TS)]

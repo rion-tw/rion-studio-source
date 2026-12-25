@@ -17,6 +17,8 @@ interface NativeDisplayFence {
 export interface ElectronNewGameWindowTargetInput {
   readonly createWindowId?: () => string;
   readonly gameWindows: readonly StateGameWindowRecord[];
+  /** Open native windows; New Game Windows are transient and never saved. */
+  readonly liveWindows: readonly Readonly<{ windowId: string; displayId: number }>[];
   readonly nativeDisplay: NativeDisplayFence;
   readonly topology: DisplayTopologySnapshotRecord;
 }
@@ -76,8 +78,11 @@ export function resolveElectronNewGameWindowTarget(
       "The New Game Window shortcut produced an invalid logical identity."
     );
   }
+  const savedIds = new Set(input.gameWindows.map((window) => window.id));
   const existingOnDisplay = input.gameWindows.filter(
     (window) => window.targetDisplay.id === display.id
+  ).length + input.liveWindows.filter(
+    (window) => window.displayId === display.id && !savedIds.has(window.windowId)
   ).length;
   const width = windowExtent(display.workArea.width, 640);
   const height = windowExtent(display.workArea.height, 480);

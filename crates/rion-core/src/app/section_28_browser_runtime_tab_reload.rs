@@ -35,7 +35,7 @@ impl AppCore {
         superseded_reason: Option<&str>,
     ) -> CoreResult<bool> {
         match superseded_reason {
-            None => self.controlled_role_reload_is_exact(invocation),
+            None => self.controlled_role_reload_is_current(invocation),
             Some("tabMove" | "tabHide") => Ok(!self.application_suspended.load(Ordering::Acquire)
                 && self.application_lifecycle_epoch.load(Ordering::Acquire)
                     == invocation.lifecycle_epoch
@@ -1031,7 +1031,7 @@ impl AppCore {
         }
         let exact_after_drain = self
             .controlled_role_reload_test_fault("snapshotAfterDrain")
-            .and_then(|()| self.controlled_role_reload_is_exact(&invocation));
+            .and_then(|()| self.controlled_role_reload_is_current(&invocation));
         match exact_after_drain {
             Ok(true) => {}
             Ok(false) => {
@@ -1147,7 +1147,7 @@ impl AppCore {
             Ok(_) => before_final_admission
                 .and_then(|()| self.controlled_role_reload_after_final_admission_test_hook())
                 .and_then(|()| self.controlled_role_reload_test_fault("snapshotFinal"))
-                .and_then(|()| self.controlled_role_reload_is_exact(&invocation)),
+                .and_then(|()| self.controlled_role_reload_is_current(&invocation)),
             Err(error) => Err(CoreError::Internal(error.to_string())),
         };
         let superseded_reason = final_admission.as_ref().ok().and_then(|_| {

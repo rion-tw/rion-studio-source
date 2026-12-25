@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   enforceChromiumCommandLinePolicy,
@@ -7,14 +7,16 @@ import {
 
 const token = "a".repeat(64);
 
+function commandLine(hasSwitch: (name: string) => boolean, disabledFeatures = "") {
+  return { appendSwitch: vi.fn(), getSwitchValue: () => disabledFeatures, hasSwitch };
+}
+
 function input(
   switches: readonly string[],
   overrides: Partial<ChromiumCommandLinePolicyInput> = {}
 ): ChromiumCommandLinePolicyInput {
   return {
-    commandLine: {
-      hasSwitch: (name) => switches.includes(name)
-    },
+    commandLine: commandLine((name) => switches.includes(name)),
     desktopE2eEntryAuthorized: false,
     environment: {},
     isPackaged: false,
@@ -26,6 +28,19 @@ function input(
 describe("Chromium command-line policy", () => {
   it("accepts an ordinary product launch without a debug transport", () => {
     expect(enforceChromiumCommandLinePolicy(input([]))).toBe("not-requested");
+  });
+
+  it.each([
+    ["", "IntensiveWakeUpThrottling"],
+    ["MediaRouter,Foo", "MediaRouter,Foo,IntensiveWakeUpThrottling"]
+  ])("keeps hidden role timers on per-second throttling beside disabled features %j", (existing, merged) => {
+    const port = commandLine(() => false, existing);
+    enforceChromiumCommandLinePolicy(input([], { commandLine: port }));
+    expect(port.appendSwitch.mock.calls).toEqual([["disable-features", merged]]);
+
+    const settled = commandLine(() => false, merged);
+    enforceChromiumCommandLinePolicy(input([], { commandLine: settled }));
+    expect(settled.appendSwitch).not.toHaveBeenCalled();
   });
 
   it.each(["remote-debugging-port", "remote-debugging-pipe"])(
@@ -53,7 +68,7 @@ describe("Chromium command-line policy", () => {
     })).toThrow("Chromium remote debugging is unavailable");
     expect(() => enforceChromiumCommandLinePolicy({
       ...authorized,
-      commandLine: { hasSwitch: () => true }
+      commandLine: commandLine(() => true)
     })).toThrow("Chromium remote debugging is unavailable");
   });
 

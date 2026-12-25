@@ -360,6 +360,21 @@ describe("Electron Chromium updater", () => {
     }));
   });
 
+  it("schedules the restart before a failed drain waits on the native rollback", async () => {
+    // The clean-exit failure route force-exits this process concurrently.
+    const rollback = deferredPromise<string>();
+    const fixture = await updaterFixture({
+      failUpdateInstallAfterDrainInternal: vi.fn(() => rollback.promise)
+    }, { drainShellAndCore: vi.fn(async () => { throw new Error("drain failed"); }) });
+
+    await fixture.updater.installDownloadedUpdate();
+    await vi.waitFor(() => {
+      expect(fixture.binding.failUpdateInstallAfterDrainInternal).toHaveBeenCalledOnce();
+    });
+    expect(fixture.restartAfterFailedDrain).toHaveBeenCalledExactlyOnceWith("drain");
+    rollback.resolve(JSON.stringify({}));
+  });
+
   it("awaits fatal ownership when a verified updater handoff fails", async () => {
     const restart = deferredPromise<void>();
     const restartAfterFailedDrain = vi.fn(() => restart.promise);

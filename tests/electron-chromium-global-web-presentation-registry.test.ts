@@ -159,7 +159,7 @@ class FakeView implements ChromiumRoleWebContentsViewPort {
 }
 
 class FakeParent implements ChromiumRoleSurfaceParentPort {
-  readonly id = 1;
+  constructor(readonly id = 1) {}
   readonly children: ChromiumRoleWebContentsViewPort[] = [];
   readonly contentView = {
     addChildView: (view: ChromiumRoleWebContentsViewPort) => {
@@ -467,6 +467,36 @@ describe("Chromium paired Workspace Web presentation", () => {
     } finally {
       load.mockRestore();
     }
+  });
+
+  it.each(["loading", "closing"] as const)("moves both views of a %s Web slot to one native host", async (phase) => {
+    const fixture = harness();
+    const target = new FakeParent(2);
+    const attached = vi.fn();
+    const creation = fixture.subject.create({ ...fixture.input, onAttached: attached });
+    await vi.waitFor(() => expect(attached).toHaveBeenCalledOnce());
+    const [shell, content] = fixture.views.map((view) => view.webContents) as [FakeContents, FakeContents];
+    shell.close.mockImplementation(() => shell.destroy());
+    content.close.mockImplementation(() => content.destroy());
+    const finish = async () => {
+      shell.finish(shell.loadedUrls[0]!);
+      content.finish("https://fixture.test/start");
+      await creation;
+    };
+    if (phase === "closing") await finish();
+    const move = fixture.subject.reparentSurface(fixture.input.surfaceId, 1, target);
+    if (phase === "loading") {
+      await move;
+      expect(fixture.parent.children).toEqual([]);
+      expect(target.children).toHaveLength(2);
+      await finish();
+    } else {
+      const close = fixture.subject.closeSurface(fixture.input.surfaceId, 1);
+      await move;
+      await expect(close).resolves.toBe(true);
+      expect([...fixture.parent.children, ...target.children]).toEqual([]);
+    }
+    await fixture.subject.dispose();
   });
 
   it("isolates persistent remote content from local Rion-owned chrome", async () => {

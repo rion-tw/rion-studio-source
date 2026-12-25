@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { CoreCommand, CoreCommandResult } from "../../shared/generated";
 import { RionBridgeError } from "../ipc/errors";
 import type {
+  ChromiumWorkspaceWebCurrentWindow,
   ChromiumWorkspaceWebNavigationCommit,
   ChromiumWorkspaceWebNavigationCommitPort
 } from "./chromiumGlobalWebSurfaceRegistry";
@@ -24,21 +25,26 @@ function reporterError(code: string, message: string): RionBridgeError {
 export class ChromiumWorkspaceWebNavigationCommitReporter
 implements ChromiumWorkspaceWebNavigationCommitPort {
   readonly #core: WorkspaceWebNavigationCorePort;
+  readonly #currentWindow: ChromiumWorkspaceWebCurrentWindow | undefined;
   readonly #onError: (error: RionBridgeError) => void;
   #accepting = true;
   #tail: Promise<void> = Promise.resolve();
 
   constructor(input: Readonly<{
     core: WorkspaceWebNavigationCorePort;
+    currentWindow?: ChromiumWorkspaceWebCurrentWindow;
     onError: (error: RionBridgeError) => void;
   }>) {
     this.#core = input.core;
+    this.#currentWindow = input.currentWindow;
     this.#onError = input.onError;
   }
 
-  report(commit: ChromiumWorkspaceWebNavigationCommit): void {
+  report(observed: ChromiumWorkspaceWebNavigationCommit): void {
     if (!this.#accepting) return;
     this.#tail = this.#tail.then(async () => {
+      const commit = { ...observed,
+        ...this.#currentWindow?.(observed.surfaceId, observed.surfaceGeneration) };
       const operationId = randomUUID();
       const receipt = await this.#core.invoke({
         type: "browserWorkspaceWebNavigationCommitted",

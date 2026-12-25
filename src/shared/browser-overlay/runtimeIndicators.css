@@ -4,5 +4,4 @@
  * inherit arbitrary game-page font settings.
  */
 *{box-sizing:border-box;-webkit-font-smoothing:antialiased;}
-.stack{align-items:center;display:grid;gap:var(--space-1-5);justify-items:center;}
 .indicator{-webkit-backdrop-filter:blur(var(--blur-popover)) saturate(1.4);backdrop-filter:blur(var(--blur-popover)) saturate(1.4);background:hsl(var(--glass-popover));border:1px solid hsl(var(--glass-border));border-radius:var(--radius-md);box-shadow:0 8px 24px hsl(var(--glass-shadow-strong));color:hsl(var(--on-media));font-family:var(--font-ui);font-size:var(--type-body-size);font-weight:var(--weight-semibold);line-height:var(--type-body-line);padding:var(--space-1-5) var(--space-2-5);white-space:nowrap;}

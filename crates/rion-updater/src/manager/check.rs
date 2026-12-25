@@ -90,14 +90,17 @@ impl ChromiumUpdateManager {
             return Err(UpdateManagerError::Stable("UPDATE_CHECK_IDENTITY_STALE"));
         }
         state.check_in_flight = None;
-        let terminal_result: Result<UpdateStatusEnvelope, UpdateManagerError> = (|| match outcome {
+        // The preferences only pace automatic checks. A failed write must not
+        // replace the observed outcome: `pending` is already authoritative and
+        // would make every later check return that error unchanged.
+        let terminal = match outcome {
             Ok(Some(pending)) => {
                 let available_version = pending.candidate.version.to_string();
                 state.pending = Some(pending);
                 state.preferences.pending_version = Some(available_version.clone());
                 state.preferences.last_attempt_at = Some(Utc::now().to_rfc3339());
                 state.preferences.consecutive_failures = 0;
-                self.persist_preferences_locked(&state)?;
+                let _ = self.persist_preferences_locked(&state);
                 state.status.state = "downloaded".to_owned();
                 state.status.available_version = Some(available_version);
                 state.status.download_progress = Some(100);
@@ -109,7 +112,7 @@ impl ChromiumUpdateManager {
                 state.preferences.pending_version = None;
                 state.preferences.last_attempt_at = Some(Utc::now().to_rfc3339());
                 state.preferences.consecutive_failures = 0;
-                self.persist_preferences_locked(&state)?;
+                let _ = self.persist_preferences_locked(&state);
                 state.status.state = "not_available".to_owned();
                 state.status.available_version = None;
                 state.status.download_progress = None;
@@ -122,20 +125,6 @@ impl ChromiumUpdateManager {
                 state.preferences.consecutive_failures =
                     state.preferences.consecutive_failures.saturating_add(1);
                 let _ = self.persist_preferences_locked(&state);
-                let code = error.code();
-                state.status.state = "error".to_owned();
-                state.status.error = Some(code.to_owned());
-                state.status.error_code = Some(code.to_owned());
-                state.status.download_progress = None;
-                self.publish_locked(&mut state)
-            }
-        })();
-        let terminal = match terminal_result {
-            Ok(terminal) => Ok(terminal),
-            Err(UpdateManagerError::EventStreamUnavailable) => {
-                Err(UpdateManagerError::EventStreamUnavailable)
-            }
-            Err(error) => {
                 let code = error.code();
                 state.status.state = "error".to_owned();
                 state.status.error = Some(code.to_owned());

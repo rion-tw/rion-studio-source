@@ -327,6 +327,32 @@ fn overlay_requests_validate_and_return_rust_projected_view_models_and_ui_effect
         .unwrap();
     assert_eq!(themed_view["resolvedTheme"], "dark");
 
+    let mut before_move = core.invoke(CoreCommand::GameBrowserSettingsGet).unwrap();
+    let moved_view = runtime
+        .block_on(core.invoke_async(command(json!({
+            "type": "overlayRequest",
+            "roleId": role_id.clone(),
+            "requestJson": "{\"type\":\"move-tool-button\",\"xBasisPoints\":2500,\"yBasisPoints\":7500}"
+        }))))
+        .unwrap();
+    let moved = json!({"xBasisPoints": 2500, "yBasisPoints": 7500});
+    assert_eq!(moved_view["macroToolButtonPosition"], moved);
+    // The position is shared: another role's overlay projects the same one.
+    let other_role_view = runtime
+        .block_on(core.invoke_async(command(json!({
+            "type": "overlayRequest",
+            "roleId": unassigned_role_id.clone(),
+            "requestJson": "{\"type\":\"list\"}"
+        }))))
+        .unwrap();
+    assert_eq!(other_role_view["macroToolButtonPosition"], moved);
+    before_move["macroToolButtonPosition"] = moved;
+    assert_eq!(
+        core.invoke(CoreCommand::GameBrowserSettingsGet).unwrap(),
+        before_move,
+        "moving the button must leave every other browser setting alone"
+    );
+
     let controller_view = runtime
         .block_on(core.invoke_async(command(json!({
             "type": "overlayRequest",

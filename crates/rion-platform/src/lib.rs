@@ -7,7 +7,8 @@ mod background_command;
 pub use background_command::background_command;
 mod filesystem;
 pub use filesystem::{
-    atomic_replace_file, restrict_directory_to_current_user, verify_open_file_identity,
+    atomic_replace_file, claim_staging_prefix, restrict_directory_to_current_user,
+    verify_open_file_identity,
 };
 mod chrome_profile;
 pub use chrome_profile::{
@@ -16,8 +17,7 @@ pub use chrome_profile::{
 };
 mod chrome_cookie;
 pub use chrome_cookie::{
-    CookieDecryptor, decrypt_chrome_cookie, decrypt_mac_cookie_payload,
-    decrypt_windows_aes_gcm_payload,
+    CookieDecryptor, decrypt_mac_cookie_payload, decrypt_windows_aes_gcm_payload,
 };
 mod protected_data;
 pub use protected_data::{
@@ -57,26 +57,6 @@ pub enum PlatformError {
     Unsupported(String),
     #[error("platform operation failed: {0}")]
     Operation(String),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PixelBounds {
-    pub x: i32,
-    pub y: i32,
-    pub width: i32,
-    pub height: i32,
-}
-
-impl PixelBounds {
-    pub fn validate(self) -> Result<Self, PlatformError> {
-        if self.width <= 0 || self.height <= 0 {
-            return Err(PlatformError::Operation(
-                "window bounds must have a positive size".to_owned(),
-            ));
-        }
-        Ok(self)
-    }
 }
 
 #[cfg(test)]

@@ -352,6 +352,23 @@ static NSColor *RionRuntimeNeutralColor(BOOL darkAppearance,
 
 @end
 
+static BOOL RionRuntimeTabPhaseIsLoading(NSString *phase) {
+  return [phase isEqualToString:@"activating"] ||
+      [phase isEqualToString:@"attaching"] ||
+      [phase isEqualToString:@"loading"];
+}
+
+static NSString * _Nullable RionRuntimeTabStatusLabel(
+    NSString *phase, NSDictionary<NSString *, NSString *> *labels) {
+  if (RionRuntimeTabPhaseIsLoading(phase)) return labels[@"statusActivating"];
+  if ([phase isEqualToString:@"degraded"]) return labels[@"statusDegraded"];
+  return [phase isEqualToString:@"failed"] ? labels[@"statusFailed"] : nil;
+}
+
+static NSString *RionRuntimeTabDescription(NSString *name, NSString * _Nullable state) {
+  return state.length > 0 ? [NSString stringWithFormat:@"%@, %@", name, state] : name;
+}
+
 @implementation RionRuntimeTabItemView {
   __weak NSDraggingSession *_activeDraggingSession;
   BOOL _dragStarted;
@@ -362,8 +379,6 @@ static NSColor *RionRuntimeNeutralColor(BOOL darkAppearance,
   BOOL _hideTabCloseButton;
   BOOL _hovered;
   BOOL _phaseReady;
-  BOOL _automaticInputPaused;
-  BOOL _automaticInputRestartRequired;
   NSString *_closeLabel;
   NSImageView *_audioView;
   NSImageView *_iconView;
@@ -603,49 +618,42 @@ static NSColor *RionRuntimeNeutralColor(BOOL darkAppearance,
 - (void)configureWithTab:(RionRuntimeTabModel *)tab
                     image:(NSImage *)image
       hideTabCloseButton:(BOOL)hideTabCloseButton
-               closeLabel:(NSString *)closeLabel
-        audioPlayingLabel:(NSString *)audioPlayingLabel
-           audioMutedLabel:(NSString *)audioMutedLabel
+                   labels:(NSDictionary<NSString *, NSString *> *)labels
              windowActive:(BOOL)windowActive {
   _windowActive = windowActive;
   self.tabIdentifier = tab.identifier;
   self.accessibilityIdentifier = [NSString
       stringWithFormat:@"com.rionstudio.runtime.appkit-tab.v1:%@", tab.identifier];
   self.activeTab = tab.active;
-  _closeLabel = [closeLabel copy];
+  _closeLabel = [labels[@"closeTab"] copy];
   [self setHideTabCloseButton:hideTabCloseButton];
   _iconView.image = image;
   _titleField.stringValue = tab.name;
   NSString *phase = tab.phase.length > 0 ? tab.phase : @"ready";
   BOOL ready = [phase isEqualToString:@"ready"];
-  _automaticInputPaused = tab.automaticInputPaused;
-  _automaticInputRestartRequired = tab.automaticInputRestartRequired;
-  BOOL accessoryHidden = ready && !_automaticInputRestartRequired && !_automaticInputPaused;
-  BOOL progressing = !_automaticInputRestartRequired && !_automaticInputPaused &&
-      ([phase isEqualToString:@"activating"] ||
-      [phase isEqualToString:@"attaching"] ||
-      [phase isEqualToString:@"loading"]);
+  BOOL progressing = RionRuntimeTabPhaseIsLoading(phase);
   BOOL wasHidden = _phaseAccessory.hidden;
-  _phaseReady = accessoryHidden;
-  _phaseAccessory.hidden = accessoryHidden;
-  _phaseImageView.hidden = accessoryHidden || progressing;
+  _phaseReady = ready;
+  _phaseAccessory.hidden = ready;
+  // The accessibility label stays the tab's name plus audio, so a loading tab
+  // keeps its identity; its status is the help text.
+  NSString *statusLabel = RionRuntimeTabStatusLabel(phase, labels);
+  _phaseAccessory.toolTip = statusLabel;
+  self.accessibilityHelp = statusLabel;
+  _phaseImageView.hidden = ready || progressing;
   _phaseProgress.hidden = !progressing;
   if (progressing) {
     [_phaseProgress startAnimation:nil];
   } else {
     [_phaseProgress stopAnimation:nil];
   }
-  if (!accessoryHidden && !progressing) {
-    NSString *symbol = (_automaticInputRestartRequired || _automaticInputPaused)
-        ? @"exclamationmark.triangle.fill"
-        : [phase isEqualToString:@"dormant"]
+  if (!ready && !progressing) {
+    NSString *symbol = [phase isEqualToString:@"dormant"]
         ? @"circle.dashed"
         : [phase isEqualToString:@"degraded"]
             ? @"exclamationmark.triangle.fill"
             : @"exclamationmark.circle.fill";
-    NSColor *color = (_automaticInputRestartRequired || _automaticInputPaused)
-        ? NSColor.systemOrangeColor
-        : [phase isEqualToString:@"dormant"]
+    NSColor *color = [phase isEqualToString:@"dormant"]
         ? NSColor.secondaryLabelColor
         : [phase isEqualToString:@"degraded"]
             ? NSColor.systemOrangeColor
@@ -657,13 +665,12 @@ static NSColor *RionRuntimeNeutralColor(BOOL darkAppearance,
                                                          weight:NSFontWeightMedium]];
     _phaseImageView.contentTintColor = color;
   }
-  if (!accessoryHidden && wasHidden &&
+  if (!ready && wasHidden &&
       !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion) {
     _phaseAccessory.alphaValue = 0.0;
-  } else if (accessoryHidden) {
+  } else if (ready) {
     _phaseAccessory.alphaValue = 0.0;
   }
-  NSString *audioLabel = tab.audioMuted ? audioMutedLabel : audioPlayingLabel;
   NSString *audioSymbol = tab.audioMuted ? @"speaker.slash.fill" : @"speaker.wave.2.fill";
   NSImage *audioImage = [NSImage imageWithSystemSymbolName:audioSymbol
                                        accessibilityDescription:nil];
@@ -671,12 +678,12 @@ static NSColor *RionRuntimeNeutralColor(BOOL darkAppearance,
       [NSImageSymbolConfiguration configurationWithPointSize:12.0
                                                        weight:NSFontWeightMedium]];
   _audioView.hidden = !tab.audioMuted && !tab.audible;
-  _audioView.toolTip = _audioView.hidden ? @"" : audioLabel;
+  NSString *audioLabel = _audioView.hidden ? nil
+      : labels[tab.audioMuted ? @"tabMuted" : @"playingAudio"];
+  _audioView.toolTip = audioLabel;
   _moreButton.identifier = tab.identifier;
-  self.toolTip = tab.tooltip.length > 0 ? tab.tooltip : tab.name;
-  self.accessibilityLabel = _audioView.hidden
-      ? self.toolTip
-      : [NSString stringWithFormat:@"%@, %@", self.toolTip, audioLabel];
+  self.toolTip = tab.name;
+  self.accessibilityLabel = RionRuntimeTabDescription(tab.name, audioLabel);
   self.accessibilityValue = @(tab.active);
 
   [self invalidateIntrinsicContentSize];
@@ -687,9 +694,9 @@ static NSColor *RionRuntimeNeutralColor(BOOL darkAppearance,
 - (void)setHideTabCloseButton:(BOOL)hideTabCloseButton {
   _hideTabCloseButton = hideTabCloseButton;
   _moreButton.hidden = hideTabCloseButton;
-  NSString *closeLabel = _closeLabel.length > 0 ? _closeLabel : @"Stop and close tab";
-  _moreButton.toolTip = hideTabCloseButton ? @"" : closeLabel;
-  _moreButton.accessibilityLabel = hideTabCloseButton ? @"" : closeLabel;
+  NSString *closeLabel = hideTabCloseButton ? @"" : _closeLabel;
+  _moreButton.toolTip = closeLabel;
+  _moreButton.accessibilityLabel = closeLabel;
   _moreButton.accessibilityElement = !hideTabCloseButton;
   if (hideTabCloseButton) _closeSlotHovered = NO;
   [self invalidateIntrinsicContentSize];

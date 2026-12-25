@@ -7,9 +7,9 @@ import { normalizeRionBridgeError } from "../ipc/errors";
 import type { RionApiDispatcher } from "./registerIpcBridge";
 import type { RendererIdentity } from "./rendererIdentity";
 
+// `patchGameBrowserSettings` is absent on purpose: its record has no `fonts`.
 const FONT_MUTATION_METHODS = new Set<RionApiDispatchMethod>([
   "updateGameBrowserSettings",
-  "patchGameBrowserSettings",
   "installBrowserFont",
   "installGoogleFont",
   "removeBrowserFont",

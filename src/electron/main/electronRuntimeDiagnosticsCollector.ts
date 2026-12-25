@@ -66,8 +66,9 @@ function capabilityEvidence(
  * Captures the exact current Chromium-contract state observable by Electron main.
  *
  * The bounded trusted-input terminal journal remains available after a Role
- * closes. Other historical operation and kernel producers that do not yet
- * exist remain explicitly unavailable instead of receiving invented values.
+ * closes. Other historical operation producers that do not yet exist remain
+ * explicitly unavailable instead of receiving invented values. Core adds its
+ * RuntimeKernel audit when it writes the bundle.
  */
 export class ElectronRuntimeDiagnosticsCollector {
   readonly #input: ElectronRuntimeDiagnosticsCollectorInput;

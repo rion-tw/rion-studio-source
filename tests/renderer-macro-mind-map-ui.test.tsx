@@ -72,6 +72,20 @@ describe("macro mind map UI", () => {
     expect(screen.getByTestId("macro-step-step-1").className).toContain("ring-inset");
   });
 
+  it("selects a focused node from the keyboard without claiming it can be moved or deleted", () => {
+    const { container } = renderEditor([macro()]);
+    const node = container.querySelector<HTMLElement>("[data-macro-mind-map-current-step='step-1']")
+      ?.closest<HTMLElement>(".react-flow__node");
+    if (!node) throw new Error("Mind map step was not rendered.");
+    const description = document.getElementById(node.getAttribute("aria-describedby") ?? "");
+
+    expect(node.tabIndex).toBe(0);
+    expect(description?.textContent).toBe("");
+    expect(fireEvent.keyDown(node, { key: "Enter" })).toBe(false);
+    expect(scrollIntoView).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("macro-step-step-1").className).toContain("ring-inset");
+  });
+
   it("expands each called macro from the read-only canvas", async () => {
     const child = macro({
       id: "child",

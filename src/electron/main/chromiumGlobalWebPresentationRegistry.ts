@@ -126,6 +126,8 @@ interface ChromeRecord {
   state: ChromeState;
   actionSequence: number;
   closePromise: Promise<boolean> | null;
+  /** Settles, never rejects, when a native host move has left one final parent. */
+  move: Promise<void> | null;
 }
 
 function deferred<Value>(): Deferred<Value> {
@@ -542,15 +544,27 @@ export class ChromiumGlobalWebPresentationRegistry {
     generation: number,
     parent: ChromiumRoleSurfaceParentPort
   ): Promise<void> {
-    const record = this.#activeRecord(surfaceId, generation);
+    // Core can move an attached tab while its first document is still loading.
+    const record = this.#projectableRecord(surfaceId, generation);
     if (record.parent === parent) return;
+    const move = this.#moveSurface(record, parent);
+    record.move = move.catch(() => undefined);
+    await move;
+  }
+
+  async #moveSurface(
+    record: ChromeRecord,
+    parent: ChromiumRoleSurfaceParentPort
+  ): Promise<void> {
     const previous = record.parent;
     await this.#detach(record);
     record.parent = parent;
     try {
       await this.#attach(record);
-      await this.#content.reparentSurface(surfaceId, generation, parent);
+      await this.#content.reparentSurface(record.surfaceId, record.generation, parent);
     } catch (error) {
+      // A close that started during the move owns the chrome from here.
+      if (record.state === "closing" || record.destroyedObserved) throw error;
       try {
         if (record.attached) await this.#detach(record);
         record.parent = previous;
@@ -578,6 +592,7 @@ export class ChromiumGlobalWebPresentationRegistry {
     if (record.closePromise) return record.closePromise;
     record.state = "closing";
     record.closePromise = (async () => {
+      if (record.move) await record.move;
       await this.#detach(record);
       if (!record.destroyedObserved) {
         record.contents.close({ waitForBeforeUnload: false });
@@ -650,7 +665,8 @@ export class ChromiumGlobalWebPresentationRegistry {
       destroyedObserved: false,
       state: "opening" as ChromeState,
       actionSequence: 0,
-      closePromise: null
+      closePromise: null,
+      move: null as Promise<void> | null
     };
     record.listeners = {
       destroyed: () => {
@@ -778,6 +794,7 @@ export class ChromiumGlobalWebPresentationRegistry {
   async #closeFailedCreate(record: ChromeRecord): Promise<void> {
     record.state = "closing";
     try {
+      if (record.move) await record.move;
       await this.#detach(record);
       if (!record.destroyedObserved) {
         record.contents.close({ waitForBeforeUnload: false });

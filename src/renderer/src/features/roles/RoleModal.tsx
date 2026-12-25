@@ -1,5 +1,5 @@
 import { Check, Eraser, ImagePlus, Loader2, Save, Trash2 } from "lucide-react";
-import { type ChangeEvent, type FormEvent, type JSX, useMemo, useRef, useState } from "react";
+import { type FormEvent, type JSX, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 
 import { EditorNotFound, EditorPage } from "../../components/EditorPage";
@@ -14,11 +14,11 @@ import { useRetainedEntity } from "../../app/retainedEntity";
 import { useUnsavedChangesGuard } from "../../hooks/useUnsavedChangesGuard";
 import type { Translator } from "../../i18n";
 import type { Game, Role } from "../../../../shared/types";
+import { type ImagePick, useImagePick } from "../games/imagePick";
 import { createRoleCardStyle } from "./roleCardStyle";
 import { createCoverImageDataUrl } from "./roleCover";
 
 interface RoleEditorRouteProps {
-  busyRoleIds?: ReadonlySet<string>;
   games: Game[];
   isSaving: boolean;
   roles: Role[];
@@ -29,6 +29,7 @@ interface RoleEditorRouteProps {
 }
 
 interface RoleFormProps {
+  coverPick: ImagePick;
   form: RoleFormState;
   games: Game[];
   isGameLocked: boolean;
@@ -87,7 +88,12 @@ function RoleEditor({
   const initialFormRef = useRef(initialForm);
   const [form, setForm] = useState(initialForm);
   const isDirty = !areEditorFormsEqual(initialFormRef.current, form);
-  const canSubmit = form.name.trim().length > 0 && !isRemoved;
+  const coverPick = useImagePick(
+    createCoverImageDataUrl,
+    (coverImage) => setForm((current) => ({ ...current, ...coverImage })),
+    onError
+  );
+  const canSubmit = form.name.trim().length > 0 && !isRemoved && !coverPick.isProcessing;
   const confirmationOptions = useMemo(() => ({
     title: t("confirm.unsaved.title"),
     description: t("confirm.unsaved.description"),
@@ -139,6 +145,7 @@ function RoleEditor({
       contentClassName="editor-layout editor-layout-role"
     >
       <RoleForm
+        coverPick={coverPick}
         form={form}
         games={games}
         isGameLocked={isGameLocked}
@@ -154,6 +161,7 @@ function RoleEditor({
 }
 
 function RoleForm({
+  coverPick,
   form,
   games,
   isGameLocked,
@@ -165,6 +173,7 @@ function RoleForm({
   onError,
 }: RoleFormProps): JSX.Element {
   const coverInputRef = useRef<HTMLInputElement>(null);
+  const [isClearing, setIsClearing] = useState(false);
   const hasCoverPreview = Boolean(form.coverImageDataUrl);
   const previewStyle = createRoleCardStyle({
     color: form.coverImageDominantColor ?? DEFAULT_ROLE_COVER_COLOR,
@@ -173,24 +182,17 @@ function RoleForm({
   });
   const gameChanged = Boolean(selectedRole && selectedRole.gameId !== form.gameId);
 
-  async function handleCoverImageChange(event: ChangeEvent<HTMLInputElement>): Promise<void> {
-    const file = event.currentTarget.files?.[0];
-    event.currentTarget.value = "";
-
-    if (!file) {
-      return;
-    }
-
+  async function clearBrowserData(role: Role): Promise<void> {
+    setIsClearing(true);
     try {
-      const coverImage = await createCoverImageDataUrl(file);
-      onChange((current) => ({ ...current, ...coverImage }));
-      onError(null);
-    } catch (coverError) {
-      onError(coverError);
+      await onClearBrowserData(role);
+    } finally {
+      setIsClearing(false);
     }
   }
 
   function removeCoverImage(): void {
+    coverPick.cancel();
     onChange((current) => ({
       ...current,
       coverImageDataUrl: undefined,
@@ -264,10 +266,10 @@ function RoleForm({
                   type="button"
                   variant="destructive"
                   className="w-full"
-                  onClick={() => void onClearBrowserData(selectedRole)}
-                  disabled={isSaving}
+                  onClick={() => void clearBrowserData(selectedRole)}
+                  disabled={isSaving || isClearing}
                 >
-                  {isSaving ? <Loader2 className="spin" size={17} /> : <Eraser size={17} />}
+                  {isClearing ? <Loader2 className="spin" size={17} /> : <Eraser size={17} />}
                   {t("role.clearSavedData")}
                 </Button>
               </Surface>
@@ -285,7 +287,7 @@ function RoleForm({
               tabIndex={-1}
               type="file"
               accept="image/png,image/jpeg,image/webp,image/gif"
-              onChange={(event) => void handleCoverImageChange(event)}
+              onChange={(event) => void coverPick.pick(event)}
               disabled={isSaving}
             />
 

@@ -65,8 +65,7 @@ function keyAction(
     modifiers: ["primary"],
     exactModifierCodes: null,
     modifierOwnership: "synthetic",
-    ownerId: "macro-1",
-    suppressOverlayShortcut: true
+    ownerId: "macro-1"
   };
 }
 
@@ -432,6 +431,7 @@ function harness(options: Readonly<{
     },
     ipcListener: () => ipcListener,
     keySubmissions,
+    nativeProbeCount: () => nativeProbeCount,
     mouseReceipts,
     mouseSubmissions,
     setNativePhysicalModifierCodes: (codes: readonly string[]) => {
@@ -463,6 +463,25 @@ function harness(options: Readonly<{
 }
 
 describe("macOS AppKit trusted-input adapter", () => {
+  it("probes the native host only for compatible dispatch and its receipt, never per physical DOM event", async () => {
+    const subject = harness({ compatibility: { dispatchCompatibleInput: vi.fn(async (_frame, command) => ({
+      ...command, ...compatibleModifierEvidenceForTest(command), targetToken: "original-canvas", isTrusted: false,
+      eventCount: 1, status: "applied", errorCode: null
+    })) } });
+    expect(subject.adapter.receive(subject.event, {
+      kind: "document-input", frameToken: subject.frameIdentity.frameToken, documentObservationSequence: 1,
+      isTrusted: true, type: "keydown", code: "KeyW", button: null, clientX: null, clientY: null,
+      altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, repeat: true
+    })).toBe(false);
+    expect(subject.nativeProbeCount()).toBe(0);
+    await expect(subject.adapter.dispatch(nativeRequest("key", keyAction("hold"), {
+      keyEffect: { phase: "rawKeyDown", code: "KeyA", activeCodesBefore: [],
+        activeCodes: ["KeyA"], autoRepeat: false, suppressShortcut: true }
+    }))).resolves.toMatchObject({ status: "applied" });
+    expect(subject.nativeProbeCount()).toBe(2);
+    subject.adapter.dispose();
+  });
+
   it("delivers compatible readiness, keys and clicks without CDP, arming or native focus", async () => {
     const send: ChromiumCompatibleInputPort["dispatchCompatibleInput"] = vi.fn(async (_frame, command) => ({
       ...command, ...compatibleModifierEvidenceForTest(command), targetToken: "original-canvas", isTrusted: false,
@@ -787,7 +806,7 @@ describe("macOS AppKit trusted-input adapter", () => {
     async (phase) => {
       const subject = harness();
       const action = { ...keyAction(), phase, code: "Digit2", key: "2",
-        modifiers: [], suppressOverlayShortcut: false };
+        modifiers: [] };
       const completion = subject.adapter.dispatch(nativeRequest("ordinary-key", action));
       const control = subject.arm();
       expect(control.shortcutSuppression).toEqual({
@@ -1306,8 +1325,7 @@ describe("macOS AppKit trusted-input adapter", () => {
       key: "2",
       code: "Digit2",
       modifiers: [],
-      exactModifierCodes: [],
-      suppressOverlayShortcut: false
+      exactModifierCodes: []
     } satisfies Extract<BrowserAction, { type: "key" }>;
     const completion = subject.adapter.dispatch(nativeRequest(
       "synthetic-before-physical-keyup-receipt",

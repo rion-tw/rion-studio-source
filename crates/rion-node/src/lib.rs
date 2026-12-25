@@ -911,23 +911,6 @@ pub fn appkit_runtime_abi_version() -> u32 {
     rion_appkit::runtime_tabs_abi_version()
 }
 
-/// Exposes the current Core-owned browser startup arguments without duplicating
-/// their policy in Electron main. The current Core intentionally returns an
-/// empty list on macOS; the Chromium contract migration can evolve that policy
-/// behind this stable Node boundary.
-#[napi(js_name = "additionalBrowserArguments")]
-pub fn additional_browser_arguments(
-    platform: String,
-    current_disable_features: String,
-) -> Result<Vec<String>> {
-    let platform = rion_platform::Platform::parse(&platform)
-        .map_err(|error| to_napi_error(CoreError::Platform(error.to_string())))?;
-    Ok(rion_core::additional_browser_arguments(
-        platform,
-        &current_disable_features,
-    ))
-}
-
 fn decode_command(command_json: &str) -> rion_core::CoreResult<CoreCommand> {
     serde_json::from_str(command_json)
         .map_err(|error| CoreError::InvalidInput(format!("invalid Core command JSON: {error}")))
@@ -977,19 +960,7 @@ fn chrome_import_payload_limit_error() -> Error {
 }
 
 fn event_batch_is_critical(events: &[CoreEvent]) -> bool {
-    events.iter().any(|event| {
-        matches!(
-            event,
-            CoreEvent::Ready { .. }
-                | CoreEvent::StateChanged { .. }
-                | CoreEvent::CoreEffects { .. }
-                | CoreEvent::CoreEffectCancellations { .. }
-                | CoreEvent::BrowserStatuses { .. }
-                | CoreEvent::BrowserLaunchCompleted { .. }
-                | CoreEvent::MacroStatuses { reliable: true, .. }
-                | CoreEvent::Shutdown
-        )
-    })
+    events.iter().any(CoreEvent::requires_delivery)
 }
 
 fn serialization_error(error: serde_json::Error) -> Error {
@@ -1349,6 +1320,42 @@ mod tests {
                 error_code: None,
             }
         ]));
+        assert!(event_batch_is_critical(&[
+            CoreEvent::RuntimeTabTopologyCommitted {
+                operation_id: "operation-1".to_owned(),
+                tab_id: "tab-1".to_owned(),
+                window_id: "window-1".to_owned(),
+                window_generation: 1,
+                topology_revision: 2,
+            }
+        ]));
+        assert!(event_batch_is_critical(&[
+            CoreEvent::GraphicsSettingsChanged {
+                snapshot: Default::default(),
+            }
+        ]));
+        assert!(event_batch_is_critical(&[
+            CoreEvent::AppKitTopologyCommitted {
+                receipt: serde_json::from_value(serde_json::json!({
+                    "eventId": "event-1",
+                    "adapterSequence": 1,
+                    "status": "applied",
+                    "topologyCommitted": true,
+                    "nativeApplied": true,
+                    "windowGeneration": 1,
+                    "topologyRevision": 2
+                }))
+                .unwrap(),
+            }
+        ]));
+        assert!(event_batch_is_critical(&[CoreEvent::ExtensionsChanged {
+            snapshot: serde_json::from_value(serde_json::json!({
+                "revision": 1,
+                "installed": [],
+                "roles": []
+            }))
+            .unwrap(),
+        }]));
         assert!(event_batch_is_critical(&[CoreEvent::MacroStatuses {
             reliable: true,
             statuses: Vec::new(),
@@ -1393,23 +1400,6 @@ mod tests {
         assert!(backpressure.has_best_effort_capacity());
         backpressure.record_submission();
         assert!(!backpressure.has_best_effort_capacity());
-    }
-
-    #[test]
-    fn bootstrap_arguments_remain_owned_by_rion_core() {
-        let windows =
-            additional_browser_arguments("win32".to_owned(), "ExistingDisabled".to_owned())
-                .unwrap();
-        assert!(
-            windows
-                .iter()
-                .any(|argument| argument.contains("ExistingDisabled"))
-        );
-        assert!(
-            additional_browser_arguments("darwin".to_owned(), String::new())
-                .unwrap()
-                .is_empty()
-        );
     }
 
     #[test]

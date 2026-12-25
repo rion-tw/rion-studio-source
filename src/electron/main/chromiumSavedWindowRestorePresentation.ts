@@ -47,7 +47,7 @@ export function createChromiumSavedWindowRestorePresentation(
   input: SavedWindowRestorePresentationInput
 ): RestorePresentationCallbacks {
   const logicalWindow = async (windowId: string) => {
-    const snapshot = await input.core.invoke({ type: "appSnapshot" });
+    const snapshot = await input.core.invoke({ type: "runtimeTopologySnapshot" });
     const logical = snapshot.logicalWindows.find(
       (candidate) => candidate.windowId === windowId
     );

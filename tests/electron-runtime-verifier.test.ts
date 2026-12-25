@@ -21,7 +21,7 @@ const validProbe = {
 
 describe("Electron runtime verifier", () => {
   it("pins the Electron, Chromium, and embedded Node versions", () => {
-    expect(EXPECTED_APPKIT_RUNTIME_ABI).toBe(11);
+    expect(EXPECTED_APPKIT_RUNTIME_ABI).toBe(12);
     expect(EXPECTED_APPKIT_RUNTIME_ABI).toBe(RION_APPKIT_RUNTIME_ABI_VERSION);
     expect(() => assertElectronRuntimeProbe(
       validProbe,

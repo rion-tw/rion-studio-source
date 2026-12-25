@@ -341,6 +341,75 @@ use super::*;
     }
 
     #[test]
+    fn a_damaged_pack_is_offered_again_without_withholding_other_fonts() {
+        let directory = tempdir().unwrap();
+        let mut files = HashMap::new();
+        for (catalog_id, family) in [("inter", "Inter"), ("roboto", "Roboto")] {
+            let pack = pack_path(directory.path(), catalog_id);
+            fs::create_dir_all(&pack).unwrap();
+            let mut staged = StagedAssets::default();
+            let (file, sha256) = staged
+                .stage(&pack, format!("wOF2{family}").as_bytes())
+                .unwrap();
+            files.insert(catalog_id, pack.join(&file));
+            let manifest = CachedManifest {
+                version: CACHE_SCHEMA_VERSION,
+                catalog_id: catalog_id.to_owned(),
+                family: family.to_owned(),
+                css_url: css_url_for_family(family, &[400]),
+                assets: vec![CachedAsset {
+                    file,
+                    sha256,
+                    style: "normal".to_owned(),
+                    weight: "400".to_owned(),
+                    unicode_range: String::new(),
+                }],
+                cached_bytes: staged.total_bytes as u64,
+            };
+            fs::write(
+                pack.join(MANIFEST_FILE),
+                serde_json::to_vec(&manifest).unwrap(),
+            )
+            .unwrap();
+        }
+        let installed = || {
+            list(directory.path())
+                .into_iter()
+                .filter(|entry| entry.installed)
+                .map(|entry| entry.catalog_id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(installed(), ["inter", "roboto"]);
+
+        fs::remove_file(&files["roboto"]).unwrap();
+        assert_eq!(installed(), ["inter"]);
+
+        let selection = |catalog_id: &str| BrowserFontSelectionRecord::Google {
+            catalog_id: catalog_id.to_owned(),
+            family: None,
+        };
+        let settings = BrowserFontSettingsRecord {
+            mode: "custom".to_owned(),
+            font_smoothing_enabled: true,
+            preset_id: None,
+            cjk_variant: "auto".to_owned(),
+            slots: HashMap::from([
+                ("latin".to_owned(), selection("inter")),
+                ("monospace".to_owned(), selection("roboto")),
+            ]),
+        };
+        let payload = runtime_payload(directory.path(), settings).unwrap();
+        assert_eq!(
+            payload
+                .faces
+                .iter()
+                .map(|face| face.catalog_id.as_str())
+                .collect::<Vec<_>>(),
+            ["inter"]
+        );
+    }
+
+    #[test]
     fn identical_assets_from_distinct_urls_stage_once_and_validate() {
         let directory = tempdir().unwrap();
         let pack = pack_path(directory.path(), "inter");

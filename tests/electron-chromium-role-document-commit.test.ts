@@ -57,8 +57,7 @@ function keyRequest(
     deadlineMs: Date.now() + 60_000, surfaceGeneration: 1,
     expectedInputNeutralityBefore: !down, expectedInputNeutralityAfter: !down,
     action: { type: "key", code: "KeyJ", key: "J", modifiers: [], exactModifierCodes: [],
-      phase: down ? "hold" : "release", ownerId: "owner", modifierOwnership: "synthetic",
-      suppressOverlayShortcut: true },
+      phase: down ? "hold" : "release", ownerId: "owner", modifierOwnership: "synthetic" },
     keyEffect: { code: "KeyJ", phase, autoRepeat: false, suppressShortcut: true,
       activeCodesBefore: down ? [] : ["KeyJ"], activeCodes: down ? ["KeyJ"] : [] }
   };
@@ -125,6 +124,35 @@ describe.each(["darwin", "win32"] as const)("%s navigation that stops before com
     contents.emit("did-stop-loading");
     expect(events.map((event) => event.type))
       .toEqual(["navigation-started", "document-started"]);
+  });
+});
+
+describe.each(["darwin", "win32"] as const)("%s page that ends its own load with window.stop()", (platform) => {
+  // Electron 45 emits did-navigate, did-fail-load -3 and did-stop-loading.
+  const stop = (contents: Awaited<ReturnType<typeof activeRole>>["contents"], url: string) => {
+    contents.emit("did-fail-load", {}, -3, "ERR_ABORTED", url, true, 1, 1);
+    contents.emit("did-stop-loading");
+  };
+
+  it("finishes the initial Role load", async () => {
+    const subject = harness(undefined, undefined, null, null, null, null, {}, platform);
+    const creation = subject.registry.create(subject.input());
+    const contents = subject.views[0]!.webContents;
+    contents.currentUrl = "https://game.test/launch";
+    commitNavigation(contents, "frame-token-1");
+    stop(contents, contents.currentUrl);
+    await expect(creation).resolves.toMatchObject({ url: "https://game.test/launch" });
+  });
+
+  it("finishes a reloaded document so its controlled reload can settle", async () => {
+    const { registry, contents } = await activeRole(platform);
+    const events: string[] = [];
+    registry.subscribeNavigationLifecycle((event) => { events.push(event.type); });
+    startNavigation(contents, "https://game.test/launch");
+    commitNavigation(contents, "frame-token-2");
+    stop(contents, "https://game.test/launch");
+    contents.emit("did-stop-loading");
+    expect(events).toEqual(["navigation-started", "document-started", "page-finished"]);
   });
 });
 

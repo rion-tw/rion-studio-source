@@ -244,6 +244,33 @@ describe("Chromium saved Game Window restore controller", () => {
     expect(harness.session.liveWindowIds).toEqual([WINDOW_ONE]);
   });
 
+  it("keeps startup alive and resumes the other windows when one cannot be restored", async () => {
+    const harness = new RestoreHarness([savedWindow(WINDOW_ONE), savedWindow(WINDOW_TWO)]);
+    harness.session = { ...harness.session, schemaVersion: 2, windows: [],
+      restoreInProgressWindowIds: [WINDOW_ONE, WINDOW_TWO] };
+    harness.launches.mockRejectedValueOnce(new Error("native launch failed"));
+
+    await expect(harness.controller().resumeInterrupted()).resolves.toBeUndefined();
+
+    expect(harness.launches.mock.calls.map(([window]) => window.id))
+      .toEqual([WINDOW_ONE, WINDOW_TWO]);
+    // The recovery prompt still offers the failed window.
+    expect(harness.session.restoreInProgressWindowIds).toEqual([WINDOW_ONE]);
+    expect(harness.session.liveWindowIds).toEqual([WINDOW_TWO]);
+  });
+
+  it("restores the remaining windows and reports the one that failed", async () => {
+    const harness = new RestoreHarness([savedWindow(WINDOW_ONE), savedWindow(WINDOW_TWO)]);
+    harness.launches.mockRejectedValueOnce(new Error("native launch failed"));
+
+    await expect(harness.controller().restore({ scope: "all" }))
+      .rejects.toThrow("native launch failed");
+
+    expect(harness.launches).toHaveBeenCalledTimes(2);
+    expect(harness.session.restoreInProgressWindowIds).toEqual([WINDOW_ONE]);
+    expect(harness.session.liveWindowIds).toEqual([WINDOW_TWO]);
+  });
+
   it("restores the complete schema-v2 recovery cohort with final focus last", async () => {
     const first = savedWindow(WINDOW_ONE);
     const second = savedWindow(WINDOW_TWO);

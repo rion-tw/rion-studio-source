@@ -263,16 +263,11 @@ NS_ASSUME_NONNULL_BEGIN
   NSMutableArray<NSView *> *_workspaceSlotStatusViews;
   RionRuntimeStatusBackdropView *_statusBackdrop;
   NSProgressIndicator *_statusLoadingProgress;
-  NSStackView *_failureStack;
-  NSImageView *_failureImageView;
-  NSTextField *_failureBodyField;
-  NSTextField *_failureTitleField;
-  NSButton *_failureRetryButton;
-  NSDictionary<NSString *, id> *_failureStatusIdentity;
   CGFloat _dragSurfaceCanvasX;
   NSString *_dragSurfacePositionTabIdentifier;
   BOOL _dragSurfaceOverlayActive;
   BOOL _dragSurfaceVisible;
+  BOOL _tabLayoutPending;
   CGFloat _dragScrollRootX;
   NSTimer *_dragScrollTimer;
   NSMutableArray<NSView *> *_observedTrafficLightViews;
@@ -289,6 +284,7 @@ NS_ASSUME_NONNULL_BEGIN
   NSMutableArray<RionRuntimeTabItemView *> *_tabItems;
   NSMutableDictionary<NSString *, RionRuntimeTabItemView *> *_tabItemsByIdentifier;
   NSMutableDictionary<NSString *, RionRuntimeTabModel *> *_tabModelsByIdentifier;
+  NSDictionary<NSString *, NSString *> *_tabStripLabels;
   NSMutableDictionary<NSString *, NSImage *> *_tabIconCache;
   NSMutableDictionary<NSString *, NSString *> *_tabIconCacheKeys;
   RionRuntimeWorkspaceDividerOverlayView *_workspaceDividerOverlay;
@@ -325,6 +321,7 @@ NS_ASSUME_NONNULL_BEGIN
   NSUInteger _neutralizedModifierGeneration;
   NSMutableArray<id> *_windowObservers;
   id _fullscreenSpaceObserver;
+  id _accessibilityDisplayObserver;
   id _tabShortcutMonitor;
   id _fullscreenToolbarPointerMonitor;
 #if defined(RION_DESKTOP_E2E)
@@ -417,6 +414,7 @@ NS_ASSUME_NONNULL_BEGIN
   _tabItems = [NSMutableArray array];
   _tabItemsByIdentifier = [NSMutableDictionary dictionary];
   _tabModelsByIdentifier = [NSMutableDictionary dictionary];
+  _tabStripLabels = @{};
   _tabIconCache = [NSMutableDictionary dictionary];
   _tabIconCacheKeys = [NSMutableDictionary dictionary];
   _workspaceDividerViews = [NSMutableDictionary dictionary];
@@ -657,7 +655,7 @@ NS_ASSUME_NONNULL_BEGIN
       [strongSelf trackPhysicalModifierEvent:event];
       // The event-bound side owner is updated before CG combined state catches up.
       RionRecordPhysicalKeyboardEvent(physicalTarget, event, NO,
-          ![strongSelf->_physicalModifierOrder containsObject:@(event.keyCode)]);
+          RionRuntimeModifierEventIsRelease(event, strongSelf->_physicalModifierOrder));
       [strongSelf handleTabShortcutModifierEvent:event];
       return event;
     }

@@ -447,6 +447,27 @@ describe("macOS AppKit Chromium runtime host", () => {
     });
   });
 
+  it("keeps a hovered host alive after the drag session retired its emptied source window", async () => {
+    const fixture = new Fixture();
+    const host = await fixture.factory.create(target(), tab(target()));
+    fixture.addon.emit(0, {
+      type: "action",
+      identity: host.appKitIdentity!,
+      action: {
+        type: "tabDragHover", sourceWindowId: "window-retired", windowId: "window-1",
+        sessionId: "drag-1", tabId: "tab-9", screenX: 10, screenY: 20, orderedTabIds: ["tab-1", "tab-9"]
+      }
+    });
+
+    expect(fixture.onAction).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      identity: host.appKitIdentity,
+      hosts: [expect.objectContaining({ identity: host.appKitIdentity })]
+    }));
+    expect(fixture.onError).not.toHaveBeenCalled();
+    expect(host.isDestroyed()).toBe(false);
+    expect(host.readProjection()).toBeDefined();
+  });
+
   it("fails closed when native AppKit cannot verify a zero-tab projection", async () => {
     const fixture = new Fixture();
     const controller = new FakeNativeHost({
@@ -751,6 +772,24 @@ describe("macOS AppKit Chromium runtime host", () => {
     fixture.windows[0]!.emit("leave-full-screen");
     expect(fixture.order).not.toContain("controller-prepare-fullscreen-false");
   });
+
+  it.each(["resize", "maximize", "enter-full-screen", "restore", "leave-full-screen"])(
+    "retires only its own host when the layout read fails during native %s", async (event) => {
+      const fixture = new Fixture();
+      const host = await fixture.factory.create(target(), tab(target()));
+      await admitHost(host);
+      vi.spyOn(fixture.addon.controllers[0]!, "snapshotContentLayout").mockImplementation(() => {
+        throw new Error("InvalidLayout");
+      });
+
+      expect(() => fixture.windows[0]!.emit(event)).not.toThrow();
+
+      expect(fixture.onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        code: "ELECTRON_MACOS_APPKIT_EVENT_INVALID"
+      }));
+      await vi.waitFor(() => expect(fixture.windows[0]!.destroyCalls).toBe(1));
+    }
+  );
 
   it("reads layout after native fullscreen exit without re-entering native preparation", async () => {
     const fixture = new Fixture();
@@ -1208,7 +1247,7 @@ describe("macOS AppKit Chromium runtime host", () => {
   it("rejects ABI and controller identity mismatches without a fallback host", async () => {
     const order: string[] = [];
     const addon = new FakeAddon(order);
-    expect(RION_APPKIT_RUNTIME_ABI_VERSION).toBe(11);
+    expect(RION_APPKIT_RUNTIME_ABI_VERSION).toBe(12);
     addon.abiVersion = 1;
     expect(() => new MacosAppKitChromiumRuntimeHostFactory({
       addon,

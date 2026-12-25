@@ -1,10 +1,9 @@
-import { AlertCircle } from "lucide-react";
 import { lazy, Suspense, type JSX, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
 import { AppSidebar } from "./components/AppSidebar";
+import { AppToast } from "./components/AppToast";
 import { UpdateReadyBanner } from "./components/UpdateReadyBanner";
 import { WindowDragHandle } from "./components/WindowDragHandle";
-import { Surface } from "./components/ui/patterns";
 import { LegalOnboarding } from "./features/legal/LegalOnboarding";
 import { FirstRunOnboardingGate } from "./features/onboarding/FirstRunOnboardingGate";
 import { SettingsSidebar } from "./features/settings/SettingsSidebar";
@@ -19,7 +18,6 @@ import {
 import { createEditEditorPath, createNewEditorPath } from "./app/editorNavigation";
 import { getBrowserEngineStatusTitle } from "./app/browserEnginePresentation";
 import { isPersistentRuntimeError, toMessage } from "./app/errorUtils";
-import { fontsFromFontRowsSave, fontsWithSmoothing } from "./app/gameBrowserFontWrites";
 import { shouldShowUpdateBadge } from "./app/statusUtils";
 import { useExtensionSummary } from "./hooks/useExtensionSummary";
 import { useAppData } from "./hooks/useAppData";
@@ -32,12 +30,11 @@ import { useMacroWorkflow } from "./hooks/useMacroWorkflow";
 import { useNativeContextMenuSuppression } from "./hooks/useNativeContextMenuSuppression";
 import { usePreferences } from "./hooks/usePreferences";
 import { useRoleWorkflow } from "./hooks/useRoleWorkflow";
+import { useStoredSettings } from "./hooks/useStoredSettings";
 import { useWorkspaceWorkflow } from "./hooks/useWorkspaceWorkflow";
 import { useSystemRuntimeWarnings } from "./hooks/useSystemRuntimeWarnings";
 import { localizeErrorMessage } from "./i18n";
-import { DEFAULT_GAME_BROWSER_SETTINGS } from "../../shared/browserFonts";
-import { DEFAULT_MACRO_SETTINGS } from "../../shared/macroSettings";
-import type { GameBrowserSettings, GameBrowserSettingsPatch, MacroSettings, PortableExportInput, PortableExportResult, PortableImportInput, PortableImportPreview, PortableImportResult, QuickAccessItemRef, QuickAccessPreferences, RuntimeLaunchDestination, RuntimeWindowPreferences, SystemFontFamily } from "../../shared/types";
+import type { PortableExportInput, PortableExportResult, PortableImportInput, PortableImportPreview, PortableImportResult, QuickAccessItemRef, QuickAccessPreferences, RuntimeLaunchDestination, SystemFontFamily } from "../../shared/types";
 import { BootLoadingScreen, BridgeUnavailable, RouteFallback } from "./app/AppScreens";
 import { ExtensionsRoute, DashboardRoute, GameEditorRoute, GameWindowsRoute, GamesRoute, LaunchWorkspacesRoute, MacroEditorRoute, MacrosRoute, RoleEditorRoute, RolesRoute, SettingsRoute, WorkspaceEditorRoute } from "./app/lazyRoutes";
 
@@ -62,15 +59,11 @@ export function App(): JSX.Element {
   const hasBridge = Boolean(window.rionStudio);
   const legal = useLegalAcceptance(hasBridge);
   const firstRunOnboarding = useFirstRunOnboarding({ enabled: hasBridge && data.initialLoadState === "ready" && legal.status?.isAccepted === true, roles: data.roles });
-  const [gameBrowserSettings, setGameBrowserSettings] = useState<GameBrowserSettings>(DEFAULT_GAME_BROWSER_SETTINGS);
-  const gameBrowserSettingsPatchQueueRef = useRef<Promise<void>>(Promise.resolve());
-  const [macroSettings, setMacroSettings] = useState<MacroSettings>(DEFAULT_MACRO_SETTINGS);
-  const [runtimeWindowPreferences, setRuntimeWindowPreferences] =
-    useState<RuntimeWindowPreferences>({
-      alwaysHideTabCloseButton: false,
-      alwaysShowToolbarInFullScreen: false,
-      restoreGameWindowsOnStartup: true
-    });
+  const storedSettings = useStoredSettings({
+    enabled: hasBridge && data.initialLoadState === "ready",
+    onError: data.setError
+  });
+  const { gameBrowserSettings, macroSettings, setGameBrowserSettings, setMacroSettings } = storedSettings;
   const [notice, setNotice] = useState<string | null>(null);
   const [quickAccessPreferences, setQuickAccessPreferences] = useState<QuickAccessPreferences>(
     data.quickAccessPreferences ?? EMPTY_QUICK_ACCESS_PREFERENCES
@@ -127,87 +120,7 @@ export function App(): JSX.Element {
     (macroId: string) => navigate(createEditEditorPath("macros", macroId)),
     [navigate]
   );
-  const latestGameBrowserSettingsRef = useRef(gameBrowserSettings);
-  latestGameBrowserSettingsRef.current = gameBrowserSettings;
-  // Whole-object updates come only from the font rows. Queue them behind
-  // patches and apply their fonts to the newest settings, so a concurrent
-  // overlay, badge, or workspace patch is not written back to its old value.
-  const writeGameBrowserFonts = useCallback((
-    nextFonts: (latest: GameBrowserSettings) => GameBrowserSettings["fonts"]
-  ): Promise<GameBrowserSettings> => {
-    const operation = gameBrowserSettingsPatchQueueRef.current.then(async () => {
-      if (!window.rionStudio) {
-        throw new Error("Rion Studio desktop bridge is unavailable. Restart the app after rebuilding.");
-      }
-
-      const latest = latestGameBrowserSettingsRef.current;
-      const nextSettings = await window.rionStudio.updateGameBrowserSettings({
-        ...latest,
-        fonts: nextFonts(latest)
-      });
-      latestGameBrowserSettingsRef.current = nextSettings;
-      setGameBrowserSettings(nextSettings);
-      return nextSettings;
-    });
-    gameBrowserSettingsPatchQueueRef.current = operation.then(
-      () => undefined,
-      () => undefined
-    );
-    return operation;
-  }, []);
-  const updateGameBrowserSettings = useCallback(
-    (settings: GameBrowserSettings) => writeGameBrowserFonts((latest) => fontsFromFontRowsSave(settings, latest)),
-    [writeGameBrowserFonts]
-  );
-  const updateFontSmoothing = useCallback(
-    (enabled: boolean) => writeGameBrowserFonts((latest) => fontsWithSmoothing(latest, enabled)),
-    [writeGameBrowserFonts]
-  );
-  const patchGameBrowserSettings = useCallback(
-    (patch: GameBrowserSettingsPatch): Promise<GameBrowserSettings> => {
-      const operation = gameBrowserSettingsPatchQueueRef.current.then(async () => {
-        if (!window.rionStudio) {
-          throw new Error("Rion Studio desktop bridge is unavailable. Restart the app after rebuilding.");
-        }
-
-        const nextSettings = await window.rionStudio.patchGameBrowserSettings(patch);
-        latestGameBrowserSettingsRef.current = nextSettings;
-        setGameBrowserSettings(nextSettings);
-        return nextSettings;
-      });
-      gameBrowserSettingsPatchQueueRef.current = operation.then(
-        () => undefined,
-        () => undefined
-      );
-      return operation;
-    },
-    []
-  );
-  const updateMacroSettings = useCallback(async (settings: MacroSettings): Promise<MacroSettings> => {
-    if (!window.rionStudio) {
-      throw new Error("Rion Studio desktop bridge is unavailable. Restart the app after rebuilding.");
-    }
-
-    const nextSettings = await window.rionStudio.updateMacroSettings(settings);
-    setMacroSettings(nextSettings);
-    return nextSettings;
-  }, []);
-  const updateRuntimeWindowPreferences = useCallback(
-    async (next: RuntimeWindowPreferences): Promise<RuntimeWindowPreferences> => {
-      if (!window.rionStudio) {
-        throw new Error("Rion Studio desktop bridge is unavailable. Restart the app after rebuilding.");
-      }
-      const updated = await window.rionStudio.updateRuntimeWindowPreferences(next);
-      setRuntimeWindowPreferences(updated);
-      return updated;
-    },
-    []
-  );
   const loadSystemFonts = useCallback(async (): Promise<SystemFontFamily[]> => {
-    if (!window.rionStudio) {
-      throw new Error("Rion Studio desktop bridge is unavailable. Restart the app after rebuilding.");
-    }
-
     if (systemFonts.length > 0) {
       return systemFonts;
     }
@@ -217,31 +130,16 @@ export function App(): JSX.Element {
     return nextFonts;
   }, [systemFonts]);
   const exportPortableData = useCallback(async (input: PortableExportInput): Promise<PortableExportResult | null> => {
-    if (!window.rionStudio) {
-      throw new Error("Rion Studio desktop bridge is unavailable. Restart the app after rebuilding.");
-    }
-
     return window.rionStudio.exportPortableData(input);
   }, []);
   const previewPortableImport = useCallback(async (): Promise<PortableImportPreview | null> => {
-    if (!window.rionStudio) {
-      throw new Error("Rion Studio desktop bridge is unavailable. Restart the app after rebuilding.");
-    }
-
     return window.rionStudio.previewPortableImport();
   }, []);
   const discardPortableImport = useCallback(async (importId: string): Promise<void> => {
-    if (!window.rionStudio) {
-      throw new Error("Rion Studio desktop bridge is unavailable. Restart the app after rebuilding.");
-    }
     await window.rionStudio.discardPortableImport(importId);
   }, []);
   const applyPortableImport = useCallback(
     async (input: PortableImportInput): Promise<PortableImportResult> => {
-      if (!window.rionStudio) {
-        throw new Error("Rion Studio desktop bridge is unavailable. Restart the app after rebuilding.");
-      }
-
       const result = await window.rionStudio.applyPortableImport(input);
       if (result.preferences?.themeMode) {
         preferences.handleThemeModeChange(result.preferences.themeMode);
@@ -262,33 +160,8 @@ export function App(): JSX.Element {
       await data.loadData();
       return result;
     },
-    [data, preferences]
+    [data, preferences, setGameBrowserSettings, setMacroSettings]
   );
-  useEffect(() => {
-    if (!hasBridge || data.initialLoadState !== "ready") {
-      return;
-    }
-
-    let isDisposed = false;
-    void Promise.all([
-      window.rionStudio.getGameBrowserSettings(),
-      window.rionStudio.getMacroSettings(),
-      window.rionStudio.getRuntimeWindowPreferences()
-    ])
-      .then(([nextGameBrowserSettings, nextMacroSettings, nextRuntimeWindowPreferences]) => {
-        if (!isDisposed) {
-          setGameBrowserSettings(nextGameBrowserSettings);
-          setMacroSettings(nextMacroSettings);
-          setRuntimeWindowPreferences(nextRuntimeWindowPreferences);
-        }
-      })
-      .catch(data.setError);
-
-    return () => {
-      isDisposed = true;
-    };
-  }, [data.initialLoadState, data.setError, hasBridge]);
-
   const roleWorkflow = useRoleWorkflow({
     beginErrorOperation: data.beginErrorOperation,
     gameNamesById: new Map(data.games.map((game) => [game.id, game.name])),
@@ -344,7 +217,8 @@ export function App(): JSX.Element {
     restoreDomFocusOnClose: restoreQuickAccessDomFocus
   } = quickAccessPresentation;
   const quickAccessShortcutLabel = isMacOS ? "⌘K" : "Ctrl+K";
-  const quickAccessCatalog = useMemo(() => createQuickAccessCatalog({
+  // The palette stays mounted; every snapshot would otherwise rebuild hidden rows.
+  const quickAccessCatalog = useMemo(() => !isQuickAccessOpen ? [] : createQuickAccessCatalog({
     busyMacroIds: macroWorkflow.busyMacroIds,
     busyRoleIds,
     busyRunKeys: macroWorkflow.busyRunKeys,
@@ -371,6 +245,7 @@ export function App(): JSX.Element {
     data.statusByRole,
     data.workspaces,
     applicationLifecycle.inputAvailable,
+    isQuickAccessOpen,
     macroWorkflow.busyMacroIds,
     macroWorkflow.busyRunKeys,
     preferences.t,
@@ -689,24 +564,9 @@ export function App(): JSX.Element {
           onInstall={updates.installDownloadedUpdate}
         />
         {data.error !== null ? (
-          <Surface
-            className="pointer-events-none absolute bottom-5 left-1/2 z-[var(--layer-toast)] flex w-fit max-w-[min(720px,calc(100%_-_2.5rem))] -translate-x-1/2 items-start gap-3 border-destructive/30 px-4 py-3 text-body text-destructive md:bottom-6 md:max-w-[min(720px,calc(100%_-_3rem))]"
-            role="alert"
-            variant="strong"
-          >
-            <AlertCircle className="mt-0.5 shrink-0" size={17} />
-            <span className="min-w-0 break-words">{toMessage(data.error, preferences.language, preferences.t)}</span>
-          </Surface>
-        ) : null}
-        {data.error === null && notice !== null ? (
-          <Surface
-            className="pointer-events-none absolute bottom-5 left-1/2 z-[var(--layer-toast)] flex w-fit max-w-[min(720px,calc(100%_-_2.5rem))] -translate-x-1/2 items-start gap-3 border-activity/30 px-4 py-3 text-body text-foreground md:bottom-6 md:max-w-[min(720px,calc(100%_-_3rem))]"
-            role="status"
-            variant="strong"
-          >
-            <AlertCircle className="mt-0.5 shrink-0 text-activity" size={17} />
-            <span className="min-w-0 break-words">{localizeErrorMessage(notice, preferences.language)}</span>
-          </Surface>
+          <AppToast tone="error" message={toMessage(data.error, preferences.language, preferences.t)} />
+        ) : notice !== null ? (
+          <AppToast tone="notice" message={localizeErrorMessage(notice, preferences.language)} />
         ) : null}
 
         <Suspense fallback={<RouteFallback t={preferences.t} />}>
@@ -922,7 +782,7 @@ export function App(): JSX.Element {
                   language={preferences.language}
                   macroSettings={macroSettings}
                   quickAccessPreferences={quickAccessPreferences}
-                  runtimeWindowPreferences={runtimeWindowPreferences}
+                  runtimeWindowPreferences={storedSettings.runtimeWindowPreferences}
                   portableDataCounts={{
                     gameCount: data.games.length,
                     gameWindowCount: data.gameWindows.length,
@@ -940,12 +800,12 @@ export function App(): JSX.Element {
                   onSetAutoUpdateEnabled={updates.setAutoUpdateEnabled}
                   onError={data.setError}
                   onExportPortableData={exportPortableData}
-                  onGameBrowserSettingsChange={updateGameBrowserSettings}
-                  onGameBrowserSettingsPatch={patchGameBrowserSettings}
-                  onFontSmoothingChange={updateFontSmoothing}
-                  onMacroSettingsChange={updateMacroSettings}
+                  onGameBrowserSettingsChange={storedSettings.updateGameBrowserSettings}
+                  onGameBrowserSettingsPatch={storedSettings.patchGameBrowserSettings}
+                  onFontSmoothingChange={storedSettings.updateFontSmoothing}
+                  onMacroSettingsChange={storedSettings.updateMacroSettings}
                   onClearQuickAccessRecent={clearQuickAccessRecent}
-                  onRuntimeWindowPreferencesChange={updateRuntimeWindowPreferences}
+                  onRuntimeWindowPreferencesChange={storedSettings.patchRuntimeWindowPreferences}
                   onLoadSystemFonts={loadSystemFonts}
                   onPreviewPortableImport={previewPortableImport}
                   onApplyPortableImport={applyPortableImport}

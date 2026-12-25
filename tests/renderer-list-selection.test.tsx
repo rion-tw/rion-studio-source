@@ -5,7 +5,7 @@ import { type JSX, useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { SelectionMarquee } from "../src/renderer/src/components/ListSelection";
+import { SelectionGroupOutlines, SelectionMarquee } from "../src/renderer/src/components/ListSelection";
 import { WindowDragHandle } from "../src/renderer/src/components/WindowDragHandle";
 import { useListSelection } from "../src/renderer/src/hooks/useListSelection";
 
@@ -92,6 +92,26 @@ describe("list selection", () => {
 
     expect(screen.getByTestId("selected").textContent).toBe("one");
     expect(cancelFrame).toHaveBeenCalledWith(7);
+  });
+
+  it("keeps the restored selection when the pointer is released after an Escape-cancelled marquee", () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 7);
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => undefined);
+    render(<SelectionHarness ids={["one", "two"]} />);
+    setBounds(screen.getByTestId("one"), 10, 10, 40, 40);
+    setBounds(screen.getByTestId("two"), 80, 10, 40, 40);
+    const collection = screen.getByTestId("collection");
+    fireEvent.click(screen.getByTestId("two"), { ctrlKey: true });
+
+    fireEvent.pointerDown(collection, { button: 0, clientX: 0, clientY: 0, ctrlKey: true, isPrimary: true, pointerId: 4 });
+    fireEvent.pointerMove(collection, { buttons: 1, clientX: 55, clientY: 55, isPrimary: true, pointerId: 4 });
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.getByTestId("selected").textContent).toBe("two");
+
+    // Chromium targets the click at the capturing collection.
+    fireEvent.pointerUp(collection, { clientX: 55, clientY: 55, isPrimary: true, pointerId: 4 });
+    fireEvent.click(collection);
+    expect(screen.getByTestId("selected").textContent).toBe("two");
   });
 
   it("disarms a pending marquee whose button was released outside the collection", () => {
@@ -193,6 +213,24 @@ describe("list selection", () => {
 
     rerender(<SelectionHarness ids={["two"]} />);
     expect(screen.getByTestId("selected").textContent).toBe("two");
+  });
+
+  it("tracks list items for group outlines only while something is selected", () => {
+    const container = document.createElement("div");
+    container.innerHTML = '<div data-selection-id="a"></div><div data-selection-id="b"></div>';
+    setBounds(container.children[0] as HTMLElement, 0, 0, 10, 10);
+    const query = vi.spyOn(container, "querySelectorAll");
+    const ids = ["a", "b"];
+    const view = render(
+      <SelectionGroupOutlines container={container} orderedIds={ids} selectedIds={new Set()} />
+    );
+    fireEvent.scroll(container);
+    expect(query).not.toHaveBeenCalled();
+
+    view.rerender(<SelectionGroupOutlines container={container} orderedIds={ids} selectedIds={new Set(["a"])} />);
+    expect(container.querySelectorAll("[data-selection-group-outline]")).toHaveLength(1);
+    view.rerender(<SelectionGroupOutlines container={container} orderedIds={ids} selectedIds={new Set()} />);
+    expect(container.querySelectorAll("[data-selection-group-outline]")).toHaveLength(0);
   });
 
   it("keeps the marquee in the scroll container and extends its selection while auto-scrolling", () => {

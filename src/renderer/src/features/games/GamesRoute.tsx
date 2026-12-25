@@ -7,7 +7,7 @@ import {
   Trash2,
   Users
 } from "lucide-react";
-import { type JSX, useEffect, useMemo, useRef, useState } from "react";
+import { type JSX, useMemo, useRef, useState } from "react";
 
 import { getGameCoverUrl, getGameIconUrl, sortGames } from "../../app/gamePresentation";
 import { EmptyState } from "../../components/EmptyState";
@@ -24,14 +24,14 @@ import { Card } from "../../components/ui/card";
 import {
   ContextMenu,
   ContextMenuContent,
-  ContextMenuItem,
   ContextMenuTrigger
 } from "../../components/ui/context-menu";
-import { PageFrame, PageHeader, Surface } from "../../components/ui/patterns";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../../components/ui/dropdown-menu";
+import { PageFrame, PageHeader } from "../../components/ui/patterns";
 import type { Translator } from "../../i18n";
 import { useListSelection } from "../../hooks/useListSelection";
-import { cn } from "../../lib/utils";
 import type { Game } from "../../../../shared/types";
+import { contextMenuParts, dropdownMenuParts, type MenuAction, MenuActionItems } from "../game-windows/menuParts";
 
 interface GamesRouteProps {
   games: Game[];
@@ -104,6 +104,13 @@ function GamesRoute({
           {filteredGames.map((game) => {
             const iconUrl = getGameIconUrl(game);
             const coverUrl = getGameCoverUrl(game);
+            const actions: MenuAction[] = [
+              { Icon: Users, id: "addRole", label: t("games.addRole"), onSelect: () => onNewRole(game.id) },
+              { Icon: Pencil, id: "edit", label: t("common.edit"), onSelect: () => onEdit(game) },
+              ...(game.source === "custom"
+                ? [{ Icon: Trash2, id: "delete", isDestructive: true, label: t("confirm.delete"), onSelect: () => onDelete(game) }]
+                : [])
+            ];
             return (
               <ContextMenu key={game.id}>
                 <ContextMenuTrigger asChild>
@@ -149,23 +156,13 @@ function GamesRoute({
                       </div>
                     </button>
                     <div className="pointer-events-none absolute right-3 top-3 z-[var(--layer-selection)] opacity-0 transition-opacity duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
-                      <GameActionMenu
-                        game={game}
-                        t={t}
-                        onDelete={() => onDelete(game)}
-                        onEdit={() => onEdit(game)}
-                        onNewRole={() => onNewRole(game.id)}
-                      />
+                      <GameActionMenu actions={actions} t={t} />
                     </div>
                   </Card>
                 </ContextMenuTrigger>
-                <GameContextMenuContent
-                  game={game}
-                  t={t}
-                  onDelete={() => onDelete(game)}
-                  onEdit={() => onEdit(game)}
-                  onNewRole={() => onNewRole(game.id)}
-                />
+                <ContextMenuContent className="min-w-44">
+                  <MenuActionItems actions={actions} parts={contextMenuParts} />
+                </ContextMenuContent>
               </ContextMenu>
             );
           })}
@@ -177,140 +174,26 @@ function GamesRoute({
   );
 }
 
-function GameActionMenu({
-  game,
-  t,
-  onDelete,
-  onEdit,
-  onNewRole
-}: {
-  game: Game;
-  t: Translator;
-  onDelete: () => void;
-  onEdit: () => void;
-  onNewRole: () => void;
-}): JSX.Element {
-  const [isOpen, setIsOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-
-    function handlePointerDown(event: PointerEvent): void {
-      if (!menuRef.current?.contains(event.target as Node)) setIsOpen(false);
-    }
-
-    function handleKeyDown(event: KeyboardEvent): void {
-      if (event.key === "Escape") setIsOpen(false);
-    }
-
-    window.addEventListener("pointerdown", handlePointerDown);
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("pointerdown", handlePointerDown);
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isOpen]);
-
-  function run(action: () => void): void {
-    setIsOpen(false);
-    action();
-  }
-
-  const actions = createGameActions(game, t, onDelete, onEdit, onNewRole);
-  const itemClassName = "flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-xs font-medium text-foreground transition-colors hover:bg-accent/45 hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50";
-
+function GameActionMenu({ actions, t }: { actions: MenuAction[]; t: Translator }): JSX.Element {
   return (
-    <div ref={menuRef} className="relative shrink-0">
-      <Button
-        className="role-cover-menu-control h-7 w-7 text-on-media hover:text-on-media"
-        type="button"
-        variant="ghost"
-        size="icon"
-        title={t("games.actions")}
-        aria-label={t("games.actions")}
-        aria-haspopup="menu"
-        aria-expanded={isOpen}
-        onClick={() => setIsOpen((current) => !current)}
-      >
-        <MoreHorizontal size={14} />
-      </Button>
-      {isOpen ? (
-        <Surface
-          className="absolute right-0 top-8 z-[var(--layer-popover)] min-w-44 overflow-hidden text-popover-foreground"
-          padding="xs"
-          variant="popover"
-          role="menu"
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          className="role-cover-menu-control h-7 w-7 text-on-media hover:text-on-media"
+          type="button"
+          variant="ghost"
+          size="icon"
+          title={t("games.actions")}
+          aria-label={t("games.actions")}
         >
-          {actions.map(({ Icon, id, isDestructive, label, onSelect }) => (
-            <button
-              key={id}
-              className={cn(itemClassName, isDestructive && "text-destructive hover:bg-destructive/10 hover:text-destructive")}
-              type="button"
-              role="menuitem"
-              onClick={() => run(onSelect)}
-            >
-              <Icon size={14} />
-              <span>{label}</span>
-            </button>
-          ))}
-        </Surface>
-      ) : null}
-    </div>
+          <MoreHorizontal size={14} />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-44">
+        <MenuActionItems actions={actions} parts={dropdownMenuParts} />
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
-}
-
-function GameContextMenuContent({
-  game,
-  t,
-  onDelete,
-  onEdit,
-  onNewRole
-}: {
-  game: Game;
-  t: Translator;
-  onDelete: () => void;
-  onEdit: () => void;
-  onNewRole: () => void;
-}): JSX.Element {
-  const actions = createGameActions(game, t, onDelete, onEdit, onNewRole);
-
-  return (
-    <ContextMenuContent className="min-w-44">
-      {actions.map(({ Icon, id, isDestructive, label, onSelect }) => (
-        <ContextMenuItem
-          key={id}
-          className={cn("gap-2", isDestructive && "text-destructive")}
-          onSelect={onSelect}
-        >
-          <Icon size={14} />
-          <span>{label}</span>
-        </ContextMenuItem>
-      ))}
-    </ContextMenuContent>
-  );
-}
-
-function createGameActions(
-  game: Game,
-  t: Translator,
-  onDelete: () => void,
-  onEdit: () => void,
-  onNewRole: () => void
-): Array<{
-  Icon: typeof Users;
-  id: "addRole" | "delete" | "edit";
-  isDestructive?: boolean;
-  label: string;
-  onSelect: () => void;
-}> {
-  return [
-    { Icon: Users, id: "addRole", label: t("games.addRole"), onSelect: onNewRole },
-    { Icon: Pencil, id: "edit", label: t("common.edit"), onSelect: onEdit },
-    ...(game.source === "custom"
-      ? [{ Icon: Trash2, id: "delete" as const, isDestructive: true, label: t("confirm.delete"), onSelect: onDelete }]
-      : [])
-  ];
 }
 
 export default GamesRoute;

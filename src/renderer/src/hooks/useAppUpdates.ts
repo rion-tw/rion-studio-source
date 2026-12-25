@@ -36,10 +36,12 @@ export function useAppUpdates({
     }
 
     let isDisposed = false;
+    let hasStatusEvent = false;
 
     void Promise.all([window.rionStudio.getAppVersion(), window.rionStudio.getUpdateStatus()])
       .then(([version, updateStatus]) => {
-        if (isDisposed) {
+        // An event that arrived first is newer than this initial read.
+        if (isDisposed || hasStatusEvent) {
           return;
         }
 
@@ -49,6 +51,7 @@ export function useAppUpdates({
       .catch(onError);
 
     const unsubscribe = window.rionStudio.onUpdateStatusChanged((nextStatus) => {
+      hasStatusEvent = true;
       setStatus(nextStatus);
       setAppVersion(nextStatus.currentVersion);
     });

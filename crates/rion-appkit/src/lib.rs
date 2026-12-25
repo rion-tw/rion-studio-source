@@ -9,7 +9,7 @@ use std::ffi::c_void;
 #[cfg(target_os = "macos")]
 use std::{ffi::CStr, ptr::NonNull};
 
-pub const RUNTIME_TABS_ABI_VERSION: u32 = 11;
+pub const RUNTIME_TABS_ABI_VERSION: u32 = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ElectronViewWindowResolutionError {
@@ -1801,5 +1801,11 @@ mod tests {
     }
 }
 
+#[cfg(all(test, target_os = "macos"))]
+mod native_self_tests;
 mod tab_drag;
 pub use tab_drag::{runtime_tab_drag_anchor, runtime_tab_drag_contains};
+#[cfg(target_os = "macos")]
+mod tab_metadata;
+#[cfg(target_os = "macos")]
+pub use tab_metadata::runtime_tabs_update_metadata;

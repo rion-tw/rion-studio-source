@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   formatWorkspaceResizePercent,
   formatWorkspaceResizeRatio,
-  isWorkspaceResizeIndicatorPayload,
   snapWorkspaceResizePosition
 } from "../src/shared/workspaceResize";
 
@@ -87,13 +86,5 @@ describe("workspace resize helpers", () => {
     expect(formatWorkspaceResizePercent(1 / 3)).toBe("33.3%");
     expect(formatWorkspaceResizePercent(0.5)).toBe("50%");
     expect(formatWorkspaceResizeRatio({ width: 1 / 3, height: 0.5 })).toBe("33.3% × 50%");
-  });
-
-  it("validates internal indicator messages", () => {
-    expect(isWorkspaceResizeIndicatorPayload({ type: "show", label: "50% × 100%" })).toBe(true);
-    expect(isWorkspaceResizeIndicatorPayload({ type: "update", label: "55% × 100%" })).toBe(true);
-    expect(isWorkspaceResizeIndicatorPayload({ type: "hide" })).toBe(true);
-    expect(isWorkspaceResizeIndicatorPayload({ type: "show", label: "" })).toBe(false);
-    expect(isWorkspaceResizeIndicatorPayload({ type: "update", label: 55 })).toBe(false);
   });
 });

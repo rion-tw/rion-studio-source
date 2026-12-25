@@ -200,7 +200,7 @@ class MoveHarness {
   readonly invoke = async (command: CoreCommand): Promise<unknown> => {
     this.commands.push(structuredClone(command));
     switch (command.type) {
-      case "appSnapshot":
+      case "runtimeTopologySnapshot":
         return structuredClone(this.coreSnapshot);
       case "embeddedWindowProvisionResume":
         if (this.provision && this.provision.operationId === command.operationId) {

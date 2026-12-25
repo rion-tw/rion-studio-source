@@ -230,10 +230,7 @@ fn apply_domain_mutation(
             serde_json::to_value(&roles)
         }
         StateMutation::RoleDelete { id, operation_id } => {
-            let mut roles = read_typed_collection::<StateRoleRecord>(&transaction, "roles")?;
-            let original_len = roles.len();
-            roles.retain(|role| role.id != id);
-            if roles.len() == original_len {
+            if !read_entity_ids(&transaction, "SELECT id FROM roles")?.contains(&id) {
                 return Err(CoreError::Domain {
                     code: "ROLE_NOT_FOUND",
                     message: "Role not found.".to_owned(),
@@ -265,11 +262,7 @@ fn apply_domain_mutation(
         }
         StateMutation::RolesDelete { ids, operation_ids } => {
             let requested = normalize_bulk_ids(ids)?;
-            let roles = read_typed_collection::<StateRoleRecord>(&transaction, "roles")?;
-            let existing_ids = roles
-                .iter()
-                .map(|role| role.id.as_str())
-                .collect::<std::collections::HashSet<_>>();
+            let existing_ids = read_entity_ids(&transaction, "SELECT id FROM roles")?;
             let deleted_ids = requested
                 .iter()
                 .filter(|id| existing_ids.contains(id.as_str()))
@@ -361,9 +354,9 @@ fn apply_domain_mutation(
                 &transaction,
                 "launchWorkspaces",
             )?;
-            let roles = read_typed_collection::<StateRoleRecord>(&transaction, "roles")?;
+            let role_ids = read_entity_ids(&transaction, "SELECT id FROM roles")?;
             let workspace = create_workspace(&mut workspaces, input)?;
-            validate_workspace_role_references(&workspace, &roles)?;
+            validate_workspace_role_references(&workspace, &role_ids)?;
             upsert_workspace(&transaction, &json_value(&workspace)?, workspaces.len() - 1)?;
             serde_json::to_value(workspace)
         }
@@ -372,9 +365,9 @@ fn apply_domain_mutation(
                 &transaction,
                 "launchWorkspaces",
             )?;
-            let roles = read_typed_collection::<StateRoleRecord>(&transaction, "roles")?;
+            let role_ids = read_entity_ids(&transaction, "SELECT id FROM roles")?;
             let workspace = update_workspace(&mut workspaces, &id, input)?;
-            validate_workspace_role_references(&workspace, &roles)?;
+            validate_workspace_role_references(&workspace, &role_ids)?;
             let ordinal = workspaces.iter().position(|item| item.id == id).unwrap();
             upsert_workspace(&transaction, &json_value(&workspace)?, ordinal)?;
             serde_json::to_value(workspace)
@@ -680,17 +673,17 @@ fn apply_domain_mutation(
         }
         StateMutation::MacroCreate(input) => {
             let mut macros = read_typed_collection::<StateMacroRecord>(&transaction, "macros")?;
-            let roles = read_typed_collection::<StateRoleRecord>(&transaction, "roles")?;
+            let role_ids = read_entity_ids(&transaction, "SELECT id FROM roles")?;
             let macro_record = create_macro(&mut macros, input)?;
-            validate_macro_role_references(&macro_record, &roles)?;
+            validate_macro_role_references(&macro_record, &role_ids)?;
             upsert_macro(&transaction, &json_value(&macro_record)?, macros.len() - 1)?;
             serde_json::to_value(macro_record)
         }
         StateMutation::MacroUpdate { id, input } => {
             let mut macros = read_typed_collection::<StateMacroRecord>(&transaction, "macros")?;
-            let roles = read_typed_collection::<StateRoleRecord>(&transaction, "roles")?;
+            let role_ids = read_entity_ids(&transaction, "SELECT id FROM roles")?;
             let macro_record = update_macro(&mut macros, &id, input)?;
-            validate_macro_role_references(&macro_record, &roles)?;
+            validate_macro_role_references(&macro_record, &role_ids)?;
             let ordinal = macros.iter().position(|item| item.id == id).unwrap();
             upsert_macro(&transaction, &json_value(&macro_record)?, ordinal)?;
             serde_json::to_value(macro_record)
@@ -1194,13 +1187,13 @@ fn validate_v23_explicit_reset_commit_fence(
 
 fn validate_workspace_role_references(
     workspace: &crate::model::StateLaunchWorkspaceRecord,
-    roles: &[crate::model::StateRoleRecord],
+    role_ids: &std::collections::HashSet<String>,
 ) -> CoreResult<()> {
     if workspace
         .slots
         .iter()
         .filter_map(|slot| slot.role_id.as_ref())
-        .any(|id| !roles.iter().any(|role| &role.id == id))
+        .any(|id| !role_ids.contains(id))
     {
         Err(CoreError::Domain {
             code: "WORKSPACE_ROLE_INVALID",
@@ -1213,7 +1206,7 @@ fn validate_workspace_role_references(
 
 fn validate_macro_role_references(
     macro_record: &StateMacroRecord,
-    roles: &[crate::model::StateRoleRecord],
+    role_ids: &std::collections::HashSet<String>,
 ) -> CoreResult<()> {
     if macro_record
         .role_ids
@@ -1222,7 +1215,7 @@ fn validate_macro_role_references(
             &macro_record.shortcut_source_scope,
             &macro_record.role_ids,
         ))
-        .any(|id| !roles.iter().any(|role| &role.id == id))
+        .any(|id| !role_ids.contains(id))
     {
         Err(CoreError::Domain {
             code: "MACRO_ROLE_ID_INVALID",

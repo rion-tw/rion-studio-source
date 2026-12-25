@@ -73,6 +73,12 @@ export interface ChromiumRuntimeWebSurfaceRecord {
   zoomFactor: number;
 }
 
+/** Reads the current attached surfaces at call time instead of one effect's copy. */
+export type ChromiumRuntimeLiveSurfaces = () => Readonly<{
+  roles: ReadonlyMap<string, ChromiumRuntimeRoleRecord>;
+  webSurfaces: ReadonlyMap<string, ChromiumRuntimeWebSurfaceRecord>;
+}>;
+
 export interface ApplyChromiumRuntimeAppKitProjectionInput {
   readonly signal?: AbortSignal;
   readonly effect: CoreEffectRequest;

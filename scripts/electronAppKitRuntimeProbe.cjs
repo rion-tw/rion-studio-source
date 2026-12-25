@@ -301,14 +301,26 @@ void (async () => {
     if (!layout.valid || layout.heightInset < layout.yOffset) {
       throw new Error("The AppKit content-layout projection is invalid.");
     }
+    const tabStripLabels = {
+      closeTab: "Stop and close tab",
+      openLauncher: "Open a role or workspace",
+      playingAudio: "Playing audio",
+      scrollLeft: "Scroll tabs left",
+      scrollRight: "Scroll tabs right",
+      statusActivating: "Starting tab",
+      statusDegraded: "Tab degraded",
+      statusFailed: "Tab failed",
+      tabMuted: "Tab muted"
+    };
     const projectedTabs = [
-      { tabId: "appkit-probe-tab-a", name: "AppKit Probe A", phase: "activating", tabType: "role" },
-      { tabId: "appkit-probe-tab-b", name: "AppKit Probe B", phase: "ready", tabType: "role" }
+      { tabId: "appkit-probe-tab-a", name: "AppKit Probe A", phase: "activating", tabType: "role", audible: false, audioMuted: false },
+      { tabId: "appkit-probe-tab-b", name: "AppKit Probe B", phase: "ready", tabType: "role", audible: false, audioMuted: false }
     ];
     const projectionReceipt = nativeHost.applyTabProjection(
       identity,
       "1",
       projectedTabs,
+      tabStripLabels,
       "appkit-probe-tab-a"
     );
     if (projectionReceipt.projectionRevision !== "1" ||
@@ -324,6 +336,7 @@ void (async () => {
       identity,
       "2",
       [{ ...projectedTabs[0], phase: "ready" }, projectedTabs[1]],
+      tabStripLabels,
       "appkit-probe-tab-a"
     );
     if (readyProjection.projectionRevision !== "2" ||
@@ -332,18 +345,34 @@ void (async () => {
       throw new Error("The AppKit ready phase did not clear native loading status.");
     }
     let staleProjectionRejected = false;
-    try {
-      nativeHost.applyTabProjection(
-        identity,
-        "2",
-        [{ ...projectedTabs[0], phase: "failed" }, projectedTabs[1]],
-        "appkit-probe-tab-a"
-      );
-    } catch {
-      staleProjectionRejected = true;
+    for (const conflict of [{ phase: "failed" }, { phase: "ready", audioMuted: true }]) {
+      staleProjectionRejected = false;
+      try {
+        nativeHost.applyTabProjection(
+          identity,
+          "2",
+          [{ ...projectedTabs[0], ...conflict }, projectedTabs[1]],
+          tabStripLabels,
+          "appkit-probe-tab-a"
+        );
+      } catch {
+        staleProjectionRejected = true;
+      }
+      if (!staleProjectionRejected) {
+        throw new Error(`The AppKit adapter accepted a same-revision conflict: ${JSON.stringify(conflict)}.`);
+      }
     }
-    if (!staleProjectionRejected) {
-      throw new Error("The AppKit adapter accepted a same-revision phase conflict.");
+    for (const [revision, audioMuted] of [["3", true], ["4", false]]) {
+      const metadataReceipt = nativeHost.applyTabMetadata(
+        identity,
+        revision,
+        projectedTabs.map(({ tabId }) => ({ tabId, audible: false, audioMuted })),
+        tabStripLabels
+      );
+      if (metadataReceipt.projectionRevision !== revision || metadataReceipt.tabCount !== 2 ||
+          metadataReceipt.activeTabId !== "appkit-probe-tab-a") {
+        throw new Error("The AppKit tab metadata returned mismatched native evidence.");
+      }
     }
     let staleIdentityRejected = false;
     try {
@@ -503,20 +532,24 @@ void (async () => {
       }
       const singleRoleProjection = nativeHost.applyTabProjection(
         identity,
-        "3",
+        "5",
         [{ ...projectedTabs[0], phase: "ready" }],
+        tabStripLabels,
         "appkit-probe-tab-a"
       );
       const popupTab = {
         tabId: "appkit-probe-popup",
         name: "Controlled Popup",
         phase: "ready",
-        tabType: "popup"
+        tabType: "popup",
+        audible: false,
+        audioMuted: false
       };
       const popupProjection = nativeHost.applyTabProjection(
         identity,
-        "4",
+        "6",
         [popupTab],
+        tabStripLabels,
         popupTab.tabId
       );
       const popupChrome = await waitForDiagnosticSnapshot(
@@ -552,8 +585,9 @@ void (async () => {
       }
       const reconciledProjection = nativeHost.applyTabProjection(
         identity,
-        "5",
+        "7",
         [{ ...projectedTabs[0], phase: "ready" }],
+        tabStripLabels,
         "appkit-probe-tab-a"
       );
       nativeHost.setTabCloseButtonsHidden(identity, true);

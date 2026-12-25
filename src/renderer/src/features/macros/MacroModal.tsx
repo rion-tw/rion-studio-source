@@ -1,6 +1,6 @@
 import { Check, Hand, ListChecks, Plus, Pointer, Repeat, Repeat1, Save } from "lucide-react";
 
-import { type FormEvent, type JSX, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, type JSX, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useLocation, useNavigate, useParams } from "react-router";
 
@@ -39,7 +39,7 @@ import { DEFAULT_MACRO_SETTINGS, isValidMacroKeyHoldDuration, MACRO_DELAY_MAX_MS
 
 import type { Game, Macro, MacroActivationMode, MacroKeyAction, MacroRepeat, MacroSettings, MacroStep, Role } from "../../../../shared/types";
 
-import { createClientId, getMacroTargetOptions, isCallableMacroTarget, isValidMacroInterval } from "./macroUtils";
+import { createClientId, getMacroTargetOptions, isValidMacroInterval, type MacroTargetOption } from "./macroUtils";
 
 import { MacroStepEditor, createStep, duplicateStepState } from "./MacroStepEditor";
 
@@ -130,13 +130,15 @@ function MacroEditor({
       ? t("macroForm.shortcutConflict").replace("{name}", () => conflictingMacro.name)
       : undefined;
   }, [form, macros, t]);
-  const macroStepError = useMemo(() => {
-    const invalidStep = form.steps.find((step) => {
-      if (step.type !== "macro") return false;
-      return !isCallableMacroTarget(macros, form.id, step.macroId);
-    });
-    return invalidStep ? t("macroForm.saveHint.invalidMacroTarget") : undefined;
-  }, [form.id, form.steps, macros, t]);
+  const macroTargetOptions = useMemo(
+    () => getMacroTargetOptions(macros, form.id),
+    [form.id, macros]
+  );
+  const macroStepError = form.steps.some((step) => step.type === "macro" && !macroTargetOptions.some(
+    (option) => option.macro.id === step.macroId && !option.unavailableReason
+  ))
+    ? t("macroForm.saveHint.invalidMacroTarget")
+    : undefined;
   const holdDurationError = form.steps.some((step) => (
     step.type === "key" && (
       step.action === "hold_for_duration"
@@ -249,6 +251,7 @@ function MacroEditor({
         games={games}
         isSaving={isSaving}
         macroSettings={macroSettings}
+        macroTargetOptions={macroTargetOptions}
         macros={macros}
         roles={roles}
         shortcutConflict={shortcutConflict}
@@ -265,6 +268,7 @@ interface MacroFormProps {
   games: Game[];
   isSaving: boolean;
   macroSettings: MacroSettings;
+  macroTargetOptions: MacroTargetOption[];
   macros: Macro[];
   onChange: (form: MacroFormState | ((current: MacroFormState) => MacroFormState)) => void;
   roles: Role[];
@@ -278,6 +282,7 @@ function MacroForm({
   games,
   isSaving,
   macroSettings,
+  macroTargetOptions,
   macros,
   onChange,
   roles,
@@ -285,10 +290,6 @@ function MacroForm({
   shortcutSourceError,
   t
 }: MacroFormProps): JSX.Element {
-  const macroTargetOptions = useMemo(
-    () => getMacroTargetOptions(macros, form.id),
-    [form.id, macros]
-  );
   const firstCallableMacroTargetId = macroTargetOptions.find(
     (option) => !option.unavailableReason
   )?.macro.id;
@@ -329,18 +330,18 @@ function MacroForm({
   }
 
   function addStep(type: MacroStep["type"], keyAction?: MacroKeyAction): void {
-    const step = createStep(type, undefined, firstCallableMacroTargetId, form.activationMode, keyAction);
+    const step = createStep(type, undefined, firstCallableMacroTargetId, keyAction);
     update((current) => current.steps.length >= MACRO_MAX_STEPS
       ? current
       : { ...current, steps: [...current.steps, step] });
   }
 
-  function updateStep(stepId: string, nextStep: MacroStep): void {
-    update((current) => ({
+  const updateStep = useCallback((nextStep: MacroStep): void => {
+    onChange((current) => ({
       ...current,
-      steps: current.steps.map((step) => (step.id === stepId ? nextStep : step))
+      steps: current.steps.map((step) => (step.id === nextStep.id ? nextStep : step))
     }));
-  }
+  }, [onChange]);
 
   // Reordering moves the DOM node, which drops focus; keep it on the moved handle.
   useEffect(() => {
@@ -358,8 +359,16 @@ function MacroForm({
     });
   }
 
-  function duplicateStep(stepId: string): void {
-    update((current) => {
+  const moveStepBy = useCallback((stepId: string, delta: -1 | 1): void => {
+    onChange((current) => {
+      const target = current.steps[current.steps.findIndex((step) => step.id === stepId) + delta];
+      return target ? { ...current, steps: moveItemById(current.steps, stepId, target.id) } : current;
+    });
+    setKeyboardMovedStepId(stepId);
+  }, [onChange]);
+
+  const duplicateStep = useCallback((stepId: string): void => {
+    onChange((current) => {
       const index = current.steps.findIndex((step) => step.id === stepId);
       if (index === -1 || current.steps.length >= MACRO_MAX_STEPS) {
         return current;
@@ -371,11 +380,11 @@ function MacroForm({
       steps.splice(index + 1, 0, copy);
       return { ...current, steps };
     });
-  }
+  }, [onChange]);
 
-  function removeStep(stepId: string): void {
-    update((current) => ({ ...current, steps: current.steps.filter((step) => step.id !== stepId) }));
-  }
+  const removeStep = useCallback((stepId: string): void => {
+    onChange((current) => ({ ...current, steps: current.steps.filter((step) => step.id !== stepId) }));
+  }, [onChange]);
 
   function selectMindMapStep(stepId: string): void {
     setMindMapStepId(stepId);
@@ -424,6 +433,7 @@ function MacroForm({
             <Surface className="grid gap-4 p-4" padding="none" variant="inset">
               <FormField label={t("macroForm.shortcut")} description={t("macroForm.shortcutDescription")}>
                 <ShortcutRecorder
+                  disabled={isSaving}
                   trigger={form.trigger}
                   t={t}
                   onChange={(trigger) => update((current) => {
@@ -572,16 +582,11 @@ function MacroForm({
                           macroTargetOptions={macroTargetOptions}
                           step={step}
                           t={t}
-                          onReorderPointerDown={(event) => stepDrag.start(event, step.id)}
-                          onMove={(delta) => {
-                            const target = form.steps[index + delta];
-                            if (!target) return;
-                            moveStepById(step.id, target.id);
-                            setKeyboardMovedStepId(step.id);
-                          }}
-                          onDuplicate={() => duplicateStep(step.id)}
-                          onRemove={() => removeStep(step.id)}
-                          onUpdate={(nextStep) => updateStep(step.id, nextStep)}
+                          onReorderPointerDown={stepDrag.start}
+                          onMove={moveStepBy}
+                          onDuplicate={duplicateStep}
+                          onRemove={removeStep}
+                          onUpdate={updateStep}
                         />
                       ))}
                     </div>

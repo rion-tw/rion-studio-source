@@ -643,6 +643,43 @@ it("replays the badge border animation when a loop iteration advances", async ()
     expect(getOverlayRoot(document).querySelector(".active-badge")).toBe(nextBadge);
   });
 
+it("leaves other running badges untouched when one macro advances, stops, or starts", async () => {
+    createGameSurface(document);
+    const other = { ...assignedMacro, id: "macro-other", name: "Other loop" };
+    const running = (macroId: string, iteration: number) => ({ ...runningStatus(), macroId, iteration });
+    let statuses: Array<Record<string, unknown>> = [running(assignedMacro.id, 1), running(other.id, 1)];
+    const binding = vi.fn(async () => ({ macros: [assignedMacro, other], statuses }));
+    const controller = installOverlay(window, binding);
+    await controller.refresh();
+    const container = getOverlayRoot(document).querySelector<HTMLElement>(".active-badges")!;
+    const badge = (macroId: string) => container.querySelector(`[data-macro-id="${macroId}"]`);
+    const kept = badge(other.id);
+    const moved: Node[] = [];
+    // A re-inserted node replays its flash just like a new one.
+    new MutationObserver((records) => records.forEach((record) => moved.push(...record.addedNodes)))
+      .observe(container, { childList: true });
+
+    statuses = [{ ...running(assignedMacro.id, 2), updatedAt: "2026-07-10T00:00:00.250Z" }, running(other.id, 1)];
+    await controller.refresh();
+    expect(badge(assignedMacro.id)?.getAttribute("data-iteration")).toBe("2");
+    expect([...container.children]).toEqual([badge(assignedMacro.id), kept]);
+
+    statuses = [running(other.id, 1)];
+    await controller.refresh();
+    expect([...container.children]).toEqual([kept]);
+
+    statuses = [running(assignedMacro.id, 1), running(other.id, 1)];
+    await controller.refresh();
+    expect([...container.children]).toEqual([badge(assignedMacro.id), kept]);
+    expect(moved).toContain(badge(assignedMacro.id));
+    expect(moved).not.toContain(kept);
+
+    statuses = [];
+    await controller.refresh();
+    expect(container.childElementCount).toBe(0);
+    expect(container.hidden).toBe(true);
+  });
+
 it("does not poll for reconciliation while an event-driven refresh is pending", async () => {
     vi.useFakeTimers();
     createGameSurface(document);

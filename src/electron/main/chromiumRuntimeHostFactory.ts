@@ -33,7 +33,7 @@ import type {
   ChromiumRuntimeHostProjection,
   WindowsRuntimeWindowPlacementObservation
 } from "./chromiumRuntimeEffectExecutor";
-import type { ChromiumRuntimeWindowStateObserver } from
+import type { ChromiumRuntimeTabAudioReader, ChromiumRuntimeWindowStateObserver } from
   "./chromiumRuntimeHostPorts";
 import {
   WindowsRuntimeHostChromeController
@@ -1554,6 +1554,10 @@ implements ChromiumRuntimeHostFactoryPort {
         )
       : null;
     this.#appKit = input.platform === "darwin" ? input.appKit ?? null : null;
+  }
+
+  bindTabAudio(read: ChromiumRuntimeTabAudioReader): void {
+    this.#appKit?.bindTabAudio?.(read);
   }
 
   create(

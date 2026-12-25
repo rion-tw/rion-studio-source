@@ -133,14 +133,14 @@ describe("renderer macro list helpers", () => {
       macro({ id: "unassigned", name: "Unassigned", roleIds: [] })
     ];
 
-    const groups = getMacroListGroups({
+    const groups = getMacroListGroups(getMacroListItems({
       macros,
       query: "",
       roleFilterId: "",
       roles,
       sort: DEFAULT_MACRO_LIST_SORT,
       t
-    });
+    }), roles);
 
     expect(groups.map((group) => ({
       macroIds: group.macros.map((item) => item.id),
@@ -163,14 +163,14 @@ describe("renderer macro list helpers", () => {
       macro({ id: "alt", name: "Alt attack", roleIds: ["role-2"] })
     ];
 
-    const groups = getMacroListGroups({
+    const groups = getMacroListGroups(getMacroListItems({
       macros,
       query: "shield",
       roleFilterId: "role-2",
       roles,
       sort: DEFAULT_MACRO_LIST_SORT,
       t
-    });
+    }), roles);
 
     expect(groups).toHaveLength(1);
     expect(groups[0].roleIds).toEqual(["role-1", "role-2"]);

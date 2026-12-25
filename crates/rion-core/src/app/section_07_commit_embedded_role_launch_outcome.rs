@@ -25,7 +25,6 @@ impl AppCore {
         role: StateRoleRecord,
         tab_id: String,
         window_id: String,
-        _presentation_intent: EmbeddedLaunchPresentationIntent,
         launch: CoreResult<crate::operation_actor::OperationOutcome>,
     ) -> CoreResult<Vec<EmbeddedLaunchResultRecord>> {
         let current = self.browser_runtime.snapshot()?;
@@ -52,13 +51,8 @@ impl AppCore {
                 self.emit_browser_statuses();
                 return Err(error);
             }
-            self.retain_failed_chromium_tab(&tab_id, launch_attempt_id);
-            self.run_embedded_runtime_effect(&tab_id,
-                CoreEffectAction::EmbeddedDestroyRole { role_id: role.id.clone() }, None, None)?;
-            self.invoke_browser_runtime(BrowserRuntimeCommand::ReleaseRole {
-                role_id: role.id.clone(), expected_tab_id: Some(tab_id.clone()),
-            })?;
-            self.publish_embedded_runtime_snapshot_best_effort();
+            self.retire_failed_chromium_launch(
+                &tab_id, launch_attempt_id, std::slice::from_ref(&role.id));
             return Err(error);
         }
         let launched_at = chrono::Utc::now().to_rfc3339();
@@ -78,9 +72,7 @@ impl AppCore {
                 )? {
                     self.project_completed_chromium_runtime_launch(&window_id)
                 } else {
-                    self.commit_embedded_runtime_snapshot_without_native_effect(
-                        &std::collections::HashSet::new(),
-                    )
+                    self.browser_runtime_snapshot_without_persistence()
                 }
             })
             .and_then(|_| {
@@ -93,6 +85,36 @@ impl AppCore {
         }
         self.macro_runtime.allow_role_after_launch(&role.id);
         Ok(vec![embedded_launch_result(&role.id, launched_at)])
+    }
+
+    /// Retires every role of a failed launch on its own. A surface that cannot
+    /// prove its teardown keeps only its own role owned (a stop can retry it);
+    /// it never strands sibling roles, hides the failed tab, or replaces the
+    /// launch error the caller reports.
+    fn retire_failed_chromium_launch(
+        &self,
+        tab_id: &str,
+        launch_attempt_id: &str,
+        role_ids: &[String],
+    ) {
+        self.retain_failed_chromium_tab(tab_id, launch_attempt_id);
+        for role_id in role_ids {
+            let destroyed = self.run_embedded_runtime_effect(
+                tab_id,
+                CoreEffectAction::EmbeddedDestroyRole {
+                    role_id: role_id.clone(),
+                },
+                None,
+                None,
+            );
+            if destroyed.is_ok() {
+                let _ = self.invoke_browser_runtime(BrowserRuntimeCommand::ReleaseRole {
+                    role_id: role_id.clone(),
+                    expected_tab_id: Some(tab_id.to_owned()),
+                });
+            }
+        }
+        self.publish_embedded_runtime_snapshot_best_effort();
     }
 
     fn retain_failed_chromium_tab(&self, tab_id: &str, launch_attempt_id: &str) {
@@ -317,11 +339,6 @@ impl AppCore {
             "gameBrowserSettings",
             "game browser settings are missing",
         )?;
-        let available_games = self
-            .read_typed_state_collection::<StateGameRecord>("games")?
-            .into_iter()
-            .map(|game| (game.id.clone(), game))
-            .collect::<std::collections::HashMap<_, _>>();
         let existing_role_ids = self
             .invoke_browser_runtime(BrowserRuntimeCommand::Snapshot)?
             .snapshot
@@ -335,8 +352,7 @@ impl AppCore {
             .cloned()
             .collect::<Vec<_>>();
         self.reset_browser_launch_retry_state(&launch_roles)?;
-        let workspace_resolution =
-            self.resolve_workspace_browser_engine(&roles, &available_games, &settings)?;
+        let workspace_resolution = self.resolve_launch_browser_engine(&roles)?;
         require_browser_runtime_resolution(&workspace_resolution)?;
         let workspace_resolved_engine = workspace_resolution.resolved_engine;
         let global_web_profile = if self.runtime_contract_version
@@ -559,28 +575,12 @@ impl AppCore {
             presentation_intent,
             resolved_engine: workspace_resolved_engine,
         })?;
-        if let Err(error) = self.commit_embedded_runtime_snapshot_without_native_effect(
-            &std::collections::HashSet::new(),
-        ) {
-            let _ = self.operation_actor.cancel(&handle.operation_id);
-            for role in &launch_roles {
-                let _ = self.invoke_browser_runtime(BrowserRuntimeCommand::ReleaseRole {
-                    role_id: role.id.clone(),
-                    expected_tab_id: Some(tab_id.clone()),
-                });
-            }
-            let _ = self.invoke_browser_runtime(BrowserRuntimeCommand::RemoveTab {
-                tab_id: tab_id.clone(),
-            });
-            self.publish_embedded_runtime_snapshot_best_effort();
-            return Err(error);
-        }
+        self.emit_browser_statuses();
         Ok(EmbeddedWorkspaceLaunchStart::Pending(Box::new(
             PendingEmbeddedWorkspaceLaunch {
                 launch_attempt_id,
                 handle,
                 lease_id,
-                presentation_intent,
                 role_ids: launch_roles.iter().map(|role| role.id.clone()).collect(),
                 roles: launch_roles,
                 tab_id,
@@ -600,7 +600,6 @@ impl AppCore {
                 launch_attempt_id,
             handle,
             lease_id: _,
-            presentation_intent,
             role_ids,
             roles,
             tab_id,
@@ -615,7 +614,6 @@ impl AppCore {
             role_ids,
             tab_id,
             window_id,
-            presentation_intent,
             launch,
         )
     }
@@ -626,7 +624,6 @@ impl AppCore {
         role_ids: Vec<String>,
         tab_id: String,
         window_id: String,
-        _presentation_intent: EmbeddedLaunchPresentationIntent,
         launch: CoreResult<crate::operation_actor::OperationOutcome>,
     ) -> CoreResult<Vec<EmbeddedLaunchResultRecord>> {
         let current = self.browser_runtime.snapshot()?;
@@ -655,15 +652,7 @@ impl AppCore {
                 self.emit_browser_statuses();
                 return Err(error);
             }
-            self.retain_failed_chromium_tab(&tab_id, launch_attempt_id);
-            for role_id in &role_ids {
-                self.run_embedded_runtime_effect(&tab_id,
-                    CoreEffectAction::EmbeddedDestroyRole { role_id: role_id.clone() }, None, None)?;
-                self.invoke_browser_runtime(BrowserRuntimeCommand::ReleaseRole {
-                    role_id: role_id.clone(), expected_tab_id: Some(tab_id.clone()),
-                })?;
-            }
-            self.publish_embedded_runtime_snapshot_best_effort();
+            self.retire_failed_chromium_launch(&tab_id, launch_attempt_id, &role_ids);
             return Err(error);
         }
         let role_ids = self.workspace_ready_role_ids(&tab_id, role_ids)?;
@@ -686,9 +675,7 @@ impl AppCore {
                 if self.complete_chromium_runtime_launch(&tab_id, &role_ids)? {
                     self.project_completed_chromium_runtime_launch(&window_id)
                 } else {
-                    self.commit_embedded_runtime_snapshot_without_native_effect(
-                        &std::collections::HashSet::new(),
-                    )
+                    self.browser_runtime_snapshot_without_persistence()
                 }
             })
             .and_then(|_| {
@@ -767,11 +754,6 @@ impl AppCore {
                     code: "ROLE_NOT_FOUND",
                     message: "Role not found.".to_owned(),
                 })?;
-            let settings = self.read_scalar_state::<GameBrowserSettingsRecord>(
-                "gameBrowserSettings",
-                "game browser settings are missing",
-            )?;
-            let game = self.state_game(&role.game_id)?;
             if expected_owner_generation.is_none() {
                 let _sequence = self.embedded_runtime_sequence.acquire()?;
                 let current = self.browser_runtime.snapshot()?.browser_runtime;
@@ -790,7 +772,7 @@ impl AppCore {
                 // Capability/session failures remain authoritative in preflight.
                 self.reset_browser_launch_retry_state(std::slice::from_ref(&role))?;
             }
-            let resolution = self.resolve_role_browser_engine(&role, &game, &settings)?;
+            let resolution = self.resolve_launch_browser_engine(std::slice::from_ref(&role))?;
             require_browser_runtime_resolution(&resolution)?;
             self.mark_role_session_launch_admitted(std::slice::from_ref(&role_id))?;
 
@@ -900,19 +882,7 @@ impl AppCore {
                     }
                     Err(error)
                 } else {
-                    match self.commit_embedded_runtime_snapshot_without_native_effect(
-                        &std::collections::HashSet::new(),
-                    ) {
-                        Ok(snapshot) => Ok(snapshot),
-                        Err(error) => {
-                            let _ =
-                                self.invoke_browser_runtime(BrowserRuntimeCommand::ReleaseRole {
-                                    role_id: role_id.clone(),
-                                    expected_tab_id: Some(tab_id.to_owned()),
-                                });
-                            Err(error)
-                        }
-                    }
+                    self.browser_runtime_snapshot_without_persistence()
                 }
             };
             let claimed = match claimed {
@@ -1003,9 +973,7 @@ impl AppCore {
                     launched_at: Some(launched_at.clone()),
                 })
                 .and_then(|_| {
-                    self.commit_embedded_runtime_snapshot_without_native_effect(
-                        &std::collections::HashSet::new(),
-                    )
+                    self.browser_runtime_snapshot_without_persistence()
                 })
                 .and_then(|snapshot| {
                     let topology_changed = self.complete_chromium_runtime_launch(
@@ -1095,10 +1063,10 @@ impl AppCore {
     }
 
     fn stop_embedded_workspace(&self, workspace_id: &str) -> CoreResult<()> {
-        self.stop_embedded_workspace_with_operation_lease(workspace_id, true, true, EmbeddedCloseProjection::FollowRoleOwnership, None)
+        self.stop_embedded_workspace_with_operation_lease(workspace_id, true, EmbeddedCloseProjection::FollowRoleOwnership, None)
     }
 
     fn stop_embedded_workspace_under_active_lease(&self, workspace_id: &str) -> CoreResult<()> {
-        self.stop_embedded_workspace_with_operation_lease(workspace_id, false, true, EmbeddedCloseProjection::FollowRoleOwnership, None)
+        self.stop_embedded_workspace_with_operation_lease(workspace_id, false, EmbeddedCloseProjection::FollowRoleOwnership, None)
     }
 }

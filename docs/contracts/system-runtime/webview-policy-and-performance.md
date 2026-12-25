@@ -7,48 +7,30 @@ This document is part of [System WebView Runtime Contract version 22](../../syst
 Production does not expose a WebGL process-path setting. It never changes DPR,
 canvas backing dimensions, WebGL context attributes, or page content.
 
-On macOS, WKWebView owns the production WebGL execution path. Production leaves
-`UseGPUProcessForWebGLEnabled`, `UseGPUProcessForDOMRenderingEnabled`, and
-`UseGPUProcessForCanvasRenderingEnabled` untouched. The checked-in exact-build
-catalog remains read-only evidence for WebGL command batching and never compares
-version strings numerically. Explicit process-path and rendering-feature writes
-exist only behind the isolated debug experiment gate.
+Bundled Chromium owns the WebGL execution path on both platforms. Startup sets
+only the switches selected by the
+[application graphics preferences](../../chromium-runtime-migration.md#application-graphics-preferences).
+Production arguments never include GPU VSync, frame-limit, in-process GPU,
+ANGLE selection, or sandbox-disabling flags.
 
 The owner retired the high-refresh preference and foreground performance
-measurement on 2026-09-06. Both shells leave frame cadence to the browser engine.
+measurement on 2026-09-06. Rion leaves frame cadence to the browser engine.
 Retired persisted or imported performance settings are ignored and omitted from
 current settings. The settings UI, sample IPC/events, page probes, native
 power/thermal probes and diagnostic sample export are removed. General log and
 runtime diagnostics export remains available.
 
-On Windows, WebView2 owns the hardware-accelerated renderer and GPU-process path.
-Production arguments never include GPU
-VSync, frame-limit, in-process GPU, ANGLE selection, or sandbox-disabling flags.
-Debug-only WebKit experiments run from an isolated Rion user-data directory.
-They may load an explicitly supplied Safari Technology Preview framework and
-select an exact WebGL/DOM-rendering A/B cell. The `matrix` launcher orders all
-seven cells while reusing only that isolated login store. The `system-default`
-cell leaves every WebKit feature preference untouched. The retired in-app
-sampling overlay is unavailable; experiments require separate fixture or external
-measurement evidence. STP frameworks and experiment environment switches remain
-absent from production behavior.
-
 Production macOS bundles and ordinary development bundles declare
 `LSSupportsGameMode=true` and the games application category. macOS activates
 Game Mode only after the user enters native fullscreen and deactivates it after
-fullscreen exits; the metadata does not force a window state. The isolated
-launcher may select `--game-mode=off|on`, defaulting to `off`, so an `off` control
-omits both keys. A valid `on` sample requires native fullscreen and visible
-confirmation that macOS activated Game Mode; metadata alone is not performance
-evidence.
+fullscreen exits; the metadata does not force a window state and is not
+performance evidence.
 
 The loopback `/webgl-120` fixture supplies WebGL1 with `antialias:false`, native
 DPR/backing size, a drift-corrected 120 Hz timer loop, a separate rAF loop, five
-10-second samples after a 30-second warmup, and an optional 10-minute soak. The
-acceptance helpers require FPS, presentation-frame pacing, reference-gap,
-context-loss, native-surface, and
-independently captured visual-output parity gates; no run passes merely by
-reducing quality. The `flyff-like` profile reproduces the measured ratio of
+10-second samples after a 30-second warmup, and an optional 10-minute soak. It
+only produces measurements; reducing quality never counts as an improvement. The
+`flyff-like` profile reproduces the measured ratio of
 draw, uniform, buffer, texture, and vertex-attribute state calls without adding
 an artificial per-frame `gl.flush()`.
 
@@ -100,32 +82,17 @@ availability depends on bundled Chromium's codec, EME, and account
 policy and is not guaranteed by Rion Studio.
 
 Website-initiated fullscreen on a Workspace Website or its controlled popup is
-contained to that Chromium viewport. A document-start, all-frame policy owns the
-standard Fullscreen API and WebKit compatibility aliases, promotes a requesting
-child frame through an authenticated parent-frame relay, and presents the
-requested element through the browser top layer or a fixed-position fallback.
-The request Promise waits for the System Runtime to hide the sibling chrome and
-expand the website content surface from its bounds to the complete slot envelope.
-While active it locks document scrolling. Site
-exit, Escape, active-element removal, unload, and navigation restore the prior
-document state from exact DOM events; no timer or polling loop establishes
-fullscreen truth.
+contained to that Chromium viewport. Its content sets
+`disableHtmlFullscreenWindowResize`; the exact `enter-html-full-screen` and
+`leave-html-full-screen` events hide the sibling chrome, expand the website
+content surface to the complete slot envelope, and restore both. No timer,
+polling loop, or injected page policy establishes fullscreen truth.
 
 Contained fullscreen never changes the owning Rion native window state or the
-geometry of sibling Workspace slots. macOS keeps
-`isElementFullscreenEnabled` enabled so sites such as YouTube activate their own
-fullscreen layout, while the document-start interposition prevents the request
-from reaching native presentation. Before the first remote navigation, the
-provisional `about:blank` document must pass a page-world wrapper and synthetic
-enter/exit preflight while the native fullscreen state remains inactive. A
-`WKWebView.fullscreenState` guard closes
-unexpected media presentation and isolates the surface if an unintercepted path
-enters native fullscreen. On Windows, interception occurs before WebView2 can
-emit a host fullscreen transition. Role/Game WebViews
-and user-initiated Rion window fullscreen are outside this policy. Sites that
-depend exclusively on the engine's native `:fullscreen` pseudo-class or a
-proprietary DRM fullscreen path remain best-effort and must not fall back to
-owner-window fullscreen.
+geometry of sibling Workspace slots. Role/Game surfaces and user-initiated Rion
+window fullscreen are outside this policy. Sites that depend on a proprietary
+DRM fullscreen path remain best-effort and must not fall back to owner-window
+fullscreen.
 
 Popups without a managed Role/Website owner, without an explicit `new-window`
 disposition for Website content, or with an unsupported scheme are synchronously
@@ -148,6 +115,4 @@ updates only after canonical main-frame commits. It has no HTML address bar.
 `capabilityEvidence` reports each capability's runtime probe, policy mode,
 evidence stage, and failure reason. `supported`, `degraded`, `unsupported`, and
 `disabled` are explicit states; no feature may infer support solely from the
-operating system name. `workspaceContainedFullscreen` uses the
-`webview-bounded` policy mode and the
-`documentStartPreflightHostGeometryAndNativeGuard` evidence stage.
+operating system name.

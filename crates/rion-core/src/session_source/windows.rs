@@ -1,8 +1,9 @@
 //! Bounded stopped-profile WebView2 reader.
 //!
 //! Production first-upgrade snapshots the exact role store before parsing it.
-//! LocalStorage stays lossless; cookie rows are independently best-effort and
-//! every unsupported record contributes only a non-sensitive reason code.
+//! LocalStorage and cookies are read independently and best-effort: a damaged
+//! store or unsupported record contributes only a non-sensitive reason code and
+//! never discards the other, readable store.
 use super::{Result, paths, snapshot};
 use crate::session_transfer::{
     RoleSessionTransferBytesRecord as Bytes, RoleSessionTransferCookieExpiry as Expiry,
@@ -149,15 +150,8 @@ pub(crate) fn capture(
         fs::write(target, bytes).map_err(|_| "TEMP_WRITE_FAILED")?;
     }
     let cloned_profile = temp.path().join(relative_profile);
-    let origins =
-        crate::session_transfer::read_webview2_local_storage_source_internal(&cloned_profile)
-            .map_err(|_| "WEBVIEW2_LOCAL_STORAGE_READ_FAILED")?;
-    let local_storage_reasons = if origins.is_empty() {
-        vec!["LOCAL_STORAGE_SOURCE_MISSING_UNPROVEN".to_owned()]
-    } else {
-        Vec::new()
-    };
-    let cookie_capture = read_cookies(temp.path(), &cloned_profile)?;
+    let (origins, local_storage_reasons, cookie_capture) =
+        read_snapshot(temp.path(), &cloned_profile);
     verify_held(&held)?;
     if files != relevant_files(root, &profile)? {
         return Err("SOURCE_CHANGED_DURING_CAPTURE");
@@ -170,6 +164,30 @@ pub(crate) fn capture(
         cookie_reasons: cookie_capture.reasons.into_iter().collect(),
         source_sha256,
     })
+}
+
+fn read_snapshot(root: &Path, profile: &Path) -> (Vec<Origin>, Vec<String>, CookieCapture) {
+    let mut reasons = Vec::new();
+    let origins = match crate::session_transfer::read_webview2_local_storage_subset(profile) {
+        Ok(subset) => {
+            if subset.skipped_unsupported_origins {
+                reasons.push("WEBVIEW2_LOCAL_STORAGE_ORIGIN_UNSUPPORTED".to_owned());
+            }
+            if subset.origins.is_empty() {
+                reasons.push("LOCAL_STORAGE_SOURCE_MISSING_UNPROVEN".to_owned());
+            }
+            subset.origins
+        }
+        Err(_) => {
+            reasons.push("WEBVIEW2_LOCAL_STORAGE_READ_FAILED".to_owned());
+            Vec::new()
+        }
+    };
+    let cookies = read_cookies(root, profile).unwrap_or_else(|code| CookieCapture {
+        cookies: Vec::new(),
+        reasons: BTreeSet::from([code.to_owned()]),
+    });
+    (origins, reasons, cookies)
 }
 
 fn profile_path(root: &Path) -> Result<PathBuf> {
@@ -842,6 +860,77 @@ mod tests {
         ] {
             assert!(capture.reasons.contains(reason));
         }
+    }
+
+    fn local_storage_database(root: &Path, records: &[(&[u8], &[u8])]) {
+        let path = root.join("Local Storage/leveldb");
+        fs::create_dir_all(&path).unwrap();
+        let mut database = rusty_leveldb::DB::open(
+            &path,
+            rusty_leveldb::Options {
+                create_if_missing: true,
+                ..rusty_leveldb::Options::default()
+            },
+        )
+        .unwrap();
+        for (key, value) in records {
+            database.put(key, value).unwrap();
+        }
+        database.flush().unwrap();
+    }
+
+    const GAME_LOCAL_STORAGE: [(&[u8], &[u8]); 3] = [
+        (b"VERSION", b"1"),
+        (b"META:https://game.example.test", &[1]),
+        (b"_https://game.example.test\0\x01token", b"\x01value"),
+    ];
+
+    #[test]
+    fn a_partitioned_third_party_origin_never_discards_the_game_origin() {
+        let root = tempfile::tempdir().unwrap();
+        cookie_database(root.path());
+        let mut records = GAME_LOCAL_STORAGE.to_vec();
+        records.extend([
+            (
+                b"META:https://video.example.test/^0https://example.test".as_slice(),
+                [1].as_slice(),
+            ),
+            (
+                b"_https://video.example.test/^0https://example.test\0\x01volume",
+                b"\x01half",
+            ),
+        ]);
+        local_storage_database(root.path(), &records);
+
+        let (origins, reasons, cookies) = read_snapshot(root.path(), root.path());
+        assert_eq!(origins.len(), 1);
+        assert_eq!(origins[0].origin, "https://game.example.test");
+        assert_eq!(reasons, ["WEBVIEW2_LOCAL_STORAGE_ORIGIN_UNSUPPORTED"]);
+        assert_eq!(cookies.cookies.len(), 2);
+    }
+
+    #[test]
+    fn damaged_cookies_and_damaged_local_storage_never_discard_each_other() {
+        let root = tempfile::tempdir().unwrap();
+        local_storage_database(root.path(), &GAME_LOCAL_STORAGE);
+        fs::create_dir_all(root.path().join("Network")).unwrap();
+        fs::write(root.path().join("Network/Cookies"), b"not a database").unwrap();
+        let (origins, reasons, cookies) = read_snapshot(root.path(), root.path());
+        assert_eq!(origins.len(), 1);
+        assert!(reasons.is_empty());
+        assert!(cookies.cookies.is_empty());
+        assert_eq!(
+            cookies.reasons,
+            BTreeSet::from(["WEBVIEW2_COOKIE_SCHEMA_UNSUPPORTED".to_owned()])
+        );
+
+        let root = tempfile::tempdir().unwrap();
+        cookie_database(root.path());
+        local_storage_database(root.path(), &GAME_LOCAL_STORAGE[1..]);
+        let (origins, reasons, cookies) = read_snapshot(root.path(), root.path());
+        assert!(origins.is_empty());
+        assert_eq!(reasons, ["WEBVIEW2_LOCAL_STORAGE_READ_FAILED"]);
+        assert_eq!(cookies.cookies.len(), 2);
     }
 
     #[test]

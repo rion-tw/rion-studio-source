@@ -48,7 +48,7 @@ export class AppSnapshotStore {
     if (!Number.isSafeInteger(snapshot.revision) || snapshot.revision <= this.snapshot.revision) {
       return false;
     }
-    this.snapshot = deepFreeze(snapshot);
+    this.snapshot = deepFreeze(reuseUnchanged(this.snapshot, snapshot));
     this.listeners.forEach((listener) => listener());
     return true;
   };
@@ -60,6 +60,32 @@ export class AppSnapshotStore {
     const revision = Math.max(this.snapshot.revision + 1, minimumRevision);
     return this.commit({ ...update(this.snapshot), revision });
   };
+}
+
+/**
+ * Every event carries a full copy of the snapshot, usually to report one status.
+ * Returning the previous object for each part that is equal keeps memoized
+ * consumers valid instead of rebuilding every open list.
+ */
+function reuseUnchanged<T>(previous: T, next: T): T {
+  if (
+    Object.is(previous, next) ||
+    typeof previous !== "object" || previous === null ||
+    typeof next !== "object" || next === null ||
+    Array.isArray(previous) !== Array.isArray(next)
+  ) {
+    return next;
+  }
+  const before = previous as Record<string, unknown>;
+  const after = next as Record<string, unknown>;
+  const keys = Object.keys(after);
+  const result = (Array.isArray(next) ? [] : {}) as Record<string, unknown>;
+  let changed = keys.length !== Object.keys(before).length;
+  for (const key of keys) {
+    result[key] = reuseUnchanged(before[key], after[key]);
+    changed ||= !Object.hasOwn(before, key) || !Object.is(result[key], before[key]);
+  }
+  return changed ? result as T : previous;
 }
 
 function deepFreeze<T>(value: T): T {

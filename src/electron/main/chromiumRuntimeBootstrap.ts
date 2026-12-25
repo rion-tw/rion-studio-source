@@ -734,28 +734,22 @@ export class ChromiumRuntimeBootstrap {
     });
     const navigationFailureReporter = new ChromiumRoleNavigationFailureReporter({
       core: input.core,
-      currentSurface: (roleId) => {
-        const role = executor?.snapshot().roles.find(
-          (candidate) => candidate.roleId === roleId
-        );
-        return role ? Object.freeze({
-          ownerGeneration: role.ownerGeneration,
-          roleId: role.roleId,
-          surfaceGeneration: role.generation,
-          tabId: role.tabId
-        }) : null;
-      },
+      currentSurface: (roleId) => executor?.roleSurfaceIdentity(roleId) ?? null,
       onError: input.onError
     });
+    const currentWindow = (surfaceId: string, generation: number) =>
+      executor?.webSurfaceWindow(surfaceId, generation) ?? null;
     const workspaceWebNavigationFailureReporter =
       new ChromiumWorkspaceWebNavigationFailureReporter({
         core: input.core,
+        currentWindow,
         onError: input.onWorkspaceWebError ?? input.onError,
         onDiagnostic: input.onWorkspaceWebDiagnostic
       });
     const workspaceWebNavigationCommitReporter =
       new ChromiumWorkspaceWebNavigationCommitReporter({
         core: input.core,
+        currentWindow,
         onError: input.onWorkspaceWebError ?? input.onError
       });
     // Quick Access is the only application shortcut captured by Role surfaces.

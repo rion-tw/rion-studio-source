@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   extractDominantColorFromImageData,
-  getReadableTextColor,
   type ImageDataLike
 } from "../src/shared/roleCoverColor";
 
@@ -51,11 +50,6 @@ describe("role cover color helpers", () => {
   it("returns undefined for empty or transparent image data", () => {
     expect(extractDominantColorFromImageData({ width: 0, height: 0, data: new Uint8ClampedArray() })).toBeUndefined();
     expect(extractDominantColorFromImageData(imageDataFromPixels([[255, 0, 0, 0]]))).toBeUndefined();
-  });
-
-  it("chooses readable foreground colors for dark and light backgrounds", () => {
-    expect(getReadableTextColor("#111111")).toBe("#FFFFFF");
-    expect(getReadableTextColor("#F6D365")).toBe("#111111");
   });
 });
 

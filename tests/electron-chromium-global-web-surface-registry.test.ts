@@ -400,6 +400,98 @@ describe("Electron Chromium global Web surface registry", () => {
     await closing;
   });
 
+  it("reports the sound of its exact contents until they are destroyed", async () => {
+    const subject = harness();
+    const onAudibleChange = vi.fn();
+    const creation = subject.surfaces.create(subject.input("web-audio", { onAudibleChange }));
+    const contents = subject.views[0]!.webContents;
+    contents.finish("https://web-audio.example.test/start");
+    await creation;
+    contents.emit("audio-state-changed", { audible: true });
+    expect(onAudibleChange.mock.calls).toEqual([[true]]);
+    const closing = subject.surfaces.closeSurface("web-audio", 1);
+    contents.destroy();
+    await closing;
+    expect(onAudibleChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("restores zoom on another host and keeps its own target on a shared one", async () => {
+    const subject = harness();
+    const creation = subject.surfaces.create(subject.input("web-zoom", { zoomFactor: 1.1 }));
+    const contents = subject.views[0]!.webContents;
+    expect(subject.surfaces.readProjection("web-zoom", 1).zoomFactor).toBe(1.1);
+    subject.surfaces.setAudioMuted("web-zoom", 1, true);
+    contents.finish("https://web-zoom.example.test/start");
+    await creation;
+    // Chromium starts a new host from that host's own zoom level.
+    contents.zoomFactor = 1;
+    contents.finish("https://other.example.test/");
+    expect(contents.zoomFactor).toBe(1.1);
+    // Another slot on the same site moves the native zoom of the shared session.
+    contents.zoomFactor = 1.5;
+    expect(subject.surfaces.readProjection("web-zoom", 1).zoomFactor).toBe(1.1);
+    subject.surfaces.setZoomFactor("web-zoom", 1, 1.1);
+    expect(contents.zoomFactor).toBe(1.1);
+    const closing = subject.surfaces.closeSurface("web-zoom", 1);
+    contents.destroy();
+    await closing;
+  });
+
+  it("ends an initial load that Chromium stops without a document", async () => {
+    const subject = harness();
+    const creation = subject.surfaces.create(subject.input());
+    const contents = subject.views[0]!.webContents;
+    const url = "https://web-tab-1-1.example.test/start";
+    contents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false, url });
+    let settled = false;
+    const outcome = creation.catch((error: unknown) => error).finally(() => { settled = true; });
+    contents.emit("did-fail-load", {}, -3, "ERR_ABORTED", url, true, 1, 1);
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    expect(settled).toBe(false);
+    contents.emit("did-stop-loading");
+    expect(await outcome).toMatchObject({ code: "ELECTRON_GLOBAL_WEB_SURFACE_LOAD_FAILED" });
+    const closing = subject.surfaces.closeSurface("web-tab-1-1", 1);
+    contents.destroy();
+    await closing;
+  });
+
+  it("opens a page that ends its own load with window.stop()", async () => {
+    const subject = harness();
+    const creation = subject.surfaces.create(subject.input());
+    const contents = subject.views[0]!.webContents;
+    const url = "https://web-tab-1-1.example.test/start";
+    contents.currentUrl = url;
+    // Electron 45 order for a committed page that calls window.stop().
+    contents.emit("did-navigate", {}, url, 200, "OK");
+    contents.emit("did-fail-load", {}, -3, "ERR_ABORTED", url, true, 1, 1);
+    contents.emit("did-stop-loading");
+    await expect(creation).resolves.toMatchObject({ url });
+    const closing = subject.surfaces.closeSurface("web-tab-1-1", 1);
+    contents.destroy();
+    await closing;
+  });
+
+  it("returns to the shown document when a link downloads instead of navigating", async () => {
+    const subject = harness();
+    const onNavigationChange = vi.fn();
+    const creation = subject.surfaces.create(subject.input("web-tab-1-1", { onNavigationChange }));
+    const contents = subject.views[0]!.webContents as FakeWebContents & Record<string, unknown>;
+    contents.navigationHistory = { canGoBack: () => false, canGoForward: () => false,
+      goBack: vi.fn(), goForward: vi.fn() };
+    const url = "https://web-tab-1-1.example.test/start";
+    contents.finish(url);
+    await creation;
+    contents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false,
+      url: "https://web-tab-1-1.example.test/file.zip" });
+    expect(onNavigationChange).toHaveBeenLastCalledWith(expect.objectContaining({ loading: true }));
+    contents.emit("did-stop-loading");
+    expect(onNavigationChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ currentUrl: url, loading: false }));
+    const closing = subject.surfaces.closeSurface("web-tab-1-1", 1);
+    contents.destroy();
+    await closing;
+  });
+
   it("preserves function keys and their Ctrl chords on Website slots", async () => {
     const subject = harness();
     const creating = subject.surfaces.create(subject.input());
@@ -1243,6 +1335,63 @@ describe("Electron Chromium global Web surface registry", () => {
     });
     subject.views.at(-1)!.webContents.destroy();
     await close;
+  });
+
+  it.each([
+    ["loading", "attach"], ["active", "attach"], ["active", "detach"]
+  ] as const)("moves a %s surface and lets a close during its %s retire it once", async (phase, step) => {
+    const subject = harness();
+    const secondParent = new FakeParent(2);
+    const owned = new Map<string, ChromiumGlobalWebNativeAttachmentInput>();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let held: typeof step | null = null;
+    const reached = vi.fn();
+    // Mirrors the AppKit FIFO: a retirement without exact ownership is refused.
+    const surfaces = new ChromiumGlobalWebSurfaceRegistry(subject.sessions, {
+      create: (options) => {
+        const view = new FakeView(options.webPreferences.session);
+        subject.views.push(view);
+        return view;
+      }
+    }, {
+      attachNonInputSurface: async (input) => {
+        if (held === "attach" && input.parent === secondParent) { reached(); await gate; }
+        if (input.isCancelled()) throw new Error("attachment cancelled");
+        input.attach();
+        owned.set(input.surfaceId, input);
+      },
+      detachNonInputSurface: async (surfaceId, _generation, parent) => {
+        if (held === "detach") { reached(); await gate; }
+        const input = owned.get(surfaceId);
+        if (!input || input.parent !== parent) throw new Error("retirement identity is stale");
+        input.detach();
+        owned.delete(surfaceId);
+      }
+    });
+    const attached = vi.fn();
+    const created = surfaces.create(subject.input("web-tab-1-1", { onAttached: attached }));
+    const outcome = created.catch(() => undefined);
+    const contents = subject.views.at(-1)!.webContents;
+    await vi.waitFor(() => expect(attached).toHaveBeenCalledOnce());
+    if (phase === "active") contents.finish("https://web-tab-1-1.example.test/start");
+    if (phase === "active") await outcome;
+    await surfaces.reparentSurface("web-tab-1-1", 1, secondParent);
+    expect(owned.get("web-tab-1-1")!.parent).toBe(secondParent);
+    await surfaces.reparentSurface("web-tab-1-1", 1, subject.parent);
+
+    held = step;
+    const move = expect(surfaces.reparentSurface("web-tab-1-1", 1, secondParent)).rejects.toBeDefined();
+    await vi.waitFor(() => expect(reached).toHaveBeenCalled());
+    const close = surfaces.closeSurface("web-tab-1-1", 1);
+    release();
+    await move;
+    await vi.waitFor(() => expect(contents.closeOptions).toHaveLength(1));
+    contents.destroy();
+    await expect(close).resolves.toBe(true);
+    await outcome;
+    expect(owned.size).toBe(0);
+    expect(surfaces.activeCount).toBe(0);
   });
 
   it("rejects malformed Core surface descriptors before native mutation", () => {

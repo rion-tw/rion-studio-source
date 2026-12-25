@@ -214,7 +214,7 @@ describe("macOS retained AppKit runtime tab menu", () => {
   it.each([
     ["en", "Reload", "Mute Tab", "Hide tab (keeps running)",
       "Move to Game Window", "Move to New Game Window", "Stop and Close"],
-    ["zh-TW", "重新整理", "將分頁靜音", "隱藏分頁（保持運行）",
+    ["zh-TW", "重新整理", "將分頁靜音", "隱藏分頁（保持執行）",
       "移至遊戲視窗", "移至新遊戲視窗", "停止並關閉"],
     ["zh-CN", "重新加载", "将标签页静音", "隐藏标签页（保持运行）",
       "移至游戏窗口", "移至新游戏窗口", "停止并关闭"],

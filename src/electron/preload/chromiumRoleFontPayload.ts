@@ -192,6 +192,7 @@ function hasWoff2Header(value: string): boolean {
   }
 }
 
+/** btoa only emits canonical text, so equality also proves alphabet and padding. */
 function isCanonicalBase64(value: string): boolean {
   try {
     return btoa(atob(value)) === value;
@@ -241,8 +242,6 @@ function parseFace(
     typeof record.dataBase64 !== "string" ||
     record.dataBase64.length < 8 ||
     record.dataBase64.length > MAX_BASE64_LENGTH ||
-    record.dataBase64.length % 4 !== 0 ||
-    !/^[A-Za-z0-9+/]+={0,2}$/u.test(record.dataBase64) ||
     !isCanonicalBase64(record.dataBase64) ||
     !hasWoff2Header(record.dataBase64)
   ) {

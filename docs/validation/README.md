@@ -27,7 +27,6 @@ gate:
 
 ```bash
 pnpm exec vitest run tests/chromium-macro-native-effect-e2e-source.test.ts \
-  tests/electron-windows-chromium-input-surface-attachment.test.ts \
   tests/electron-windows-chromium-trusted-input-adapter.test.ts \
   tests/electron-windows-chromium-trusted-input-runtime.test.ts \
   tests/electron-windows-chromium-native-input-probe.test.ts

@@ -5,6 +5,7 @@ import type {
   AppKitRuntimeWorkspaceDividerLayoutRecord,
   DisplayInfoRecord
 } from "../../shared/generated";
+import type { RuntimeTabStripLabels } from "../../shared/runtimeTabStripLabels";
 import type { ChromiumRoleSurfaceBounds } from "./chromiumRoleSurfacePorts";
 import type { ChromiumRuntimeHostPort } from "./chromiumRuntimeHostPorts";
 import type { RawAppKitFullscreenToolbarState } from
@@ -42,6 +43,16 @@ export interface RawAppKitDesktopE2ETabAnchor {
   readonly y: number;
 }
 
+export type RawAppKitTabStripLabels = Readonly<Pick<RuntimeTabStripLabels,
+  "closeTab" | "openLauncher" | "playingAudio" | "scrollLeft" | "scrollRight" |
+  "statusActivating" | "statusDegraded" | "statusFailed" | "tabMuted">>;
+
+type AppKitTabProjectionReceipt = Readonly<{
+  projectionRevision: string;
+  tabCount: number;
+  activeTabId?: string;
+}>;
+
 export interface RawNativeAppKitRuntimeHost {
   containsDragPoint?: (expected: AppKitRuntimeHostIdentity, x: number, y: number) => boolean;
   dragAnchor?: (expected: AppKitRuntimeHostIdentity, tabId: string, x: number, y: number) => Readonly<{ x: number; y: number }>;
@@ -63,20 +74,22 @@ export interface RawNativeAppKitRuntimeHost {
       phase: "dormant" | "activating" | "attaching" | "loading" | "ready" | "degraded" | "failed";
       tabType: "role" | "workspace" | "popup";
       workspaceTemplate?: string;
+      audible: boolean;
+      audioMuted: boolean;
     }>>,
+    labels: RawAppKitTabStripLabels,
     activeTabId?: string
-  ) => Readonly<{
-    projectionRevision: string;
-    tabCount: number;
-    activeTabId?: string;
-  }>;
+  ) => AppKitTabProjectionReceipt;
+  /** Takes the next projection revision without ordering or laying out the strip. */
+  applyTabMetadata: (
+    expected: AppKitRuntimeHostIdentity,
+    projectionRevision: string,
+    tabs: ReadonlyArray<Readonly<{ tabId: string; audible: boolean; audioMuted: boolean }>>,
+    labels: RawAppKitTabStripLabels
+  ) => AppKitTabProjectionReceipt;
   restoreLastVerifiedTabProjection?: (
     expected: AppKitRuntimeHostIdentity
-  ) => Readonly<{
-    projectionRevision: string;
-    tabCount: number;
-    activeTabId?: string;
-  }>;
+  ) => AppKitTabProjectionReceipt;
   retireWorkspaceDividerGesture?: (expected: AppKitRuntimeHostIdentity, gestureId: string) => boolean;
   applyWorkspaceDividerProjection: (
     expected: AppKitRuntimeHostIdentity,

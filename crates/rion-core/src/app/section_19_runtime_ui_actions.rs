@@ -486,42 +486,36 @@ impl AppCore {
     }
 
     fn persist_runtime_ui_windows(&self, window_ids: &[String]) -> CoreResult<()> {
-        let app = self.app_snapshot()?;
-        let saved_by_id = app
-            .state
-            .game_windows
+        // The barrier inside this read keeps a topology that a native effect may
+        // still compensate from becoming the saved one.
+        let logical_windows = self.runtime_topology_snapshot()?.logical_windows;
+        let saved_windows =
+            self.read_typed_state_collection::<StateGameWindowRecord>("gameWindows")?;
+        let touched_windows = window_ids
             .iter()
-            .map(|window| (window.id.as_str(), window))
-            .collect::<std::collections::HashMap<_, _>>();
-        let logical_by_id = app
-            .logical_windows
-            .iter()
-            .map(|window| (window.window_id.as_str(), window))
-            .collect::<std::collections::HashMap<_, _>>();
-        let touched_live_window_ids = window_ids
-            .iter()
-            .filter(|window_id| logical_by_id.contains_key(window_id.as_str()))
-            .cloned()
+            .filter_map(|window_id| {
+                logical_windows
+                    .iter()
+                    .find(|logical| &logical.window_id == window_id)
+            })
             .collect::<Vec<_>>();
-        let inputs = window_ids
+        let touched_live_window_ids = touched_windows
             .iter()
-            .map(|window_id| {
-                let Some(saved) = saved_by_id.get(window_id.as_str()) else {
-                    return Ok(None);
-                };
-                let Some(logical) = logical_by_id.get(window_id.as_str()) else {
-                    return Ok(None);
-                };
-                Ok(Some(GameWindowRuntimeSnapshotCommitInputRecord {
-                    snapshot: (*logical).clone(),
+            .map(|logical| logical.window_id.clone())
+            .collect::<Vec<_>>();
+        let inputs = touched_windows
+            .into_iter()
+            .filter_map(|logical| {
+                let saved = saved_windows
+                    .iter()
+                    .find(|saved| saved.id == logical.window_id)?;
+                Some(GameWindowRuntimeSnapshotCommitInputRecord {
+                    snapshot: logical.clone(),
                     name: saved.name.clone(),
                     target_display: saved.target_display.clone(),
                     placement: saved.placement.clone(),
-                }))
+                })
             })
-            .collect::<CoreResult<Vec<_>>>()?
-            .into_iter()
-            .flatten()
             .collect::<Vec<_>>();
         if !inputs.is_empty() {
             // These snapshots were read from RuntimeKernel, the logical authority. A stale shell

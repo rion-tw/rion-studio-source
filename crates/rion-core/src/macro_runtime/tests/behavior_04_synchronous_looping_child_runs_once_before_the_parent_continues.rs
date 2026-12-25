@@ -217,10 +217,10 @@
         let runtime = MacroRuntime::new(Arc::new(|_| {}));
         for index in 0..500 {
             let role_id = format!("role-{index}");
-            drop(input_sequence_role_lock(&runtime.shared, &role_id).unwrap());
+            drop(occupy_input_sequence(&runtime, &role_id));
             drop(action_role_locks(&runtime.shared, &[role_id]).unwrap());
         }
-        drop(input_sequence_role_lock(&runtime.shared, "role-final").unwrap());
+        drop(occupy_input_sequence(&runtime, "role-final"));
         drop(action_role_locks(&runtime.shared, &["role-final".to_owned()]).unwrap());
 
         assert!(

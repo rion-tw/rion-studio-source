@@ -119,13 +119,6 @@ export interface MacosAppKitRendererActionPort {
   ) => Promise<AppKitRuntimeEventReceiptRecord>;
 }
 
-interface DragSession {
-  readonly sessionId: string;
-  readonly tabId: string;
-  readonly sourceWindowId: string;
-  readonly sourceIdentity: AppKitRuntimeHostIdentity;
-}
-
 interface WorkspaceDividerGesture {
   terminal?: boolean;
   readonly gestureId: string;
@@ -503,7 +496,6 @@ function isExactVisibilityDispatch(
 export class MacosAppKitRuntimeEventBridge
 implements MacosAppKitRendererActionPort {
   readonly #input: MacosAppKitRuntimeEventBridgeInput;
-  readonly #dragSessions = new Map<string, DragSession>();
   readonly #workspaceDividerGestures = new Map<
     string,
     WorkspaceDividerGesture
@@ -852,7 +844,6 @@ implements MacosAppKitRendererActionPort {
     this.#state = "draining";
     this.#disposePromise = Promise.all([...this.#lanes.values()]).then(async () => {
       await Promise.allSettled([...this.#terminalResults]);
-      this.#dragSessions.clear();
       this.#workspaceDividerGestures.clear();
       this.#layoutObservations.clear();
       this.#deferredLayoutWindowIds.clear();
@@ -969,21 +960,6 @@ implements MacosAppKitRendererActionPort {
         });
         return;
       }
-      case "tabDragStart":
-        this.#startDragSession(event, sourceWindowId);
-        return;
-      case "tabDragHover":
-      case "tabDragDrop":
-        this.#moveDragSession(event, hosts, actionType === "tabDragDrop" ? "drop" : "hover");
-        return;
-      case "tabDragMove":
-        this.#requireDragSession(event, sourceWindowId);
-        return;
-      case "tabDragEnd": {
-        const session = this.#requireDragSession(event, sourceWindowId);
-        this.#dragSessions.delete(session.sessionId);
-        return;
-      }
       case "workspaceDividerPointer":
         this.#receiveWorkspaceDividerPointer(event, hosts, sourceWindowId);
         return;
@@ -1076,25 +1052,6 @@ implements MacosAppKitRendererActionPort {
       () => this.#terminalResults.delete(capture),
       () => this.#terminalResults.delete(capture)
     );
-  }
-
-  #startDragSession(
-    event: AppKitRuntimeActionEvent,
-    sourceWindowId: string
-  ): void {
-    const sessionId = requireIdentifier(event.action.sessionId, "drag session");
-    if (this.#dragSessions.has(sessionId)) {
-      throw bridgeError(
-        "ELECTRON_MACOS_APPKIT_DRAG_SESSION_CONFLICT",
-        "The AppKit drag session identity is already active."
-      );
-    }
-    this.#dragSessions.set(sessionId, Object.freeze({
-      sessionId,
-      tabId: requireIdentifier(event.action.tabId, "drag tab"),
-      sourceWindowId,
-      sourceIdentity: event.identity
-    }));
   }
 
   #receiveWorkspaceDividerPointer(
@@ -1251,63 +1208,6 @@ implements MacosAppKitRendererActionPort {
         "ELECTRON_MACOS_APPKIT_DIVIDER_EVENT_FAILED"
       ));
     });
-  }
-
-  #requireDragSession(
-    event: AppKitRuntimeActionEvent,
-    sourceWindowId: string
-  ): DragSession {
-    const sessionId = requireIdentifier(event.action.sessionId, "drag session");
-    const session = this.#dragSessions.get(sessionId);
-    if (
-      !session ||
-      session.sourceWindowId !== sourceWindowId ||
-      !identitiesMatch(session.sourceIdentity, event.hosts.find(
-        (host) => host.identity.logicalWindowId === sourceWindowId
-      )?.identity ?? event.identity)
-    ) {
-      throw bridgeError(
-        "ELECTRON_MACOS_APPKIT_DRAG_SESSION_STALE",
-        "The AppKit drag session lost its exact source host generation."
-      );
-    }
-    return session;
-  }
-
-  #moveDragSession(
-    event: AppKitRuntimeActionEvent,
-    hosts: AppKitRuntimeHostObservationRecord[],
-    phase: "hover" | "drop"
-  ): void {
-    const sourceWindowId = requireIdentifier(
-      event.action.sourceWindowId,
-      "drag source window"
-    );
-    const session = this.#requireDragSession(event, sourceWindowId);
-    const tabId = requireIdentifier(event.action.tabId, "drag tab");
-    if (tabId !== session.tabId) {
-      throw bridgeError(
-        "ELECTRON_MACOS_APPKIT_DRAG_TAB_STALE",
-        "The AppKit drag tab no longer matches its native session."
-      );
-    }
-    const targetWindowId = requireIdentifier(
-      event.action.targetWindowId ?? event.action.windowId,
-      "drag target window"
-    );
-    this.#enqueue(hosts, {
-      type: "move",
-      sessionId: session.sessionId,
-      tabId,
-      sourceWindowId,
-      targetWindowId,
-      ...(optionalIdentifier(event.action.beforeTabId, "before tab") === undefined
-        ? {}
-        : { beforeTabId: optionalIdentifier(event.action.beforeTabId, "before tab") }),
-      orderedTabIds: requireOrderedTabIds(event.action.orderedTabIds),
-      phase
-    });
-    if (phase === "drop") this.#dragSessions.delete(session.sessionId);
   }
 
   #enqueue(

@@ -477,6 +477,17 @@ describe("Chromium role trusted-input preload", () => {
     ]);
   });
 
+  it("keeps idle synthetic events out of the document observation stream", () => {
+    const subject = harness();
+    subject.emit(observedKey("keydown", false));
+    expect(subject.send).not.toHaveBeenCalled();
+    subject.emit(observedKey("keydown", true));
+    expect(subject.send).toHaveBeenCalledExactlyOnceWith(
+      CHROMIUM_ROLE_TRUSTED_INPUT_RECEIPT_CHANNEL,
+      expect.objectContaining({ kind: "document-input", documentObservationSequence: 1, isTrusted: true })
+    );
+  });
+
   it("preserves exact fractional Retina/zoom coordinates without rounding", async () => {
     const subject = harness();
     subject.arm([

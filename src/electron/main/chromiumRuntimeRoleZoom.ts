@@ -43,5 +43,7 @@ export function applyChromiumRuntimeRoleZoom(input: {
     throw error;
   }
   role.zoomFactor = zoomFactor;
+  input.ports.popupZoom?.followOwnerZoom?.({
+    ownerKind: "role", ownerId: role.roleId, nativeGeneration: role.generation });
   return { request: { ...request }, zoomFactor };
 }

@@ -94,6 +94,16 @@ interface InstallWaiter {
   readonly expected: ChromiumRoleOverlayFrameIdentity;
 }
 
+interface ReadyDocument {
+  readonly epoch: number;
+  readonly identity: ChromiumRoleOverlayFrameIdentity;
+}
+
+interface PayloadRead {
+  readonly epoch: number;
+  readonly payload: Promise<BrowserFontRuntimePayloadRecord>;
+}
+
 interface FailedInstallation {
   readonly code: string;
   readonly identity: ChromiumRoleOverlayFrameIdentity;
@@ -101,6 +111,7 @@ interface FailedInstallation {
 
 interface ApplicationRecord {
   readonly applicationId: string;
+  readonly epoch: number;
   readonly expected: ChromiumRoleOverlayFrameIdentity;
   readonly payload: BrowserFontRuntimePayloadRecord;
   readonly payloadRevision: number;
@@ -405,7 +416,7 @@ export class ChromiumRoleFontsCoordinator {
   readonly #createRefreshId: () => string;
   readonly #failedByRole = new Map<string, FailedInstallation>();
   readonly #installWaitersByRole = new Map<string, InstallWaiter>();
-  readonly #readyByRole = new Map<string, ChromiumRoleOverlayFrameIdentity>();
+  readonly #readyByRole = new Map<string, ReadyDocument>();
   readonly #refreshById = new Map<string, RefreshWaiter>();
   readonly #refreshTailByRole = new Map<
     string,
@@ -416,6 +427,9 @@ export class ChromiumRoleFontsCoordinator {
   readonly #usedIdOrder: string[] = [];
   readonly #usedIds = new Set<string>();
   #ipcMain: ChromiumRoleFontsIpcMainPort | null = null;
+  /** Advances with every refresh, so older payload reads are known to be stale. */
+  #epoch = 0;
+  #payloadRead: PayloadRead | null = null;
   #payloadRevision = 0;
   #state: CoordinatorState = "open";
 
@@ -503,7 +517,7 @@ export class ChromiumRoleFontsCoordinator {
     const operations = roleIds.map((roleId, index) => {
       const expected = expectedFrames[index]!;
       const ready = this.#readyByRole.get(roleId);
-      if (ready && sameFrame(ready, expected)) return Promise.resolve();
+      if (ready && sameFrame(ready.identity, expected)) return Promise.resolve();
       const failed = this.#failedByRole.get(roleId);
       if (failed && sameFrame(failed.identity, expected)) {
         return Promise.reject(fontError(
@@ -523,7 +537,9 @@ export class ChromiumRoleFontsCoordinator {
       this.#installWaitersByRole.set(roleId, { completion, expected });
       return completion.promise;
     });
-    return Promise.all(operations).then(() => undefined);
+    return Promise.all(operations.map((operation, index) =>
+      operation.then(() => this.#refreshIfStale(roleIds[index]!))
+    )).then(() => undefined);
   }
 
   refresh(
@@ -541,6 +557,7 @@ export class ChromiumRoleFontsCoordinator {
         "The browser-font refresh role set is invalid."
       ));
     }
+    this.#epoch += 1;
     let selected: string[];
     try {
       selected = roleIds.length > 0
@@ -621,9 +638,8 @@ export class ChromiumRoleFontsCoordinator {
       );
     }
 
-    const payload = validateChromiumRoleFontPayload(
-      await this.#core.browserFontRuntimePayload()
-    );
+    const { epoch, payload: read } = this.#readPayload();
+    const payload = await read;
     const current = this.#surfaces.currentRolePreloadFrame(
       identity.roleId,
       identity.generation
@@ -644,6 +660,7 @@ export class ChromiumRoleFontsCoordinator {
     const payloadRevision = ++this.#payloadRevision;
     const application: ApplicationRecord = Object.freeze({
       applicationId,
+      epoch,
       expected: identity,
       payload,
       payloadRevision,
@@ -701,7 +718,7 @@ export class ChromiumRoleFontsCoordinator {
       status: "applied" as const
     });
     if (receipt.refreshId === null) {
-      this.#markReady(identity);
+      this.#markReady(identity, application.epoch);
     } else {
       const refresh = this.#refreshById.get(receipt.refreshId);
       if (
@@ -714,6 +731,10 @@ export class ChromiumRoleFontsCoordinator {
           "The browser-font receipt no longer owns its exact refresh."
         );
       }
+      this.#readyByRole.set(identity.roleId, Object.freeze({
+        epoch: application.epoch,
+        identity: refresh.expected
+      }));
       refresh.receipt = applied;
       if (refresh.submissionAccepted) this.#resolveRefresh(refresh, applied);
     }
@@ -757,6 +778,34 @@ export class ChromiumRoleFontsCoordinator {
       "The Chromium browser-font preload reported a refresh failure."
     );
     return Object.freeze({ status: "accepted" });
+  }
+
+  /**
+   * Documents that ask together, such as the slots of one workspace, share one
+   * Core read and validation; a read from before the latest refresh is never joined.
+   */
+  #readPayload(): PayloadRead {
+    if (this.#payloadRead?.epoch === this.#epoch) return this.#payloadRead;
+    const read: PayloadRead = {
+      epoch: this.#epoch,
+      payload: this.#core.browserFontRuntimePayload().then(validateChromiumRoleFontPayload)
+    };
+    this.#payloadRead = read;
+    const settled = (): void => {
+      if (this.#payloadRead === read) this.#payloadRead = null;
+    };
+    void read.payload.then(settled, settled);
+    return read;
+  }
+
+  /**
+   * A document reads its payload while its surface is still opening, when a
+   * refresh cannot select it yet; it catches up here once the surface is live.
+   */
+  async #refreshIfStale(roleId: string): Promise<void> {
+    const ready = this.#readyByRole.get(roleId);
+    if (!ready || ready.epoch === this.#epoch || this.#refreshTailByRole.has(roleId)) return;
+    await this.#enqueueRefresh(roleId);
   }
 
   #enqueueRefresh(roleId: string): Promise<ChromiumRoleFontsAppliedReceipt> {
@@ -813,11 +862,11 @@ export class ChromiumRoleFontsCoordinator {
     }
     let expected: ChromiumRoleOverlayFrameIdentity;
     try {
-      expected = this.#surfaces.currentOverlayFrame(roleId, ready.generation);
+      expected = this.#surfaces.currentOverlayFrame(roleId, ready.identity.generation);
     } catch (error) {
       return Promise.reject(error);
     }
-    if (!sameFrame(ready, expected)) {
+    if (!sameFrame(ready.identity, expected)) {
       this.#readyByRole.delete(roleId);
       return Promise.reject(fontError(
         "ELECTRON_ROLE_FONT_DOCUMENT_SUPERSEDED",
@@ -928,9 +977,12 @@ export class ChromiumRoleFontsCoordinator {
     waiter.completion.reject(fontError(code, message));
   }
 
-  #markReady(identity: ChromiumRoleOverlayFrameIdentity): void {
+  #markReady(identity: ChromiumRoleOverlayFrameIdentity, epoch: number): void {
     this.#failedByRole.delete(identity.roleId);
-    this.#readyByRole.set(identity.roleId, Object.freeze({ ...identity }));
+    this.#readyByRole.set(identity.roleId, Object.freeze({
+      epoch,
+      identity: Object.freeze({ ...identity })
+    }));
     const waiter = this.#installWaitersByRole.get(identity.roleId);
     if (!waiter) return;
     if (!sameFrame(waiter.expected, identity)) {
@@ -1013,7 +1065,7 @@ export class ChromiumRoleFontsCoordinator {
       ? "ELECTRON_ROLE_FONT_DOCUMENT_SUPERSEDED"
       : "ELECTRON_ROLE_FONT_SURFACE_RETIRED";
     const ready = this.#readyByRole.get(roleId);
-    if (ready?.generation === generation) this.#readyByRole.delete(roleId);
+    if (ready?.identity.generation === generation) this.#readyByRole.delete(roleId);
     const failed = this.#failedByRole.get(roleId);
     if (failed?.identity.generation === generation) this.#failedByRole.delete(roleId);
     const install = this.#installWaitersByRole.get(roleId);

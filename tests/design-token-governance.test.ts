@@ -70,19 +70,41 @@ describe("design token governance", () => {
     expect(violations).toEqual([]);
   });
 
-  it("keeps warning surface tokens out of text colors", async () => {
+  it("keeps success and warning surface tokens out of text colors", async () => {
     const files = (await sourceFiles(path.join(root, "src", "renderer", "src")))
       .filter((file) => file.endsWith(".tsx"));
     const violations: string[] = [];
 
     for (const file of files) {
       const source = await readFile(file, "utf8");
-      for (const match of source.matchAll(/\btext-warning(?!-foreground)\b/g)) {
+      for (const match of source.matchAll(/\btext-(?:success|warning)(?!-foreground)\b/g)) {
         violations.push(`${relative(file)}: warning surface used as text: ${match[0]}`);
       }
     }
 
     expect(violations).toEqual([]);
+  });
+
+  it("removes every blurred glass rule when the system reduces transparency", async () => {
+    const marker = "@media (prefers-reduced-transparency: reduce)";
+    const styles = path.join(root, "src", "renderer", "src", "styles");
+    // Import order: components.css follows layout.css inside the same cascade layer.
+    const layered = (await Promise.all(["layout.css", "components.css"]
+      .map((file) => readFile(path.join(styles, file), "utf8")))).join("\n");
+    const features = await readFile(path.join(styles, "features.css"), "utf8");
+    const missing: string[] = [];
+    for (const source of [layered, features]) {
+      const start = source.lastIndexOf(marker);
+      const fallback = source.slice(start);
+      expect(start).toBeGreaterThan(-1);
+      for (const rule of source.matchAll(/([^{};]+)\{([^{}]*)\}/g)) {
+        if (!/\sbackdrop-filter: blur\(/.test(rule[2])) continue;
+        expect(rule.index, "glass rules must precede the fallback").toBeLessThan(start);
+        const selectors = rule[1].replace(/\/\*[^]*?\*\//g, "").split(",").map((selector) => selector.trim());
+        missing.push(...selectors.filter((selector) => !fallback.includes(selector)));
+      }
+    }
+    expect(missing).toEqual([]);
   });
 
   it("rejects raw visual values outside the canonical CSS token source", async () => {

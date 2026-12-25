@@ -10,12 +10,10 @@ use crate::model::{
 };
 
 use super::{
-    FocusPort, LaunchAttemptId, NativeRuntimeEvent, OperationId, RuntimeCommitStatus,
-    RuntimeDesiredEffect, RuntimeIntent, RuntimeKernel, RuntimeLiveTabRecord,
-    RuntimeNativeProjection, RuntimeOperationPhase, RuntimeOperationRecord,
-    RuntimeSurfaceGeneration, RuntimeSurfaceLifecycle, RuntimeTabId, RuntimeTopologyCommitInput,
-    RuntimeWindowGeneration, RuntimeWindowTopologyCommit, SurfacePort, TabChromePort, WindowPort,
-    apply_runtime_native_projection,
+    LaunchAttemptId, NativeRuntimeEvent, OperationId, RuntimeCommitStatus, RuntimeDesiredEffect,
+    RuntimeIntent, RuntimeKernel, RuntimeLiveTabRecord, RuntimeOperationPhase,
+    RuntimeOperationRecord, RuntimeSurfaceGeneration, RuntimeSurfaceLifecycle, RuntimeTabId,
+    RuntimeTopologyCommitInput, RuntimeWindowGeneration, RuntimeWindowTopologyCommit,
 };
 
 mod generation_restore;
@@ -64,151 +62,6 @@ fn tab_with_role_slot(id: &str, source_id: &str) -> RuntimeLiveTabRecord {
 
 fn browser_command(value: serde_json::Value) -> BrowserRuntimeCommand {
     serde_json::from_value(value).unwrap()
-}
-
-#[derive(Default)]
-struct FakeNativePort {
-    platform: &'static str,
-    transcript: Vec<(String, RuntimeNativeProjection)>,
-}
-
-impl FakeNativePort {
-    fn record(&mut self, stage: &str, projection: &RuntimeNativeProjection) {
-        self.transcript.push((stage.to_owned(), projection.clone()));
-    }
-}
-
-impl WindowPort for FakeNativePort {
-    type Error = String;
-
-    fn apply_window(&mut self, projection: &RuntimeNativeProjection) -> Result<(), Self::Error> {
-        self.record("window", projection);
-        Ok(())
-    }
-}
-
-impl TabChromePort for FakeNativePort {
-    type Error = String;
-
-    fn apply_tab_chrome(
-        &mut self,
-        projection: &RuntimeNativeProjection,
-    ) -> Result<(), Self::Error> {
-        self.record("tabChrome", projection);
-        Ok(())
-    }
-}
-
-impl SurfacePort for FakeNativePort {
-    type Error = String;
-
-    fn apply_surfaces(&mut self, projection: &RuntimeNativeProjection) -> Result<(), Self::Error> {
-        self.record("surfaces", projection);
-        Ok(())
-    }
-}
-
-impl FocusPort for FakeNativePort {
-    type Error = String;
-
-    fn apply_focus(&mut self, projection: &RuntimeNativeProjection) -> Result<(), Self::Error> {
-        self.record("focus", projection);
-        Ok(())
-    }
-}
-
-fn project_all(kernel: &RuntimeKernel, ports: &mut [&mut FakeNativePort], window_ids: &[&str]) {
-    let snapshot = kernel.snapshot().unwrap();
-    for window_id in window_ids {
-        if let Some(projection) = snapshot.native_projection(window_id) {
-            for port in ports.iter_mut() {
-                apply_runtime_native_projection(*port, &projection).unwrap();
-            }
-        }
-    }
-}
-
-#[test]
-fn fake_macos_and_windows_ports_replay_the_same_complete_projection_transcript() {
-    let kernel = RuntimeKernel::default();
-    let mut macos = FakeNativePort {
-        platform: "macos",
-        ..FakeNativePort::default()
-    };
-    let mut windows = FakeNativePort {
-        platform: "windows",
-        ..FakeNativePort::default()
-    };
-    assert_ne!(macos.platform, windows.platform);
-
-    kernel
-        .apply(topology(
-            "port-seed",
-            "window-a",
-            vec![(
-                "window-a",
-                1,
-                vec![tab("tab-a", "role-a"), tab("tab-b", "role-b")],
-            )],
-        ))
-        .unwrap();
-    project_all(&kernel, &mut [&mut macos, &mut windows], &["window-a"]);
-
-    kernel
-        .apply(RuntimeIntent::CommitTopology(RuntimeTopologyCommitInput {
-            commit_id: "port-select-and-move".to_owned(),
-            source: "appKit".to_owned(),
-            primary_window_id: "window-b".to_owned(),
-            windows: vec![
-                RuntimeWindowTopologyCommit {
-                    active_tab_id: Some("tab-a".to_owned()),
-                    hidden_tab_ids: HashSet::new(),
-                    tabs: vec![tab("tab-a", "role-a")],
-                    ui_sequence: 2,
-                    window_generation: 1,
-                    window_id: "window-a".to_owned(),
-                },
-                RuntimeWindowTopologyCommit {
-                    active_tab_id: Some("tab-b".to_owned()),
-                    hidden_tab_ids: HashSet::new(),
-                    tabs: vec![tab("tab-b", "role-b")],
-                    ui_sequence: 1,
-                    window_generation: 1,
-                    window_id: "window-b".to_owned(),
-                },
-            ],
-        }))
-        .unwrap();
-    project_all(
-        &kernel,
-        &mut [&mut macos, &mut windows],
-        &["window-a", "window-b"],
-    );
-
-    kernel
-        .apply(topology(
-            "port-close",
-            "window-a",
-            vec![("window-a", 3, Vec::new())],
-        ))
-        .unwrap();
-    project_all(&kernel, &mut [&mut macos, &mut windows], &["window-a"]);
-
-    kernel
-        .apply(topology(
-            "port-restore",
-            "window-a",
-            vec![("window-a", 4, vec![tab("tab-a", "role-a")])],
-        ))
-        .unwrap();
-    project_all(&kernel, &mut [&mut macos, &mut windows], &["window-a"]);
-
-    assert_eq!(macos.transcript, windows.transcript);
-    assert!(macos.transcript.iter().all(|(_, projection)| {
-        projection.revision > 0
-            && projection.window_generation > 0
-            && projection.tabs.iter().filter(|tab| tab.selected).count() <= 1
-    }));
 }
 
 #[test]
@@ -692,6 +545,27 @@ fn operation_identity_is_idempotent() {
     assert_eq!(first.status, RuntimeCommitStatus::Applied);
     assert_eq!(duplicate.status, RuntimeCommitStatus::Duplicate);
     assert!(kernel.snapshot().unwrap().windows["a"].contains_tab("tab-1"));
+}
+
+#[test]
+fn snapshot_reads_do_not_evict_committed_intents_from_the_trace() {
+    let kernel = RuntimeKernel::default();
+    kernel
+        .apply(topology(
+            "commit",
+            "window-a",
+            vec![("window-a", 1, vec![])],
+        ))
+        .unwrap();
+    for _ in 0..600 {
+        kernel
+            .invoke_browser_runtime(BrowserRuntimeCommand::Snapshot)
+            .unwrap();
+    }
+    let audit = kernel.audit().unwrap();
+    assert_eq!(audit.revision, 1);
+    assert_eq!(audit.trace.len(), 1);
+    assert_eq!(audit.trace[0].operation_id.as_deref(), Some("commit"));
 }
 
 #[test]

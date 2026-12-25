@@ -46,6 +46,7 @@ import type { ChromiumRuntimeExecutorSnapshot } from
   "./chromiumRuntimeEffectExecutor";
 import type {
   ChromiumRuntimePopupZoomInput,
+  ChromiumRuntimePopupZoomOwner,
   ChromiumRuntimePopupZoomPort,
   ChromiumRuntimePopupZoomTransaction
 } from "./chromiumRuntimeWindowZoomPorts";
@@ -474,6 +475,8 @@ implements ChromiumPopupOwnerLifecyclePort, ChromiumRuntimePopupZoomPort {
           );
         }
         const expectedCurrent = effectiveZoom(context.base, currentWindowFactor);
+        // Another window can move a shared-session host's native zoom.
+        if (record.admission.parent.ownerKind === "globalWeb") this.#projectZoom(record);
         if (
           record.zoomTarget === null ||
           !sameChromiumZoomFactor(record.zoomTarget, expectedCurrent) ||
@@ -554,6 +557,25 @@ implements ChromiumPopupOwnerLifecyclePort, ChromiumRuntimePopupZoomPort {
     } catch (error) {
       releaseAdmissionLease();
       throw error;
+    }
+  }
+
+  /** Core changed the owner's own zoom; its open popups keep the same factor. */
+  followOwnerZoom(owner: ChromiumRuntimePopupZoomOwner): void {
+    const key = ownerKey(owner);
+    const popups = [...this.#records].filter((record) =>
+      record.ownerKey === key && record.zoomTarget !== null);
+    if (popups.length === 0) return;
+    const snapshot = this.#input.runtimeSnapshot();
+    for (const record of popups) {
+      try {
+        const context = popupZoomContext(snapshot, record.admission!);
+        record.zoomTarget = effectiveZoom(context.base, context.windowFactor);
+        this.#projectZoom(record);
+      } catch {
+        // The owner's own zoom is committed; the next window zoom fence reads
+        // back a popup that is retiring or did not acknowledge this factor.
+      }
     }
   }
 

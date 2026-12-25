@@ -121,12 +121,18 @@ function fixture(options: Readonly<{
       setZoomFactor: vi.fn()
     }
   } as unknown as ChromiumRuntimeEffectExecutorInput;
+  const roles = new Map([[role.roleId, role]]);
+  const webSurfaces = new Map([[web.surfaceId, web]]);
   return {
     input: {
       ports,
-      roles: new Map([[role.roleId, role]]),
+      forgetRole: (record: ChromiumRuntimeRoleRecord) => { roles.delete(record.roleId); },
+      forgetWebSurface: (record: ChromiumRuntimeWebSurfaceRecord) => {
+        webSurfaces.delete(record.surfaceId);
+      },
+      roles,
       tabs: new Map([["tab-1", tab]]),
-      webSurfaces: new Map([[web.surfaceId, web]]),
+      webSurfaces,
       windows: new Map([["window-1", windowRecord]]),
       windowIds: ["window-1"]
     },

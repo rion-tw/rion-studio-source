@@ -1,6 +1,5 @@
 import { Loader2, LogIn, Upload } from "lucide-react";
-import { createPortal } from "react-dom";
-import { type JSX, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type JSX, useEffect, useMemo, useRef, useState } from "react";
 
 import type {
   ChromeProfileImportPreview,
@@ -12,10 +11,11 @@ import type {
 } from "../../../../shared/types";
 import type { Translator } from "../../i18n";
 import { useConfirmation } from "../../components/confirmation";
+import { ModalDialog } from "../../components/ModalDialog";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
-import { StatusCallout, Surface } from "../../components/ui/patterns";
+import { StatusCallout } from "../../components/ui/patterns";
 import { chromeImportFailureReason } from "./chromeProfileImportFailure";
 
 interface ChromeProfileImportFlowProps {
@@ -241,6 +241,11 @@ export function ChromeProfileImportFlow({
     }
   }
 
+  function closeConsent(): void {
+    setConsentOpen(false);
+    onClose?.();
+  }
+
   async function closePreview(): Promise<void> {
     const current = preview;
     if (busy) {
@@ -285,12 +290,12 @@ export function ChromeProfileImportFlow({
       ) : null}
 
       {consentOpen ? (
-        <Modal
+        <ModalDialog
           title={t("settings.chromeImportConsentTitle")}
           description={t("settings.chromeImportConsentDescription")}
           actions={(
             <>
-              <Button type="button" variant="outline" disabled={busy} onClick={() => { setConsentOpen(false); onClose?.(); }}>
+              <Button type="button" variant="outline" disabled={busy} onClick={closeConsent}>
                 {t("settings.importCancel")}
               </Button>
               <Button type="button" disabled={busy || !consentAccepted} onClick={() => void chooseChromeFolder()}>
@@ -299,6 +304,7 @@ export function ChromeProfileImportFlow({
               </Button>
             </>
           )}
+          onClose={busy ? undefined : closeConsent}
         >
           <label className="flex items-start gap-3 rounded-md border border-border/45 bg-background/25 p-3 text-xs leading-5 text-muted-foreground">
             <Checkbox
@@ -309,11 +315,11 @@ export function ChromeProfileImportFlow({
             />
             <span>{t("settings.chromeImportConsentCheckbox")}</span>
           </label>
-        </Modal>
+        </ModalDialog>
       ) : null}
 
       {preview ? (
-        <Modal
+        <ModalDialog
           title={t("settings.chromeImportTitle")}
           description={t("settings.chromeImportDescription")}
           wide
@@ -340,6 +346,7 @@ export function ChromeProfileImportFlow({
               ) : null}
             </>
           )}
+          onClose={busy ? undefined : () => void closePreview()}
         >
           {preview.sourceInUse ? (
             <StatusCallout className="items-center justify-between gap-3 p-3" tone="warning">
@@ -407,6 +414,7 @@ export function ChromeProfileImportFlow({
                       </label>
                       {selected && (matchingRoles.length > 0 || duplicateSelectedName) ? (
                         <select
+                          aria-label={`${profile.name} · ${t("settings.chromeImportConflictChoose")}`}
                           className="mt-3 h-9 w-full rounded-md border border-border/50 bg-background px-2 text-xs text-foreground"
                           value={decisions[profile.id] ?? ""}
                           disabled={busy}
@@ -415,7 +423,13 @@ export function ChromeProfileImportFlow({
                           <option value="">{t("settings.chromeImportConflictChoose")}</option>
                           <option value="copy">{t("settings.chromeImportCreateCopy")}</option>
                           {matchingRoles.map((role) => (
-                            <option key={role.id} value={`replace:${role.id}`}>
+                            <option
+                              key={role.id}
+                              value={`replace:${role.id}`}
+                              // Core rejects the whole import when two profiles replace one role.
+                              disabled={selectedProfiles.some((id) =>
+                                id !== profile.id && decisions[id] === `replace:${role.id}`)}
+                            >
                               {t("settings.chromeImportReplace").replace("{name}", () => role.name)}
                             </option>
                           ))}
@@ -427,52 +441,9 @@ export function ChromeProfileImportFlow({
               </div>
             </>
           )}
-        </Modal>
+        </ModalDialog>
       ) : null}
     </>
-  );
-}
-
-function Modal({
-  actions,
-  children,
-  description,
-  title,
-  wide = false
-}: {
-  actions?: ReactNode;
-  children: ReactNode;
-  description: string;
-  title: string;
-  wide?: boolean;
-}): JSX.Element {
-  const titleId = useId();
-  const descriptionId = useId();
-
-  return createPortal(
-    <div className="app-modal-backdrop app-no-drag fixed inset-0 z-[var(--layer-modal)] grid place-items-center p-5">
-      <Surface
-        className={`flex max-h-[calc(100vh-2.5rem)] w-full ${wide ? "max-w-[680px]" : "max-w-[520px]"} flex-col overflow-hidden`}
-        radius="lg"
-        variant="modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={descriptionId}
-      >
-        <div className="glass-divider border-b px-5 py-4">
-          <h2 id={titleId} className="text-heading font-semibold text-foreground">{title}</h2>
-          <p id={descriptionId} className="mt-1 text-xs leading-5 text-muted-foreground">{description}</p>
-        </div>
-        <div className="grid min-h-0 flex-1 gap-4 overflow-y-auto px-5 py-4">{children}</div>
-        {actions ? (
-          <div className="glass-divider flex shrink-0 justify-end gap-2 border-t px-5 py-4">
-            {actions}
-          </div>
-        ) : null}
-      </Surface>
-    </div>,
-    document.body
   );
 }
 
@@ -651,7 +622,7 @@ function unsupportedCount(value: ChromeProfileImportResult["items"][number]["uns
 }
 
 function chromeImportStatusClass(status: ChromeProfileImportResult["items"][number]["status"]): string {
-  if (status === "imported" || status === "alreadyAuthenticated") return "text-success";
+  if (status === "imported" || status === "alreadyAuthenticated") return "text-success-foreground";
   if (status === "cancelled" || status === "needsLogin") return "text-warning-foreground";
   return "text-destructive";
 }

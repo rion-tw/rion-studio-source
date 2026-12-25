@@ -28,6 +28,12 @@ fn enforce_retention_with_policy(
     }
 
     while size > retention.target_bytes {
+        // Every pass rebuilds the search index, so remove about the whole
+        // excess at once rather than one small batch per rebuild.
+        let entry_count: i64 = connection
+            .query_row("SELECT COUNT(*) FROM log_entries", [], |row| row.get(0))
+            .map_err(|error| CoreError::LogDatabase(error.to_string()))?;
+        let excess = entry_count.saturating_mul(size - retention.target_bytes) / size;
         let removed = connection
             .execute(
                 "DELETE FROM log_entries WHERE row_id IN (
@@ -42,7 +48,7 @@ fn enforce_retention_with_policy(
                    ORDER BY timestamp, row_id
                    LIMIT ?1
                  )",
-                params![retention.delete_batch_size as i64],
+                params![excess.max(retention.delete_batch_size as i64)],
             )
             .map_err(|error| CoreError::LogDatabase(error.to_string()))?;
         if removed == 0 {

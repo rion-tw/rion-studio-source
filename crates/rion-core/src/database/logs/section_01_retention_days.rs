@@ -252,19 +252,26 @@ fn run_worker(path: PathBuf, receiver: Receiver<Request>, ready: Sender<CoreResu
     };
     let mut pending = Vec::<LogEntry>::with_capacity(BATCH_MAX_ENTRIES);
     let mut pending_appends = Vec::<PendingAppend>::new();
-    let mut last_flush = Instant::now();
+    let mut batch_started = Instant::now();
     loop {
-        let timeout = BATCH_INTERVAL.saturating_sub(last_flush.elapsed());
-        let message = match receiver.recv_timeout(timeout) {
-            Ok(message) => message,
-            Err(RecvTimeoutError::Timeout) => {
-                let _ = flush_pending(&mut connection, &mut pending, &mut pending_appends);
-                last_flush = Instant::now();
-                continue;
-            }
-            Err(RecvTimeoutError::Disconnected) => {
-                let _ = flush_pending(&mut connection, &mut pending, &mut pending_appends);
-                break;
+        let message = if pending.is_empty() {
+            // Only a pending batch has a flush deadline; an idle worker sleeps
+            // until the next request.
+            let Ok(message) = receiver.recv() else { break };
+            batch_started = Instant::now();
+            message
+        } else {
+            let timeout = BATCH_INTERVAL.saturating_sub(batch_started.elapsed());
+            match receiver.recv_timeout(timeout) {
+                Ok(message) => message,
+                Err(RecvTimeoutError::Timeout) => {
+                    let _ = flush_pending(&mut connection, &mut pending, &mut pending_appends);
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    let _ = flush_pending(&mut connection, &mut pending, &mut pending_appends);
+                    break;
+                }
             }
         };
         match message {
@@ -280,32 +287,27 @@ fn run_worker(path: PathBuf, receiver: Receiver<Request>, ready: Sender<CoreResu
                     pending_appends.push(PendingAppend { accepted, response });
                     if urgent || pending.len() >= BATCH_MAX_ENTRIES {
                         let _ = flush_pending(&mut connection, &mut pending, &mut pending_appends);
-                        last_flush = Instant::now();
                     }
                 }
             }
             Request::Query(query, response) => {
                 let result = flush_pending(&mut connection, &mut pending, &mut pending_appends)
                     .and_then(|_| query_entries(&connection, &query));
-                last_flush = Instant::now();
                 let _ = response.send(result);
             }
             Request::ClearAndAppend(entries, response) => {
                 let result = flush_pending(&mut connection, &mut pending, &mut pending_appends)
                     .and_then(|_| clear_and_append_entries(&mut connection, &entries));
-                last_flush = Instant::now();
                 let _ = response.send(result);
             }
             Request::Status(response) => {
                 let result = flush_pending(&mut connection, &mut pending, &mut pending_appends)
                     .and_then(|_| read_status(&connection, &path));
-                last_flush = Instant::now();
                 let _ = response.send(result);
             }
             Request::ExportTo(path, response) => {
                 let result = flush_pending(&mut connection, &mut pending, &mut pending_appends)
                     .and_then(|_| export_jsonl_to(&connection, &path));
-                last_flush = Instant::now();
                 let _ = response.send(result);
             }
             Request::Shutdown(response) => {
@@ -520,6 +522,41 @@ fn insert_entry(connection: &Connection, entry: &LogEntry) -> CoreResult<usize> 
         .map_err(|error| CoreError::LogDatabase(error.to_string()))
 }
 
+/// Selected in the order `log_entry_from_row` reads.
+const LOG_ENTRY_COLUMNS: &str = "id, timestamp, level, source, event, message, session_id,
+     build_commit, application_version, runtime_contract_version, packaged,
+     context_json, error_json";
+
+fn log_entry_from_row(row: &rusqlite::Row<'_>) -> CoreResult<LogEntry> {
+    fn column<T: rusqlite::types::FromSql>(row: &rusqlite::Row<'_>, index: usize) -> CoreResult<T> {
+        row.get(index)
+            .map_err(|error| CoreError::LogDatabase(error.to_string()))
+    }
+    Ok(LogEntry {
+        id: column(row, 0)?,
+        timestamp: column(row, 1)?,
+        level: serde_json::from_value(Value::String(column(row, 2)?))
+            .map_err(|error| CoreError::LogDatabase(error.to_string()))?,
+        source: parse_stored_log_source(&column::<String>(row, 3)?)?,
+        event: column(row, 4)?,
+        message: column(row, 5)?,
+        session_id: column(row, 6)?,
+        build_commit: column(row, 7)?,
+        application_version: column(row, 8)?,
+        runtime_contract_version: column(row, 9)?,
+        packaged: column::<Option<i64>>(row, 10)?.map(|packaged| packaged != 0),
+        context: column::<Option<String>>(row, 11)?
+            .as_deref()
+            .map(parse_context_json)
+            .transpose()?,
+        error: column::<Option<String>>(row, 12)?
+            .as_deref()
+            .map(serde_json::from_str::<LogErrorDetails>)
+            .transpose()
+            .map_err(|error| CoreError::LogDatabase(error.to_string()))?,
+    })
+}
+
 fn query_entries(connection: &Connection, query: &LogQuery) -> CoreResult<LogPageRecord> {
     validate_query(query)?;
     let offset = query
@@ -598,73 +635,21 @@ fn query_entries(connection: &Connection, query: &LogQuery) -> CoreResult<LogPag
         format!("WHERE {}", conditions.join(" AND "))
     };
     let sql = format!(
-        "SELECT id, timestamp, level, source, event, message, session_id,
-                build_commit, application_version, runtime_contract_version, packaged,
-                context_json, error_json
-         FROM log_entries {where_clause}
+        "SELECT {LOG_ENTRY_COLUMNS} FROM log_entries {where_clause}
          ORDER BY timestamp DESC, id DESC LIMIT ?{limit_index} OFFSET ?{offset_index}"
     );
     let mut statement = connection
         .prepare(&sql)
         .map_err(|error| CoreError::LogDatabase(error.to_string()))?;
-    let rows = statement
-        .query_map(params_from_iter(values), |row| {
-            let context: Option<String> = row.get(11)?;
-            let error: Option<String> = row.get(12)?;
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, String>(4)?,
-                row.get::<_, String>(5)?,
-                row.get::<_, String>(6)?,
-                row.get::<_, Option<String>>(7)?,
-                row.get::<_, Option<String>>(8)?,
-                row.get::<_, Option<u32>>(9)?,
-                row.get::<_, Option<i64>>(10)?,
-                context,
-                error,
-            ))
-        })
+    let mut rows = statement
+        .query(params_from_iter(values))
         .map_err(|error| CoreError::LogDatabase(error.to_string()))?;
     let mut entries = Vec::new();
-    for row in rows {
-        let (
-            id,
-            timestamp,
-            level,
-            source,
-            event,
-            message,
-            session_id,
-            build_commit,
-            application_version,
-            runtime_contract_version,
-            packaged,
-            context,
-            error,
-        ) = row.map_err(|error| CoreError::LogDatabase(error.to_string()))?;
-        entries.push(LogEntry {
-            id,
-            timestamp,
-            level: serde_json::from_value(Value::String(level))
-                .map_err(|error| CoreError::LogDatabase(error.to_string()))?,
-            source: parse_stored_log_source(&source)?,
-            event,
-            message,
-            session_id,
-            build_commit,
-            application_version,
-            runtime_contract_version,
-            packaged: packaged.map(|packaged| packaged != 0),
-            context: context.as_deref().map(parse_context_json).transpose()?,
-            error: error
-                .as_deref()
-                .map(serde_json::from_str::<LogErrorDetails>)
-                .transpose()
-                .map_err(|error| CoreError::LogDatabase(error.to_string()))?,
-        });
+    while let Some(row) = rows
+        .next()
+        .map_err(|error| CoreError::LogDatabase(error.to_string()))?
+    {
+        entries.push(log_entry_from_row(row)?);
     }
     let has_more = entries.len() > limit as usize;
     entries.truncate(limit as usize);
@@ -760,69 +745,18 @@ fn export_jsonl_to(connection: &Connection, path: &Path) -> CoreResult<()> {
 
 fn write_jsonl(connection: &Connection, output: &mut impl Write) -> CoreResult<()> {
     let mut statement = connection
-        .prepare(
-            "SELECT id, timestamp, level, source, event, message, session_id,
-                    build_commit, application_version, runtime_contract_version, packaged,
-                    context_json, error_json
-             FROM log_entries ORDER BY timestamp, id",
-        )
+        .prepare(&format!(
+            "SELECT {LOG_ENTRY_COLUMNS} FROM log_entries ORDER BY timestamp, id"
+        ))
         .map_err(|error| CoreError::LogDatabase(error.to_string()))?;
-    let rows = statement
-        .query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, String>(4)?,
-                row.get::<_, String>(5)?,
-                row.get::<_, String>(6)?,
-                row.get::<_, Option<String>>(7)?,
-                row.get::<_, Option<String>>(8)?,
-                row.get::<_, Option<u32>>(9)?,
-                row.get::<_, Option<i64>>(10)?,
-                row.get::<_, Option<String>>(11)?,
-                row.get::<_, Option<String>>(12)?,
-            ))
-        })
+    let mut rows = statement
+        .query([])
         .map_err(|error| CoreError::LogDatabase(error.to_string()))?;
-    for row in rows {
-        let (
-            id,
-            timestamp,
-            level,
-            source,
-            event,
-            message,
-            session_id,
-            build_commit,
-            application_version,
-            runtime_contract_version,
-            packaged,
-            context,
-            error,
-        ) = row.map_err(|error| CoreError::LogDatabase(error.to_string()))?;
-        let entry = LogEntry {
-            id,
-            timestamp,
-            level: serde_json::from_value(Value::String(level))
-                .map_err(|error| CoreError::LogDatabase(error.to_string()))?,
-            source: parse_stored_log_source(&source)?,
-            event,
-            message,
-            session_id,
-            build_commit,
-            application_version,
-            runtime_contract_version,
-            packaged: packaged.map(|packaged| packaged != 0),
-            context: context.as_deref().map(parse_context_json).transpose()?,
-            error: error
-                .as_deref()
-                .map(serde_json::from_str::<LogErrorDetails>)
-                .transpose()
-                .map_err(|error| CoreError::LogDatabase(error.to_string()))?,
-        };
-        serde_json::to_writer(&mut *output, &entry)
+    while let Some(row) = rows
+        .next()
+        .map_err(|error| CoreError::LogDatabase(error.to_string()))?
+    {
+        serde_json::to_writer(&mut *output, &log_entry_from_row(row)?)
             .map_err(|error| CoreError::LogDatabase(error.to_string()))?;
         output
             .write_all(b"\n")

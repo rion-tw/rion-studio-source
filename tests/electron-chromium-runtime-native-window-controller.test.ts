@@ -78,7 +78,7 @@ function emptyWindowHarness(platform: "darwin" | "win32" = "darwin") {
   const logical = { ...appSnapshot().logicalWindows[0]!, activeTabId: undefined as string | undefined,
     tabs: [] as Array<{ id: string }> };
   const invoke = vi.fn(async (command: { type: string; presentation?: "normal" | "maximized" | "fullscreen" }) => {
-    if (command.type === "appSnapshot") return { logicalWindows: [logical] };
+    if (command.type === "runtimeTopologySnapshot") return { logicalWindows: [logical] };
     if (command.type !== "embeddedWindowPresentation") throw new Error("Unexpected command");
     native.windows[0]!.presentation = command.presentation!;
     native.windows[0]!.topologyRevision += 1;
@@ -106,6 +106,22 @@ describe("Core-owned native runtime-window controls", () => {
     await subject.toggleFullscreenForTarget(current());
     await subject.toggleFullscreenForTarget(current());
     expect(native.windows[0]!.presentation).toBe("normal");
+  });
+
+  it("keeps the entered presentation when leaving fullscreen has to be retried", async () => {
+    const { subject, invoke, native, logical, target } = emptyWindowHarness("win32");
+    native.windows[0]!.presentation = logical.presentation = "maximized";
+    const current = () => ({ ...target, topologyRevision: native.windows[0]!.topologyRevision });
+    await subject.toggleFullscreenForTarget(current());
+    // Core commits another revision before the native window follows it.
+    logical.revision += 1;
+    await expect(subject.toggleFullscreenForTarget(current())).rejects.toMatchObject({
+      code: "ELECTRON_RUNTIME_WINDOW_PRESENTATION_FENCE_STALE"
+    });
+    native.windows[0]!.topologyRevision = logical.revision;
+    await subject.toggleFullscreenForTarget(current());
+    expect(invoke.mock.calls.map(([command]) => command.presentation).filter(Boolean))
+      .toEqual(["fullscreen", "maximized"]);
   });
 
   it.each(["darwin", "win32"] as const)("allows the exact empty %s window fullscreen target through Core and its terminal readback", async platform => {
@@ -155,7 +171,7 @@ describe("Core-owned native runtime-window controls", () => {
         const original = invoke.getMockImplementation()!;
         invoke.mockImplementation(async command => {
           const result = await original(command);
-          if ((boundary === "snapshot" && command.type === "appSnapshot") ||
+          if ((boundary === "snapshot" && command.type === "runtimeTopologySnapshot") ||
               (boundary === "acknowledgement" && command.type === "embeddedWindowPresentation")) mutate();
           return result;
         });
@@ -284,7 +300,7 @@ describe("Core-owned native runtime-window controls", () => {
 
   it("awaits the exact Core presentation terminal result", async () => {
     const invoke = vi.fn(async (command: { type: string }) => {
-      if (command.type === "appSnapshot") return appSnapshot();
+      if (command.type === "runtimeTopologySnapshot") return appSnapshot();
       if (command.type === "embeddedWindowPresentation") {
         return { status: "failed" };
       }
@@ -311,7 +327,7 @@ describe("Core-owned native runtime-window controls", () => {
   });
 
   it.each(["normal", "maximized", "fullscreen"] as const)("routes the fullscreen toolbar control through Core from %s", async presentation => {
-    const invoke = vi.fn(async (command: { type: string }) => command.type === "appSnapshot"
+    const invoke = vi.fn(async (command: { type: string }) => command.type === "runtimeTopologySnapshot"
       ? appSnapshot(presentation) : { status: "applied" });
     const subject = new ChromiumRuntimeNativeWindowController({
       backend: { execute: vi.fn() } as never, core: { invoke } as never,
@@ -340,6 +356,32 @@ describe("Core-owned native runtime-window controls", () => {
     expect(invoke).toHaveBeenCalledOnce();
   });
 
+  it("applies every zoom press queued behind the revision of the previous one", async () => {
+    let snapshot = explicitNativeSnapshot(true);
+    const invoke = vi.fn(async (command: Record<string, unknown>) => {
+      const window = snapshot.windows[0]!;
+      expect(command.topologyRevision).toBe(window.topologyRevision);
+      const previousZoomFactor = window.windowZoomFactor ?? 1;
+      const nextZoomFactor = previousZoomFactor + 0.05;
+      const topologyRevision = window.topologyRevision + 1;
+      snapshot = { ...snapshot, windows: [{ ...window, topologyRevision, windowZoomFactor: nextZoomFactor }] };
+      return { ...command, sourceTopologyRevision: window.topologyRevision, topologyRevision,
+        previousZoomFactor, nextZoomFactor, status: "applied" };
+    });
+    const subject = new ChromiumRuntimeNativeWindowController({
+      backend: { execute: vi.fn() } as never,
+      core: { invoke } as never,
+      platform: "win32",
+      readNativeSnapshot: () => snapshot
+    });
+    // Both presses capture the window before the first zoom commits.
+    const receipts = await Promise.all([
+      subject.zoomRuntimeWindow(explicitTarget, "in"),
+      subject.zoomRuntimeWindow(explicitTarget, "in")
+    ]);
+    expect(receipts.map((receipt) => receipt.nextZoomFactor)).toEqual([1.05, 1.1]);
+  });
+
   it("revalidates focus after a queued zoom capture", async () => {
     let focused = true;
     const invoke = vi.fn();
@@ -360,7 +402,7 @@ describe("Core-owned native runtime-window controls", () => {
 
   it("rejects a blurred Win32 fullscreen target now that no owner admits one", async () => {
     const invoke = vi.fn(async (command: { type: string }) => {
-      if (command.type === "appSnapshot") return appSnapshot();
+      if (command.type === "runtimeTopologySnapshot") return appSnapshot();
       throw new Error(`Unexpected command ${command.type}`);
     });
     const subject = new ChromiumRuntimeNativeWindowController({

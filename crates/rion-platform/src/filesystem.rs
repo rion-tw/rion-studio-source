@@ -350,6 +350,25 @@ pub fn atomic_replace_file(source: &Path, destination: &Path) -> Result<(), Plat
     .map_err(|error| PlatformError::Operation(format!("atomic file replacement failed: {error}")))
 }
 
+/// Returns the name prefix for this process's staging directories in `parent`,
+/// after removing the ones an earlier process left there when it was killed.
+/// Callers hold the data directory's instance lock, so a staging directory
+/// that does not carry this process's ID has no live owner.
+pub fn claim_staging_prefix(parent: &Path, prefix: &str) -> String {
+    let owned = format!("{prefix}{}-", std::process::id());
+    for entry in std::fs::read_dir(parent).into_iter().flatten().flatten() {
+        let abandoned = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with(prefix) && !name.starts_with(&owned));
+        if abandoned && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            // Reclaiming space must not fail the installation that asked.
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+    owned
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

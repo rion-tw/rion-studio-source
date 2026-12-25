@@ -58,8 +58,9 @@ export async function loadChromiumWorkspaceSlots(
         tab.slotLoads!.set(slot.slotId, record);
         const loadingWindow = input.windowForTab(tab);
         const loadingBounds = await input.ports.layout.resolveRoleBounds(tab.specification, loadingWindow.host);
-        if (loadSignal.aborted || input.tabs.get(tabId) !== tab || input.windowForTab(tab) !== loadingWindow) return;
-        projectWorkspaceSlotLoads(tab, loadingWindow, loadingBounds);
+        if (loadSignal.aborted || input.tabs.get(tabId) !== tab) return;
+        // A committed move already projected this loading slot onto its new host.
+        if (input.windowForTab(tab) === loadingWindow) projectWorkspaceSlotLoads(tab, loadingWindow, loadingBounds);
         let phase: "ready" | "failed" = "ready";
         let retryable = false;
         let errorCode: string | undefined;

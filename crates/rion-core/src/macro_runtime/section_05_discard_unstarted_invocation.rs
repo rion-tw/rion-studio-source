@@ -233,52 +233,21 @@ fn cancel_owned_children(shared: &Arc<Shared>, control: &Arc<InvocationControl>)
     let _ = cancel_and_wait_all(&child_controls);
 }
 
-fn add_running_statuses(
-    shared: &Arc<Shared>,
-    context: &ExecutionContext,
-    macro_id: &str,
-    roles: &[String],
-) {
-    let now = Utc::now().to_rfc3339();
-    if let Ok(mut inner) = shared.inner.lock() {
-        for role_id in roles {
-            inner.statuses.insert(
-                status_key(&context.control.id, role_id, macro_id),
-                MacroRunStatus {
-                    role_id: role_id.clone(),
-                    macro_id: macro_id.to_owned(),
-                    state: "running".to_owned(),
-                    iteration: Some(0),
-                    last_click: None,
-                    started_at: now.clone(),
-                    updated_at: now.clone(),
-                    error: None,
-                },
-            );
-        }
-    }
-    emit_statuses(shared, true);
-}
-
 fn update_iteration(
     shared: &Arc<Shared>,
     context: &ExecutionContext,
     macro_id: &str,
-    roles: &[String],
+    role_id: &str,
     iteration: u32,
 ) {
-    let now = Utc::now().to_rfc3339();
-    if let Ok(mut inner) = shared.inner.lock() {
-        for role_id in roles {
-            if let Some(status) =
-                inner
-                    .statuses
-                    .get_mut(&status_key(&context.control.id, role_id, macro_id))
-            {
-                status.iteration = Some(iteration);
-                status.updated_at = now.clone();
-            }
-        }
+    if let Ok(mut inner) = shared.inner.lock()
+        && let Some(status) =
+            inner
+                .statuses
+                .get_mut(&status_key(&context.control.id, role_id, macro_id))
+    {
+        status.iteration = Some(iteration);
+        status.updated_at = Utc::now().to_rfc3339();
     }
     emit_presentation_statuses(shared);
 }
@@ -308,28 +277,27 @@ fn mark_click(
     emit_presentation_statuses(shared);
 }
 
-fn remove_macro_statuses(shared: &Arc<Shared>, invocation_id: &str, macro_id: &str) {
-    if let Ok(mut inner) = shared.inner.lock() {
-        let prefix = format!("{invocation_id}|");
-        inner
-            .statuses
-            .retain(|key, status| !(key.starts_with(&prefix) && status.macro_id == macro_id));
-    }
-    emit_statuses(shared, true);
-}
-
-fn emit_statuses(shared: &Arc<Shared>, reliable: bool) {
-    let mut statuses = shared
+fn emit_statuses(shared: &Shared, reliable: bool) {
+    // Every event carries the complete list. Reading and publishing it under
+    // one guard keeps a stale list from being published after a newer one.
+    let _emission = shared.status_emission.lock();
+    let statuses = shared
         .inner
         .lock()
-        .map(|inner| inner.statuses.values().cloned().collect::<Vec<_>>())
+        .map(|inner| sorted_statuses(&inner))
         .unwrap_or_default();
+    (shared.events)(vec![CoreEvent::MacroStatuses { reliable, statuses }]);
+}
+
+fn sorted_statuses(inner: &Inner) -> Vec<MacroRunStatus> {
+    let mut statuses = inner.statuses.values().cloned().collect::<Vec<_>>();
     statuses.sort_by(|left, right| {
         left.started_at
             .cmp(&right.started_at)
             .then_with(|| left.role_id.cmp(&right.role_id))
+            .then_with(|| left.macro_id.cmp(&right.macro_id))
     });
-    (shared.events)(vec![CoreEvent::MacroStatuses { reliable, statuses }]);
+    statuses
 }
 
 fn emit_presentation_statuses(shared: &Arc<Shared>) {
@@ -351,18 +319,9 @@ fn emit_presentation_statuses(shared: &Arc<Shared>) {
     }
 }
 
-fn macro_run_lock(shared: &Arc<Shared>, macro_id: &str) -> CoreResult<Arc<Mutex<()>>> {
-    let mut locks = shared
-        .macro_run_locks
-        .lock()
-        .map_err(|_| CoreError::Internal("macro run lock registry poisoned".to_owned()))?;
-    locks.retain(|_, lock| lock.strong_count() > 0);
-    if let Some(lock) = locks.get(macro_id).and_then(Weak::upgrade) {
-        return Ok(lock);
-    }
-    let lock = Arc::new(Mutex::new(()));
-    locks.insert(macro_id.to_owned(), Arc::downgrade(&lock));
-    Ok(lock)
+fn macro_run_lock(shared: &Shared, macro_id: &str) -> CoreResult<Arc<Mutex<()>>> {
+    keyed_lock(&shared.macro_run_locks, macro_id)
+        .ok_or_else(|| CoreError::Internal("macro run lock registry poisoned".to_owned()))
 }
 
 fn cancel_control(control: &InvocationControl) {
@@ -521,7 +480,6 @@ fn validate_start_request(request: &MacroStartRequest) -> CoreResult<()> {
             "macro start request exceeds runtime limits".to_owned(),
         ));
     }
-    let mut ids = HashSet::new();
     for definition in &request.macros {
         let shortcut_source_role_ids = crate::domain::macro_shortcut_source_role_ids(
             &definition.shortcut_source_scope,
@@ -529,7 +487,6 @@ fn validate_start_request(request: &MacroStartRequest) -> CoreResult<()> {
         );
         if definition.id.trim().is_empty()
             || definition.name.trim().is_empty()
-            || !ids.insert(definition.id.clone())
             || definition.steps.len() > 100
             || definition.role_ids.iter().any(|id| id.trim().is_empty())
             || shortcut_source_role_ids
@@ -549,52 +506,12 @@ fn validate_start_request(request: &MacroStartRequest) -> CoreResult<()> {
             ));
         }
     }
-    validate_macro_dependencies(&request.macros)
-}
-
-fn validate_macro_dependencies(macros: &[MacroDefinition]) -> CoreResult<()> {
-    let by_id = macros
-        .iter()
-        .map(|definition| (definition.id.as_str(), definition))
-        .collect::<HashMap<_, _>>();
-    fn visit<'a>(
-        id: &'a str,
-        by_id: &HashMap<&'a str, &'a MacroDefinition>,
-        visiting: &mut HashSet<&'a str>,
-        visited: &mut HashSet<&'a str>,
-    ) -> CoreResult<()> {
-        if visited.contains(id) {
-            return Ok(());
-        }
-        if !visiting.insert(id) {
-            return Err(CoreError::InvalidInput(
-                "macro dependency cycle detected".to_owned(),
-            ));
-        }
-        let definition = by_id
-            .get(id)
-            .ok_or_else(|| CoreError::InvalidInput("macro dependency is missing".to_owned()))?;
-        for dependency in definition.steps.iter().filter_map(|step| match step {
-            MacroStepDefinition::Macro { macro_id, .. } => Some(macro_id.as_str()),
-            _ => None,
-        }) {
-            if !by_id.contains_key(dependency) {
-                return Err(CoreError::InvalidInput(
-                    "macro dependency is missing".to_owned(),
-                ));
-            }
-            visit(dependency, by_id, visiting, visited)?;
-        }
-        visiting.remove(id);
-        visited.insert(id);
-        Ok(())
-    }
-    let mut visiting = HashSet::new();
-    let mut visited = HashSet::new();
-    for id in by_id.keys().copied() {
-        visit(id, &by_id, &mut visiting, &mut visited)?;
-    }
-    Ok(())
+    crate::macro_graph::validate_macro_steps_graph(
+        request
+            .macros
+            .iter()
+            .map(|definition| (definition.id.as_str(), definition.steps.as_slice())),
+    )
 }
 
 pub(crate) fn validate_shortcut_cycle_id(shortcut_cycle_id: &str) -> CoreResult<()> {

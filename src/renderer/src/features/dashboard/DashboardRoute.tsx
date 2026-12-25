@@ -647,6 +647,10 @@ function getMacroStatusLabel(item: DashboardMacroItem, t: Translator): string {
     return t("dashboard.macro.runningRoles").replace("{count}", String(item.runningCount));
   }
 
+  if (item.action.isStopping) {
+    return t("dashboard.status.stopping");
+  }
+
   if (item.action.disabledReason === "noRoles") {
     return t("dashboard.status.notConfigured");
   }
@@ -660,11 +664,11 @@ function getMacroStatusLabel(item: DashboardMacroItem, t: Translator): string {
   }
 
   if (item.action.disabledReason === "automationUnavailable") {
-    return t("macros.automationUnavailable");
+    return t("macros.status.automationUnavailable");
   }
 
   if (item.action.disabledReason === "roleRestartRequired") {
-    return t("macros.roleRestartRequired");
+    return t("macros.status.roleRestartRequired");
   }
 
   if (item.action.disabledReason === "runtimeNotActive") {

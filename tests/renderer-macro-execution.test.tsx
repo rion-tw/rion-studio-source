@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MacroExecutionFields } from "../src/renderer/src/features/macros/MacroExecutionFields";
 import { useMacroSourcePicker } from "../src/renderer/src/features/macros/useMacroSourcePicker";
 import { createEmptyMacroForm, createMacroFormState } from "../src/renderer/src/features/macros/macroUtils";
-import { getMacroListGroups } from "../src/renderer/src/features/macros/macroListUtils";
+import { getMacroListGroups, getMacroListItems } from "../src/renderer/src/features/macros/macroListUtils";
 import { createMacroListRunActionState } from "../src/renderer/src/features/macros/MacroListControls";
 import { allowsMacroChainSource, sourceRoleDependencies } from "../src/shared/macroExecution";
 import { macroShortcutSourcesOverlap } from "../src/shared/macroShortcuts";
@@ -44,7 +44,7 @@ describe.each(["mac", "win"])("macro execution on %s", (platform) => {
 
   it("uses a separate dynamic group and permits new roles without changing the macro", () => {
     const options = { macros: [dynamic], roles: [role], query: "", roleFilterId: "future-role", sort: { key: "name" as const, direction: "asc" as const }, t };
-    expect(getMacroListGroups(options)[0].key).toBe("source_role");
+    expect(getMacroListGroups(getMacroListItems(options), options.roles)[0].key).toBe("source_role");
     const state = createMacroListRunActionState({ macro: dynamic, macroStatusByRun: new Map(), statusByRole: new Map([["a", { roleId: "a", state: "running", automationState: "ready" }]]), busyMacroIds: new Set(), busyRunKeys: new Set(), hasUnassignedDependency: false });
     expect(state.canStart).toBe(true);
   });

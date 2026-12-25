@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use crate::{Platform, PlatformError};
 
 pub struct CookieDecryptor {
@@ -11,28 +9,7 @@ pub struct CookieDecryptor {
 }
 
 impl CookieDecryptor {
-    pub fn chrome(
-        platform: Platform,
-        local_state_path: Option<&Path>,
-        encrypted_sample: &[u8],
-    ) -> Result<Self, PlatformError> {
-        let local_state = local_state_path
-            .filter(|path| path.is_file())
-            .map(std::fs::read)
-            .transpose()
-            .map_err(|error| PlatformError::Operation(error.to_string()))?;
-        Self::chrome_from_local_state(platform, local_state.as_deref(), encrypted_sample)
-    }
-
     pub fn chrome_from_local_state(
-        platform: Platform,
-        local_state: Option<&[u8]>,
-        encrypted_sample: &[u8],
-    ) -> Result<Self, PlatformError> {
-        Self::new(platform, local_state, encrypted_sample)
-    }
-
-    fn new(
         platform: Platform,
         local_state: Option<&[u8]>,
         encrypted_sample: &[u8],
@@ -111,14 +88,6 @@ impl CookieDecryptor {
             }
         }
     }
-}
-
-pub fn decrypt_chrome_cookie(
-    platform: Platform,
-    encrypted_value: &[u8],
-    local_state_path: Option<&Path>,
-) -> Result<Vec<u8>, PlatformError> {
-    CookieDecryptor::chrome(platform, local_state_path, encrypted_value)?.decrypt(encrypted_value)
 }
 
 fn reject_app_bound_cookie(encrypted_value: &[u8]) -> Result<(), PlatformError> {
@@ -293,11 +262,7 @@ pub fn decrypt_windows_aes_gcm_payload(
 
 #[cfg(windows)]
 fn crypt_unprotect(value: &[u8]) -> Result<Vec<u8>, PlatformError> {
-    use std::slice;
-    use windows::Win32::{
-        Foundation::{HLOCAL, LocalFree},
-        Security::Cryptography::{CRYPT_INTEGER_BLOB, CryptUnprotectData},
-    };
+    use windows::Win32::Security::Cryptography::{CRYPT_INTEGER_BLOB, CryptUnprotectData};
 
     let mut input_bytes = value.to_vec();
     let input = CRYPT_INTEGER_BLOB {
@@ -311,16 +276,7 @@ fn crypt_unprotect(value: &[u8]) -> Result<Vec<u8>, PlatformError> {
         CryptUnprotectData(&raw const input, None, None, None, None, 0, &raw mut output)
             .map_err(|error| PlatformError::Operation(error.to_string()))?;
     }
-    let result = if output.pbData.is_null() || output.cbData == 0 {
-        Vec::new()
-    } else {
-        unsafe { slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec()
-    };
-    if !output.pbData.is_null() {
-        unsafe {
-            let _ = LocalFree(Some(HLOCAL(output.pbData.cast())));
-        }
-    }
+    let result = crate::protected_data::take_dpapi_output(output, true);
     if result.is_empty() {
         Err(PlatformError::Operation(
             "Windows DPAPI returned no data".to_owned(),

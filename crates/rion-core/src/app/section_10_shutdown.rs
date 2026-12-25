@@ -308,6 +308,25 @@ impl AppCore {
             native_runtime.collection_error_codes.push("ELECTRON_RUNTIME_EVIDENCE_INVALID".to_owned());
             native_runtime.snapshot_complete = false;
         }
+        // The kernel is the only owner of its audit; the shell cannot report it.
+        match self.browser_runtime.audit() {
+            Ok(audit) => {
+                native_runtime.runtime_kernel_revision = Some(audit.revision);
+                native_runtime.runtime_kernel_logical_surface_count =
+                    u32::try_from(audit.logical_surface_count).ok();
+                native_runtime.runtime_kernel_pending_operation_count =
+                    u32::try_from(audit.pending_operation_count).ok();
+                native_runtime.runtime_kernel_tombstone_count =
+                    u32::try_from(audit.tombstone_count).ok();
+                native_runtime.recent_runtime_kernel_operations = audit.trace;
+            }
+            Err(_) => {
+                native_runtime
+                    .collection_error_codes
+                    .push("ELECTRON_RUNTIME_KERNEL_DIAGNOSTICS_UNAVAILABLE".to_owned());
+                native_runtime.snapshot_complete = false;
+            }
+        }
         let mut browser_engines = json!({
             "activeRoles": browser_role_statuses,
             "activeWorkspaces": browser_workspace_statuses,
@@ -866,9 +885,16 @@ fn recover_operation_journals(
                         &journal.id,
                     )?;
                 }
+                // The deletion is already committed, so a directory another
+                // process still locks only postpones its cleanup to the next
+                // start. It must not keep the application from starting.
                 "committed" => {
-                    crate::role_browser_data::discard_quarantine(user_data_dir, &journal.id)?;
-                    crate::role_browser_data::remove(user_data_dir, role_id)?;
+                    if crate::role_browser_data::discard_quarantine(user_data_dir, &journal.id)
+                        .and_then(|()| crate::role_browser_data::remove(user_data_dir, role_id))
+                        .is_err()
+                    {
+                        continue;
+                    }
                 }
                 phase => {
                     return Err(CoreError::Migration(format!(
@@ -928,7 +954,11 @@ fn recover_operation_journals(
                     )?;
                 }
                 "committed" => {
-                    crate::role_browser_data::discard_quarantine(user_data_dir, &journal.id)?;
+                    if crate::role_browser_data::discard_quarantine(user_data_dir, &journal.id)
+                        .is_err()
+                    {
+                        continue;
+                    }
                 }
                 phase => {
                     return Err(CoreError::Migration(format!(

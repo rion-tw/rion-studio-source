@@ -34,7 +34,8 @@ const groups = {
 const spotlightMarker = ".metadata_never_index";
 const spotlightExclusions = ["target", ".desktop-e2e-artifacts"];
 
-const argumentsList = process.argv.slice(2);
+// `pnpm run clean:rust -- --delete` reaches this script with the separator included.
+const argumentsList = process.argv.slice(2).filter((argument) => argument !== "--");
 const unknown = argumentsList.filter((argument) =>
   argument !== "--delete" && !Object.keys(groups).includes(argument.replace(/^--/u, "")));
 if (unknown.length > 0) {

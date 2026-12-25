@@ -2,7 +2,7 @@
 
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import GamesRoute from "../src/renderer/src/features/games/GamesRoute";
 import { ConfirmationProvider } from "../src/renderer/src/components/ConfirmationDialog";
@@ -20,6 +20,12 @@ const emptyRuntime: EmbeddedRuntimeState = {
   windows: [],
   tabs: []
 };
+
+// jsdom does not implement modal dialogs.
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = function showModal(): void { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function close(): void { this.removeAttribute("open"); };
+});
 
 afterEach(cleanup);
 
@@ -58,7 +64,6 @@ describe("create controls at the end of lists", () => {
         games={[]}
         gameWindows={[]}
         isReordering={false}
-        language="en"
         roleStats={{ total: 1, running: 0, stopped: 1 }}
         roles={[role()]}
         runtime={emptyRuntime}
@@ -100,7 +105,6 @@ describe("create controls at the end of lists", () => {
           games={[game()]}
           gameWindows={[]}
           isReordering={false}
-          language="en"
           roleStats={{ total: 1, running: 0, stopped: 1 }}
           roles={[role()]}
           runtime={emptyRuntime}
@@ -126,7 +130,7 @@ describe("create controls at the end of lists", () => {
 
     await user.click(screen.getByRole("button", { name: "Import from Chrome" }));
     await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
-    expect(screen.getByRole("dialog").parentElement?.parentElement).toBe(document.body);
+    expect(screen.getByRole("dialog").parentElement).toBe(document.body);
   });
 
   it("appends a create card after workspace cards", async () => {

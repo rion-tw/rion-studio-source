@@ -11,6 +11,7 @@ include!("macro_runtime/section_06_input_recovery.rs");
 include!("macro_runtime/section_07_application_lifecycle.rs");
 include!("macro_runtime/section_08_managed_shortcut.rs");
 include!("macro_runtime/section_09_held_key_continuity.rs");
+include!("macro_runtime/section_10_input_sequence.rs");
 
 #[cfg(test)]
 mod tests;

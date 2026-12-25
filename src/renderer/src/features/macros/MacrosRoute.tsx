@@ -161,12 +161,11 @@ function MacrosRoute({
     ])),
     [busyMacroIds, busyRunKeys, macroStatusByRun, macros, runtimeInputAvailable, statusByRole, unassignedWorkflowMacroIds]
   );
-  const listOptions = useMemo(
-    () => ({ macros, query, roleFilterId, roles, sort, t }),
+  const filteredMacros = useMemo(
+    () => getMacroListItems({ macros, query, roleFilterId, roles, sort, t }),
     [macros, query, roleFilterId, roles, sort, t]
   );
-  const filteredMacros = useMemo(() => getMacroListItems(listOptions), [listOptions]);
-  const groups = useMemo(() => getMacroListGroups(listOptions), [listOptions]);
+  const groups = useMemo(() => getMacroListGroups(filteredMacros, roles), [filteredMacros, roles]);
   const forceGroupsExpanded = query.trim().length > 0 || roleFilterId.length > 0;
   const visibleMacros = useMemo(
     () => viewMode === "flat"
@@ -394,21 +393,23 @@ function MacrosRoute({
               )) : (
                 <tbody className="divide-y divide-border/45">
                 {filteredMacros.map((macro) => (
-                  <MacroRowFromState
+                  <MacroListRow
                     key={macro.id}
                     busyMacroIds={busyMacroIds}
+                    isSelected={selection.isSelected(macro.id)}
                     macro={macro}
                     macroNameById={macroNameById}
                     macroStatusByRun={macroStatusByRun}
+                    registerItem={selection.registerItem}
                     roleById={roleById}
                     runState={runStateByMacroId.get(macro.id)!}
-                    selection={selection}
                     showExecutionRoles
                     statusByRole={statusByRole}
                     t={t}
                     onCopyMacro={onCopyMacro}
                     onDeleteMacro={onDeleteMacro}
                     onEditMacro={onEditMacro}
+                    onSelectionClick={selection.handleItemClick}
                     onSetMacroEnabled={onSetMacroEnabled}
                     onStartMacro={onStartMacro}
                     onStopMacro={onStopMacro}
@@ -611,21 +612,23 @@ function MacroGroup({
       {expanded ? (
         <>
           {group.macros.map((macro) => (
-            <MacroRowFromState
+            <MacroListRow
               key={macro.id}
               busyMacroIds={busyMacroIds}
+              isSelected={selection.isSelected(macro.id)}
               macro={macro}
               macroNameById={macroNameById}
               macroStatusByRun={macroStatusByRun}
+              registerItem={selection.registerItem}
               roleById={roleById}
               runState={runStateByMacroId.get(macro.id)!}
-              selection={selection}
               showExecutionRoles={false}
               statusByRole={statusByRole}
               t={t}
               onCopyMacro={onCopyMacro}
               onDeleteMacro={onDeleteMacro}
               onEditMacro={onEditMacro}
+              onSelectionClick={selection.handleItemClick}
               onSetMacroEnabled={onSetMacroEnabled}
               onStartMacro={onStartMacro}
               onStopMacro={onStopMacro}
@@ -634,65 +637,6 @@ function MacroGroup({
         </>
       ) : null}
     </tbody>
-  );
-}
-
-function MacroRowFromState({
-  busyMacroIds,
-  macro,
-  macroNameById,
-  macroStatusByRun,
-  roleById,
-  runState,
-  selection,
-  showExecutionRoles,
-  statusByRole,
-  t,
-  onCopyMacro,
-  onDeleteMacro,
-  onEditMacro,
-  onSetMacroEnabled,
-  onStartMacro,
-  onStopMacro
-}: {
-  busyMacroIds: ReadonlySet<string>;
-  macro: Macro;
-  macroNameById: Map<string, string>;
-  macroStatusByRun: Map<string, MacroRunStatus>;
-  roleById: Map<string, Role>;
-  runState: MacroListRunActionState;
-  selection: MacroSelectionApi;
-  showExecutionRoles: boolean;
-  statusByRole: Map<string, RoleStatus>;
-  t: Translator;
-  onCopyMacro: (macro: Macro) => void;
-  onDeleteMacro: (macro: Macro) => void;
-  onEditMacro: (macro: Macro) => void;
-  onSetMacroEnabled?: (macro: Macro, enabled: boolean) => void;
-  onStartMacro: (macroId: string) => void;
-  onStopMacro: (macroId: string) => void;
-}): JSX.Element {
-  return (
-    <MacroListRow
-      busyMacroIds={busyMacroIds}
-      isSelected={selection.isSelected(macro.id)}
-      macro={macro}
-      macroNameById={macroNameById}
-      macroStatusByRun={macroStatusByRun}
-      roleById={roleById}
-      runState={runState}
-      selectionRef={selection.registerItem(macro.id)}
-      showExecutionRoles={showExecutionRoles}
-      statusByRole={statusByRole}
-      t={t}
-      onCopy={() => onCopyMacro(macro)}
-      onDelete={() => onDeleteMacro(macro)}
-      onEdit={() => onEditMacro(macro)}
-      onSelectionClick={(event) => selection.handleItemClick(event, macro.id)}
-      onSetEnabled={onSetMacroEnabled ? (enabled) => onSetMacroEnabled(macro, enabled) : undefined}
-      onStartMacro={onStartMacro}
-      onStopMacro={onStopMacro}
-    />
   );
 }
 

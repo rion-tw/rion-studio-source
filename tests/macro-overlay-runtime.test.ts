@@ -781,7 +781,7 @@ describe("shell-neutral macro overlay runtime", () => {
     expect(root?.querySelector(".active-badge-name")?.textContent).toBe("點擊循環");
     expect(root?.querySelector(".click-marker")?.classList.contains("is-click-flash")).toBe(true);
     expect(root?.querySelector(".trigger")?.getAttribute("title"))
-      .toBe("開啟 Rion Studio 巨集 (Ctrl+Shift+M)");
+      .toBe("開啟 Rion Studio 巨集 (Ctrl+Shift+M)\n拖曳可移動位置");
 
     root?.querySelector<HTMLElement>(".trigger")?.click();
     await vi.waitFor(() => expect(requests.some((request) => request.type === "open")).toBe(true));

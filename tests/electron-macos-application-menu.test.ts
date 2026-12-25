@@ -62,7 +62,8 @@ describe("macOS native application menu", () => {
       "Command+Plus",
       "Command+-",
       null,
-      "Control+Command+F"
+      "Control+Command+F",
+      "Command+="
     ]);
     expect(fullscreen).toMatchObject({
       accelerator: "Control+Command+F",
@@ -93,6 +94,11 @@ describe("macOS native application menu", () => {
       ["quitApplication", undefined]
     ]);
     expect(executeQuickAccess).toHaveBeenCalledWith(focusedWindow);
+    const unshiftedZoomIn = viewItems[7] as MenuItemConstructorOptions;
+    expect(unshiftedZoomIn.visible).toBe(false);
+    executeShortcut.mockClear();
+    unshiftedZoomIn.click!({} as never, focusedWindow as never, {} as never);
+    expect(executeShortcut.mock.calls).toEqual([["zoomIn", focusedWindow]]);
     expect(setApplicationMenu).toHaveBeenCalledWith(nativeMenu);
   });
 });

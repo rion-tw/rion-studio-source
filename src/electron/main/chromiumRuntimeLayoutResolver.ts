@@ -153,6 +153,11 @@ function dividerInputs(dividers: WorkspaceDividerDescriptor[]) {
 /** Keeps layout authority in Rust while Electron supplies live native bounds. */
 export class ChromiumRuntimeLayoutResolver implements ChromiumRuntimeLayoutPort {
   readonly #core: ChromiumRuntimeLayoutCorePort;
+  // Dividers depend only on the slots, and every slot change replaces the array,
+  // so a live resize asks Core only for the new geometry.
+  readonly #dividers = new WeakMap<
+    EmbeddedTabEffectRecord["slots"], WorkspaceDividerDescriptor[]
+  >();
 
   constructor(core: ChromiumRuntimeLayoutCorePort) {
     this.#core = core;
@@ -187,10 +192,11 @@ export class ChromiumRuntimeLayoutResolver implements ChromiumRuntimeLayoutPort 
       roleId: slot.role.id,
       rect: slot.rect
     }));
-    const dividers = await this.#core.invoke({
+    const dividers = this.#dividers.get(tab.slots) ?? await this.#core.invoke({
       type: "layoutCreateDividers",
       roles
     });
+    this.#dividers.set(tab.slots, dividers);
     const output = await this.#core.invoke({
       type: "layoutResolve",
       input: {

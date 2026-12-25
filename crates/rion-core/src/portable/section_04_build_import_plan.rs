@@ -109,17 +109,6 @@ fn build_import_plan(
                     Some(missing),
                 ));
             }
-            let slot_count = template_slot_count(&workspace.template)?;
-            if workspace
-                .slots
-                .iter()
-                .skip(slot_count)
-                .any(|slot| slot.role_id.is_some())
-            {
-                return Err(invalid(
-                    "portable workspace assigns a role outside its template",
-                ));
-            }
             let identity = normalize_name_key(&workspace.name);
             let duplicate = !seen_keys.insert(identity.clone());
             let existing_index = (!duplicate)
@@ -144,53 +133,24 @@ fn build_import_plan(
                 ));
             }
             let existing = existing_index.map(|index| snapshot.launch_workspaces[index].clone());
-            let defaults = default_rects(&workspace.template)?;
-            let source_rects = workspace
-                .slots
-                .iter()
-                .take(slot_count)
-                .map(|slot| LayoutRect {
-                    x: slot.rect.x,
-                    y: slot.rect.y,
-                    width: slot.rect.width,
-                    height: slot.rect.height,
-                })
-                .collect::<Vec<_>>();
-            let repaired_rects = normalize_rect_edges(&source_rects);
-            let slots = defaults
-                .into_iter()
-                .enumerate()
-                .map(|(index, default_rect)| {
-                    let source = workspace.slots.get(index);
-                    let role_id = source
-                        .and_then(|slot| slot.role_id.as_ref())
-                        .and_then(|role_id| role_id_map.get(role_id))
-                        .cloned();
-                    StateWorkspaceSlotRecord {
-                        id: source
-                            .map(|slot| slot.id.clone())
-                            .filter(|id| !id.is_empty())
-                            .unwrap_or_else(|| format!("slot-{}", index + 1)),
-                        browser_zoom_percent: source.and_then(|slot| {
-                            (role_id.is_some() || slot.web.is_some())
-                                .then_some(slot.browser_zoom_percent)
-                                .flatten()
-                        }),
-                        role_id,
-                        web: source.and_then(|slot| slot.web.clone()),
-                        rect: repaired_rects
-                            .get(index)
-                            .map(|rect| StateNormalizedRectRecord {
-                                x: rect.x,
-                                y: rect.y,
-                                width: rect.width,
-                                height: rect.height,
-                            })
-                            .or_else(|| source.map(|slot| slot.rect.clone()))
-                            .unwrap_or(default_rect),
-                    }
-                })
-                .collect();
+            let slots = normalize_workspace_slots(
+                &workspace.template,
+                workspace
+                    .slots
+                    .iter()
+                    .map(|slot| WorkspaceSlotInputRecord {
+                        id: Some(slot.id.clone()),
+                        role_id: slot
+                            .role_id
+                            .as_ref()
+                            .and_then(|role_id| role_id_map.get(role_id))
+                            .cloned(),
+                        web: slot.web.clone(),
+                        browser_zoom_percent: slot.browser_zoom_percent,
+                        rect: Some(slot.rect.clone()),
+                    })
+                    .collect(),
+            )?;
             let merged = StateLaunchWorkspaceRecord {
                 id: existing
                     .as_ref()
@@ -346,7 +306,7 @@ fn build_import_plan(
                 });
             }
             let existing = existing_index.map(|index| snapshot.game_windows[index].clone());
-            let merged = StateGameWindowRecord {
+            let merged = normalize_state_game_window(StateGameWindowRecord {
                 id: portable.id.clone(),
                 name,
                 target_display: portable.target_display.clone(),
@@ -354,15 +314,14 @@ fn build_import_plan(
                 active_tab_id: portable
                     .active_tab_id
                     .as_ref()
-                    .and_then(|id| imported_tab_ids.get(id).cloned())
-                    .or_else(|| tabs.first().map(|tab| tab.id.clone())),
+                    .and_then(|id| imported_tab_ids.get(id).cloned()),
                 tabs,
                 created_at: existing
                     .as_ref()
                     .map(|window| window.created_at.clone())
                     .unwrap_or_else(|| timestamp.clone()),
                 updated_at: timestamp.clone(),
-            };
+            })?;
             if let Some(index) = existing_index {
                 if game_window_equivalent(&snapshot.game_windows[index], &merged)? {
                     operations.game_windows.unchanged += 1;
@@ -398,14 +357,34 @@ fn build_import_plan(
             .map(|macro_record| normalize_name_key(&macro_record.name))
             .collect::<HashSet<_>>();
         let mut planned = Vec::new();
-        for macro_record in &data.macros {
+        let destination_role_ids = |macro_record: &PortableMacroRecord| {
             let mut seen_role_ids = HashSet::new();
-            let role_ids = macro_record
+            macro_record
                 .role_ids
                 .iter()
                 .filter_map(|role_id| role_id_map.get(role_id).cloned())
                 .filter(|role_id| seen_role_ids.insert(role_id.clone()))
-                .collect::<Vec<_>>();
+                .collect::<Vec<_>>()
+        };
+        // Macro names may repeat, so a Macro returning to the computer that
+        // exported it is matched by its own id before its name and roles.
+        let returning_ids = data
+            .macros
+            .iter()
+            .filter(|macro_record| {
+                existing_macros.iter().any(|existing| {
+                    existing.id == macro_record.id
+                        && macro_identity(&existing.name, &existing.role_ids)
+                            == macro_identity(
+                                &macro_record.name,
+                                &destination_role_ids(macro_record),
+                            )
+                })
+            })
+            .map(|macro_record| macro_record.id.as_str())
+            .collect::<HashSet<_>>();
+        for macro_record in &data.macros {
+            let role_ids = destination_role_ids(macro_record);
             let missing = macro_record
                 .role_ids
                 .iter()
@@ -480,7 +459,8 @@ fn build_import_plan(
                 }
             }
             let identity = macro_identity(&macro_record.name, &role_ids);
-            if !seen_keys.insert(identity.clone()) {
+            let returning = returning_ids.contains(macro_record.id.as_str());
+            if !seen_keys.insert(identity.clone()) && !returning {
                 let name = reserve_import_name(&macro_record.name, &mut used_copy_names)?;
                 warnings.push(warning(
                     "MACRO_NAME_RENAMED",
@@ -500,7 +480,12 @@ fn build_import_plan(
             let candidates = existing_macros
                 .iter()
                 .filter(|candidate| {
-                    macro_identity(&candidate.name, &candidate.role_ids) == identity
+                    if returning {
+                        candidate.id == macro_record.id
+                    } else {
+                        !returning_ids.contains(candidate.id.as_str())
+                            && macro_identity(&candidate.name, &candidate.role_ids) == identity
+                    }
                 })
                 .cloned()
                 .collect::<Vec<_>>();
@@ -571,6 +556,12 @@ fn build_import_plan(
             .iter()
             .map(|item| (item.macro_record.id.clone(), item.destination_id.clone()))
             .collect::<HashMap<_, _>>();
+        // A Macro whose conflict awaits a decision is not missing. The preview
+        // stands in one of its candidates so its callers are not reported as
+        // skipped; apply requires every decision before it plans.
+        for conflict in &conflicts {
+            macro_id_map.insert(conflict.macro_id.clone(), conflict.candidates[0].id.clone());
+        }
         loop {
             let missing_index = planned.iter().position(|item| {
                 item.macro_record.steps.iter().any(|step| match step {
@@ -699,17 +690,10 @@ fn build_import_plan(
             })
             .chain(created)
             .collect();
-        validate_macro_records(&snapshot.macros)?;
-        affected_macro_ids = existing_macros
-            .iter()
-            .filter(|macro_record| {
-                directly_affected.contains(&macro_record.id)
-                    || directly_affected
-                        .iter()
-                        .any(|target| macro_depends_on(&existing_macros, &macro_record.id, target))
-            })
-            .map(|macro_record| macro_record.id.clone())
-            .collect();
+        if conflicts.is_empty() {
+            validate_macro_records(&snapshot.macros)?;
+        }
+        affected_macro_ids = macros_affected_by(&existing_macros, &directly_affected);
     }
 
     if selection.preferences

@@ -15,6 +15,7 @@ import {
 import type { ChromiumRuntimeEffectExecutorInput } from
   "./chromiumRuntimeEffectExecutor";
 import type {
+  ChromiumRuntimeLiveSurfaces,
   ChromiumRuntimeRoleRecord,
   ChromiumRuntimeTabRecord,
   ChromiumRuntimeWebSurfaceRecord,
@@ -22,8 +23,6 @@ import type {
 } from "./chromiumRuntimeAppKitProjection";
 import { applyChromiumRuntimeWindowSurfaceVisibility } from
   "./chromiumRuntimeWindowVisibility";
-import { quarantineChromiumRuntimeWindows } from
-  "./chromiumRuntimeWindowQuarantine";
 import { applyChromiumRuntimeWindowsProjection } from
   "./chromiumRuntimeWindowsProjection";
 import type {
@@ -44,6 +43,8 @@ interface FollowChromiumRuntimeOwnershipInput {
   readonly ownershipTransitions: ChromiumRuntimeOwnershipTransitionCoordinator;
   readonly signal?: AbortSignal;
   readonly beforeNativeSubmission: () => Promise<void>;
+  readonly liveSurfaces: ChromiumRuntimeLiveSurfaces;
+  readonly quarantineWindows: (windowIds: readonly string[]) => Promise<void>;
   readonly ports: ChromiumRuntimeEffectExecutorInput;
   readonly windows: Map<string, ChromiumRuntimeWindowRecord>;
   readonly tabs: Map<string, ChromiumRuntimeTabRecord>;
@@ -279,15 +280,6 @@ export async function followChromiumRuntimeOwnership(
       );
     }
   }
-  const quarantineWindows = (windowIds: readonly string[]) =>
-    quarantineChromiumRuntimeWindows({
-      ports: input.ports,
-      roles: input.roles,
-      tabs: input.tabs,
-      webSurfaces: input.webSurfaces,
-      windows: input.windows,
-      windowIds
-    });
   const provisioned = await provisionEmptySavedWindow(input);
   let continuation:
     CoreEffectEventContinuation<ChromiumRuntimeOwnershipTransitionReceipt> | undefined;
@@ -299,7 +291,8 @@ export async function followChromiumRuntimeOwnership(
       tabs: input.tabs,
       roles: input.roles,
       webSurfaces: input.webSurfaces,
-      quarantineWindows,
+      liveSurfaces: input.liveSurfaces,
+      quarantineWindows: input.quarantineWindows,
       effect: input.effect
     });
     applyAppKitOwnershipFences(input);

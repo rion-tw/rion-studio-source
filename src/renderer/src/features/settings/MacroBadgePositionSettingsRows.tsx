@@ -1,6 +1,7 @@
 // Focused implementation extracted from SettingsRoute.tsx.
 import { type JSX, useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { Button } from "../../components/ui/button";
 import { Slider } from "../../components/ui/slider";
 import { Switch } from "../../components/ui/switch";
 
@@ -10,7 +11,11 @@ import { type Language, type Translator } from "../../i18n";
 
 import { browserFontPresets, browserFontSlots, normalizeGameBrowserSettings } from "../../../../shared/browserFonts";
 
-import { macroBadgeHorizontalMarginsPx, macroBadgeTopPositionsPx } from "../../../../shared/macroOverlay";
+import {
+  DEFAULT_MACRO_TOOL_BUTTON_POSITION,
+  macroBadgeHorizontalMarginsPx,
+  macroBadgeTopPositionsPx
+} from "../../../../shared/macroOverlay";
 
 import type { BrowserFontCatalogEntry, BrowserFontCjkVariant, BrowserFontSelection, GameBrowserSettings, GameBrowserSettingsPatch, MacroBadgeHorizontalAlign, MacroBadgePositionSettings, MacroOverlaySettings, PortableImportPreview, SystemFontFamily } from "../../../../shared/types";
 
@@ -44,6 +49,7 @@ export function MacroOverlaySettingsRows({
   const normalizedSettings = normalizeGameBrowserSettings(settings);
   const [draft, setDraft] = useState<MacroBadgePositionSettings>(normalizedSettings.macroBadgePosition);
   const [overlayDraft, setOverlayDraft] = useState<MacroOverlaySettings>(normalizedSettings.macroOverlay);
+  const [isToolButtonResetting, setIsToolButtonResetting] = useState(false);
   const [overlaySaving, setOverlaySaving] = useState<MacroOverlaySavingState>(idleMacroOverlaySavingState);
   const draftRef = useRef(draft);
   const overlayDraftRef = useRef(overlayDraft);
@@ -182,6 +188,21 @@ export function MacroOverlaySettingsRows({
     }
   }
 
+  async function resetToolButtonPosition(): Promise<void> {
+    setIsToolButtonResetting(true);
+    try {
+      await onSave({ macroToolButtonPosition: DEFAULT_MACRO_TOOL_BUTTON_POSITION });
+    } catch (error) {
+      onError(error);
+    } finally {
+      setIsToolButtonResetting(false);
+    }
+  }
+
+  const toolButtonPosition = normalizedSettings.macroToolButtonPosition;
+  const isToolButtonAtDefault =
+    toolButtonPosition.xBasisPoints === DEFAULT_MACRO_TOOL_BUTTON_POSITION.xBasisPoints &&
+    toolButtonPosition.yBasisPoints === DEFAULT_MACRO_TOOL_BUTTON_POSITION.yBasisPoints;
   const topMin = macroBadgeTopPositionsPx[0] ?? 0;
   const topMax = macroBadgeTopPositionsPx[macroBadgeTopPositionsPx.length - 1] ?? 320;
   const horizontalMarginMin = macroBadgeHorizontalMarginsPx[0] ?? 0;
@@ -200,6 +221,19 @@ export function MacroOverlaySettingsRows({
             disabled={overlaySaving.showToolButton}
             onCheckedChange={(value) => void updateOverlaySetting("showToolButton", value)}
           />
+        }
+      />
+      <SettingsRow
+        title={t("settings.macroToolButtonPosition")}
+        description={t("settings.macroToolButtonPositionDescription")}
+        control={
+          <Button
+            variant="outline"
+            disabled={isToolButtonAtDefault || isToolButtonResetting}
+            onClick={() => void resetToolButtonPosition()}
+          >
+            {t("settings.macroToolButtonPositionReset")}
+          </Button>
         }
       />
       <SettingsRow

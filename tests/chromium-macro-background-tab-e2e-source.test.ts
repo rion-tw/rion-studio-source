@@ -47,7 +47,6 @@ function inputObservation(input: Readonly<{
         modifierOwnership: "synthetic",
         ownerId: input.ownerId,
         phase: input.phase,
-        suppressOverlayShortcut: true,
         type: "key"
       },
       deadlineMs: input.sequence * 10 + 5,

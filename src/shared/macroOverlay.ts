@@ -1,4 +1,8 @@
-import type { MacroBadgeHorizontalAlign, MacroBadgePositionSettings } from "./types";
+import type {
+  MacroBadgeHorizontalAlign,
+  MacroBadgePositionSettings,
+  MacroToolButtonPosition
+} from "./types";
 
 export const macroBadgeTopPositionsPx = Array.from({ length: 41 }, (_value, index) => index * 8);
 export const macroBadgeHorizontalMarginsPx = Array.from({ length: 17 }, (_value, index) => index * 8);
@@ -8,6 +12,22 @@ export const DEFAULT_MACRO_BADGE_POSITION: MacroBadgePositionSettings = {
   horizontalMarginPx: 8,
   topPx: 128
 };
+
+/** Top-right corner. Basis points of the button's free travel inside a role viewport. */
+export const DEFAULT_MACRO_TOOL_BUTTON_POSITION: MacroToolButtonPosition = {
+  xBasisPoints: 10_000,
+  yBasisPoints: 0
+};
+
+export function normalizeMacroToolButtonPosition(
+  value: unknown,
+  fallback: MacroToolButtonPosition = DEFAULT_MACRO_TOOL_BUTTON_POSITION
+): MacroToolButtonPosition {
+  const input = isRecord(value) ? value : {};
+  return isBasisPoints(input.xBasisPoints) && isBasisPoints(input.yBasisPoints)
+    ? { xBasisPoints: input.xBasisPoints, yBasisPoints: input.yBasisPoints }
+    : fallback;
+}
 
 export function normalizeMacroBadgePositionSettings(
   value: unknown,
@@ -39,6 +59,10 @@ function normalizePx<const T extends readonly number[]>(
   fallback: number
 ): number {
   return typeof value === "number" && Number.isInteger(value) && options.includes(value) ? value : fallback;
+}
+
+function isBasisPoints(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 10_000;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

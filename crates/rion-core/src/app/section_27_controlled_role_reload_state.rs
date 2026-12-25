@@ -381,6 +381,16 @@ impl AppCore {
         role_ids: &[String],
         reason: &str,
     ) -> CoreResult<std::sync::MutexGuard<'_, ()>> {
+        let admission = self.admit_controlled_role_reload_mutation()?;
+        self.supersede_admitted_controlled_role_reloads(&admission, role_ids, reason)?;
+        Ok(admission)
+    }
+
+    /// Reload admission always precedes the runtime authority barrier: its
+    /// holders commit topology through `apply_runtime_intent`.
+    fn admit_controlled_role_reload_mutation(
+        &self,
+    ) -> CoreResult<std::sync::MutexGuard<'_, ()>> {
         let admission = self.controlled_role_reload_admission.lock().map_err(|_| {
             CoreError::Internal("controlled reload admission lock poisoned".to_owned())
         })?;
@@ -397,8 +407,17 @@ impl AppCore {
         {
             hook();
         }
+        Ok(admission)
+    }
+
+    fn supersede_admitted_controlled_role_reloads(
+        &self,
+        _admission: &std::sync::MutexGuard<'_, ()>,
+        role_ids: &[String],
+        reason: &str,
+    ) -> CoreResult<()> {
         if role_ids.is_empty() {
-            return Ok(admission);
+            return Ok(());
         }
         let superseded = self
             .controlled_role_reloads
@@ -428,7 +447,7 @@ impl AppCore {
                 }
             }
         }
-        Ok(admission)
+        Ok(())
     }
 
     fn supersede_all_controlled_role_reloads(

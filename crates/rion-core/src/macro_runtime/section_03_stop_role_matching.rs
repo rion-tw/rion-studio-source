@@ -1,52 +1,18 @@
 impl MacroRuntime {
-    fn stop_role_matching(&self, role_id: &str, macro_id: Option<&str>) -> CoreResult<()> {
-        if let Some(macro_id) = macro_id {
-            self.cancel_input_restarts_for_macros(&HashSet::from([macro_id.to_owned()]))?;
-        } else {
-            self.cancel_input_recovery_for_role(role_id)?;
-        }
-        let controls = {
-            let inner = self
-                .shared
-                .inner
-                .lock()
-                .map_err(|_| CoreError::Internal("macro runtime lock poisoned".to_owned()))?;
-            inner
-                .invocations
-                .values()
-                .filter(|control| {
-                    control.role_ids.contains(role_id)
-                        && macro_id.is_none_or(|macro_id| {
-                            control
-                                .macro_ids
-                                .lock()
-                                .is_ok_and(|ids| ids.contains(macro_id))
-                        })
-                })
-                .cloned()
-                .collect::<Vec<_>>()
-        };
-        cancel_and_wait_all(&controls)
-    }
-
     fn emit_statuses(&self) {
         emit_statuses(&self.shared, true);
     }
-
 }
+
 fn execute_macro(
     shared: &Arc<Shared>,
     context: &ExecutionContext,
     macro_id: &str,
     roles: &[String],
-    ancestry: &mut Vec<String>,
-    root: bool,
+    mut ancestry: Vec<String>,
     single_iteration: bool,
 ) -> Result<(), String> {
-    let role_id = roles
-        .first()
-        .ok_or_else(|| "macro step has no execution role".to_owned())?;
-    check_role_cancelled(context, role_id)?;
+    check_cancelled(context)?;
     if ancestry.iter().any(|id| id == macro_id) {
         return Err("macro dependency cycle detected while running".to_owned());
     }
@@ -57,98 +23,60 @@ fn execute_macro(
     if !definition.enabled {
         return Err(DISABLED_MACRO_MESSAGE.to_owned());
     }
-    let assigned_roles = if root {
-        roles.to_vec()
-    } else {
-        assigned_active_roles(definition, &context.active_role_ids, context.source_role_id.as_deref())
-    };
-    if assigned_roles.is_empty() {
-        return Err(UNAVAILABLE_ROLE_MESSAGE.to_owned());
-    }
-    let roles = active_execution_roles(context, &assigned_roles);
-    if roles.is_empty() {
-        return Ok(());
-    }
     ancestry.push(macro_id.to_owned());
-    if let Ok(mut ids) = context.control.macro_ids.lock() {
-        ids.insert(macro_id.to_owned());
-    }
-    if !root {
-        add_running_statuses(shared, context, macro_id, &roles);
-    }
-    let execution = (|| {
-        if !root {
-            perform_actions(
-                shared,
-                context,
-                roles
-                    .iter()
-                    .map(|role_id| (role_id.as_str(), BrowserAction::Focus))
-                    .collect(),
-                false,
-            )?;
-        }
-        let ancestry = ancestry.clone();
-        let results = thread::scope(|scope| {
-            roles
-                .iter()
-                .map(|role_id| {
-                    let role_id = role_id.clone();
-                    let ancestry = ancestry.clone();
-                    let roles = roles.clone();
-                    scope.spawn(move || {
-                        let result = execute_macro_role(
-                            shared,
-                            context,
-                            definition,
-                            &role_id,
-                            &roles,
-                            ancestry,
-                            single_iteration,
-                        );
-                        if result.is_err() && !context.control.cancelled.load(Ordering::Acquire) {
-                            if let Ok(mut failed_role_id) = context.control.failed_role_id.lock()
-                                && failed_role_id.is_none()
-                            {
-                                *failed_role_id = Some(role_id);
-                            }
-                            cancel_control(&context.control);
+    let ancestry = ancestry.as_slice();
+    let results = thread::scope(|scope| {
+        roles
+            .iter()
+            .map(|role_id| {
+                scope.spawn(move || {
+                    let result = execute_macro_role(
+                        shared,
+                        context,
+                        definition,
+                        role_id,
+                        roles,
+                        ancestry,
+                        single_iteration,
+                    );
+                    if result.is_err() && !context.control.cancelled.load(Ordering::Acquire) {
+                        if let Ok(mut failed_role_id) = context.control.failed_role_id.lock()
+                            && failed_role_id.is_none()
+                        {
+                            *failed_role_id = Some(role_id.clone());
                         }
-                        result
-                    })
+                        cancel_control(&context.control);
+                    }
+                    result
                 })
-                .collect::<Vec<_>>()
-                .into_iter()
-                .map(|worker| {
-                    worker
-                        .join()
-                        .unwrap_or_else(|_| Err("macro role worker panicked".to_owned()))
-                })
-                .collect::<Vec<_>>()
-        });
-        let mut first_error = None;
-        for result in results {
-            if let Err(error) = result {
-                let is_cancellation = error == "macro run cancelled";
-                if first_error.is_none()
-                    || first_error
-                        .as_deref()
-                        .is_some_and(|current| current == "macro run cancelled" && !is_cancellation)
-                {
-                    first_error = Some(error);
-                }
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|worker| {
+                worker
+                    .join()
+                    .unwrap_or_else(|_| Err("macro role worker panicked".to_owned()))
+            })
+            .collect::<Vec<_>>()
+    });
+    let mut first_error = None;
+    for result in results {
+        if let Err(error) = result {
+            let is_cancellation = error == "macro run cancelled";
+            if first_error.is_none()
+                || first_error
+                    .as_deref()
+                    .is_some_and(|current| current == "macro run cancelled" && !is_cancellation)
+            {
+                first_error = Some(error);
             }
         }
-        first_error.map_or(Ok(()), Err)
-    })();
-    if execution.is_ok() {
-        emit_statuses(shared, true);
     }
-    ancestry.pop();
-    if !root && execution.is_ok() {
-        remove_macro_statuses(shared, &context.control.id, macro_id);
+    if let Some(error) = first_error {
+        return Err(error);
     }
-    execution
+    emit_statuses(shared, true);
+    Ok(())
 }
 
 fn execute_macro_role(
@@ -157,11 +85,10 @@ fn execute_macro_role(
     definition: &MacroDefinition,
     role_id: &str,
     invocation_role_ids: &[String],
-    ancestry: Vec<String>,
+    ancestry: &[String],
     single_iteration: bool,
 ) -> Result<(), String> {
     let mut held_keys = Vec::new();
-    let role_ids = [role_id.to_owned()];
     let dispatches_input = definition.steps.iter().any(|step| {
         matches!(
             step,
@@ -172,23 +99,23 @@ fn execute_macro_role(
         wait_cancelable_for_role(context, role_id, context.settings.startup_delay_ms)?;
         let mut iteration = 0_u32;
         loop {
-            check_role_cancelled(context, role_id)?;
+            check_cancelled(context)?;
             for step in &definition.steps {
-                check_role_cancelled(context, role_id)?;
+                check_cancelled(context)?;
                 execute_step(
                     shared,
                     context,
                     definition,
-                    &role_ids,
+                    role_id,
                     invocation_role_ids,
                     step,
                     iteration,
-                    &ancestry,
+                    ancestry,
                     &mut held_keys,
                 )?;
             }
             iteration = iteration.saturating_add(1);
-            update_iteration(shared, context, &definition.id, &role_ids, iteration);
+            update_iteration(shared, context, &definition.id, role_id, iteration);
             if iteration == 1 {
                 wait_for_first_iteration(context, role_id, invocation_role_ids.len())?;
             }
@@ -225,7 +152,7 @@ fn execute_macro_role(
                 .stop_after_first_iteration
                 .load(Ordering::Acquire)
         {
-            wait_until_role_cancelled(context, role_id)?;
+            wait_until_cancelled(context)?;
         }
         Ok(())
     })();
@@ -238,17 +165,14 @@ fn execute_step(
     shared: &Arc<Shared>,
     context: &ExecutionContext,
     definition: &MacroDefinition,
-    roles: &[String],
+    role_id: &str,
     invocation_role_ids: &[String],
     step: &MacroStepDefinition,
     iteration: u32,
     ancestry: &[String],
     held_keys: &mut Vec<HeldKey>,
 ) -> Result<(), String> {
-    let role_id = roles
-        .first()
-        .ok_or_else(|| "macro step has no execution role".to_owned())?;
-    check_role_cancelled(context, role_id)?;
+    check_cancelled(context)?;
     match step {
         MacroStepDefinition::Key {
             id,
@@ -258,149 +182,52 @@ fn execute_step(
             duration_ms,
             ..
         } => {
-            let input_sequences = input_sequence_role_locks(shared, roles)?;
-            let _input_sequence_guards = input_sequences
-                .iter()
-                .map(|sequence| {
-                    sequence
-                        .lock()
-                        .map_err(|_| "macro input sequence lock poisoned".to_owned())
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            let modifiers = modifiers.as_deref().unwrap_or_default();
+            let sequence = acquire_input_sequence(
+                shared,
+                role_id,
+                &context.control,
+                RoleInputSequenceAccess::Step,
+            )?;
             let hold_until_stop = action.as_deref() == Some("hold_until_stop");
-            let key_hold_ms = if action.as_deref() == Some("hold_for_duration") {
-                duration_ms.ok_or_else(|| "timed macro key hold has no duration".to_owned())?
+            let timed_hold_ms = if action.as_deref() == Some("hold_for_duration") {
+                Some(duration_ms.ok_or_else(|| "timed macro key hold has no duration".to_owned())?)
             } else {
-                context.settings.key_hold_ms
+                None
             };
-            let owner_id_for = |role_id: &str| {
-                format!(
-                    "{}:{}:{}:{}",
-                    context.control.id, role_id, definition.id, id
-                )
+            let key = HeldKey {
+                code: code.clone(),
+                modifiers: modifiers.clone().unwrap_or_default(),
+                owner_id: format!("{}:{role_id}:{}:{id}", context.control.id, definition.id),
+                role_id: role_id.to_owned(),
             };
-            let roles_to_hold = roles
-                .iter()
-                .filter(|role_id| {
-                    !hold_until_stop
-                        || !held_keys
-                            .iter()
-                            .any(|held| held.owner_id == owner_id_for(role_id))
-                })
-                .collect::<Vec<_>>();
-            let holds = roles_to_hold
-                .iter()
-                .map(|role_id| {
-                    (
-                        role_id.as_str(),
-                        BrowserAction::Key {
-                            phase: "hold".to_owned(),
-                            key: code.clone(),
-                            code: Some(code.clone()),
-                            modifiers: modifiers.to_vec(),
-                            exact_modifier_codes: None,
-                            modifier_ownership: "synthetic".to_owned(),
-                            owner_id: owner_id_for(role_id),
-                            suppress_overlay_shortcut: should_suppress_overlay_shortcut(
-                                context, role_id, code, modifiers,
-                            ),
-                        },
-                    )
-                })
-                .collect::<Vec<_>>();
-            if let Err(error) = perform_actions(shared, context, holds, false) {
-                let _ = perform_actions(
-                    shared,
-                    context,
-                    roles_to_hold
-                        .iter()
-                        .map(|role_id| {
-                            (
-                                role_id.as_str(),
-                                BrowserAction::Key {
-                                    phase: "release".to_owned(),
-                                    key: code.clone(),
-                                    code: Some(code.clone()),
-                                    modifiers: modifiers.to_vec(),
-                                    exact_modifier_codes: None,
-                                    modifier_ownership: "synthetic".to_owned(),
-                                    owner_id: owner_id_for(role_id),
-                                    suppress_overlay_shortcut: should_suppress_overlay_shortcut(
-                                        context, role_id, code, modifiers,
-                                    ),
-                                },
-                            )
-                        })
-                        .collect(),
-                    true,
-                );
-                return Err(error);
-            }
-            for role_id in &roles_to_hold {
-                let owner_id = owner_id_for(role_id);
-                if hold_until_stop {
-                    let held = HeldKey {
-                        code: code.clone(),
-                        modifiers: modifiers.to_vec(),
-                        owner_id: owner_id.clone(),
-                        role_id: (*role_id).clone(),
-                    };
-                    if register_held_key(shared, context, held.clone())? {
-                        held_keys.push(held);
-                    } else {
-                        perform_actions(
-                            shared,
-                            context,
-                            vec![(
-                                role_id,
-                                BrowserAction::Key {
-                                    phase: "release".to_owned(),
-                                    key: code.clone(),
-                                    code: Some(code.clone()),
-                                    modifiers: modifiers.to_vec(),
-                                    exact_modifier_codes: None,
-                                    modifier_ownership: "synthetic".to_owned(),
-                                    owner_id,
-                                    suppress_overlay_shortcut: should_suppress_overlay_shortcut(
-                                        context, role_id, code, modifiers,
-                                    ),
-                                },
-                            )],
-                            true,
-                        )?;
-                    }
+            let already_held =
+                hold_until_stop && held_keys.iter().any(|held| held.owner_id == key.owner_id);
+            if !already_held {
+                if let Err(error) = perform_key_phase(shared, context, &key, "hold") {
+                    let _ = perform_key_phase(shared, context, &key, "release");
+                    return Err(error);
                 }
-            }
-            if !hold_until_stop {
-                let timing_result = wait_cancelable_for_role(context, role_id, key_hold_ms);
-                let release_result = perform_actions(
-                    shared,
-                    context,
-                    roles
-                        .iter()
-                        .map(|role_id| {
-                            (
-                                role_id.as_str(),
-                                BrowserAction::Key {
-                                    phase: "release".to_owned(),
-                                    key: code.clone(),
-                                    code: Some(code.clone()),
-                                    modifiers: modifiers.to_vec(),
-                                    exact_modifier_codes: None,
-                                    modifier_ownership: "synthetic".to_owned(),
-                                    owner_id: owner_id_for(role_id),
-                                    suppress_overlay_shortcut: should_suppress_overlay_shortcut(
-                                        context, role_id, code, modifiers,
-                                    ),
-                                },
-                            )
-                        })
-                        .collect(),
-                    true,
-                );
-                timing_result?;
-                release_result?;
+                if hold_until_stop {
+                    register_held_key(shared, &key);
+                    held_keys.push(key);
+                } else if let Some(hold_ms) = timed_hold_ms {
+                    // Registered like any held key, so a context loss reasserts
+                    // it and an ownership transfer sees it.
+                    register_held_key(shared, &key);
+                    let timing_result = sequence.during_timed_hold(hold_ms, || {
+                        wait_cancelable_for_role(context, role_id, hold_ms)
+                    });
+                    let release_result = perform_key_phase(shared, context, &key, "release");
+                    unregister_held_key(shared, &key.owner_id);
+                    timing_result?;
+                    release_result?;
+                } else {
+                    let timing_result =
+                        wait_cancelable_for_role(context, role_id, context.settings.key_hold_ms);
+                    let release_result = perform_key_phase(shared, context, &key, "release");
+                    timing_result?;
+                    release_result?;
+                }
             }
             wait_cancelable_for_role(context, role_id, context.settings.post_input_delay_ms)
         }
@@ -410,15 +237,12 @@ fn execute_step(
             anchor,
             position,
         } => {
-            let input_sequences = input_sequence_role_locks(shared, roles)?;
-            let _input_sequence_guards = input_sequences
-                .iter()
-                .map(|sequence| {
-                    sequence
-                        .lock()
-                        .map_err(|_| "macro input sequence lock poisoned".to_owned())
-                })
-                .collect::<Result<Vec<_>, _>>()?;
+            let _sequence = acquire_input_sequence(
+                shared,
+                role_id,
+                &context.control,
+                RoleInputSequenceAccess::Step,
+            )?;
             let (unit, x, y) = match position {
                 crate::model::MacroClickDefinition::Percent {
                     x_percent,
@@ -434,29 +258,20 @@ fn execute_step(
                     ..
                 } => ("reference-px", *x_reference_px, *y_reference_px),
             };
-            perform_actions(
+            perform_action(
                 shared,
                 context,
-                roles
-                    .iter()
-                    .map(|role_id| {
-                        (
-                            role_id.as_str(),
-                            BrowserAction::Click {
-                                anchor: anchor.clone(),
-                                unit: unit.to_owned(),
-                                x,
-                                y,
-                                button: button.as_deref().unwrap_or("left").to_owned(),
-                            },
-                        )
-                    })
-                    .collect(),
+                role_id,
+                BrowserAction::Click {
+                    anchor: anchor.clone(),
+                    unit: unit.to_owned(),
+                    x,
+                    y,
+                    button: button.as_deref().unwrap_or("left").to_owned(),
+                },
                 false,
             )?;
-            for role_id in roles {
-                mark_click(shared, context, &definition.id, role_id, id);
-            }
+            mark_click(shared, context, &definition.id, role_id, id);
             wait_cancelable_for_role(context, role_id, context.settings.post_input_delay_ms)
         }
         MacroStepDefinition::Delay { ms, .. } => wait_cancelable_for_role(context, role_id, *ms),

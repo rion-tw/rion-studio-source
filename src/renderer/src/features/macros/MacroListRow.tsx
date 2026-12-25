@@ -4,7 +4,7 @@ import {
   Repeat1,
   Timer
 } from "lucide-react";
-import type { JSX, MouseEvent as ReactMouseEvent, RefCallback } from "react";
+import { type JSX, memo, type MouseEvent as ReactMouseEvent, type RefCallback } from "react";
 
 import { Badge } from "../../components/ui/badge";
 import { ContextMenu, ContextMenuTrigger } from "../../components/ui/context-menu";
@@ -33,37 +33,38 @@ interface MacroListRowProps {
   macro: Macro;
   macroNameById: Map<string, string>;
   macroStatusByRun: Map<string, MacroRunStatus>;
-  onCopy: () => void;
-  onDelete: () => void;
-  onEdit: () => void;
-  onSelectionClick: (event: ReactMouseEvent<HTMLElement>) => void;
-  onSetEnabled?: (enabled: boolean) => void;
+  onCopyMacro: (macro: Macro) => void;
+  onDeleteMacro: (macro: Macro) => void;
+  onEditMacro: (macro: Macro) => void;
+  onSelectionClick: (event: ReactMouseEvent<HTMLElement>, macroId: string) => void;
+  onSetMacroEnabled?: (macro: Macro, enabled: boolean) => void;
   onStartMacro: (macroId: string) => void;
   onStopMacro: (macroId: string) => void;
+  registerItem: (macroId: string) => RefCallback<HTMLElement>;
   roleById: Map<string, Role>;
   runState: MacroListRunActionState;
-  selectionRef: RefCallback<HTMLElement>;
   showExecutionRoles: boolean;
   statusByRole: Map<string, RoleStatus>;
   t: Translator;
 }
 
-export function MacroListRow({
+/** Memoized because a marquee drag updates the selection on every frame. */
+export const MacroListRow = memo(function MacroListRow({
   busyMacroIds,
   isSelected,
   macro,
   macroNameById,
   macroStatusByRun,
-  onCopy,
-  onDelete,
-  onEdit,
+  onCopyMacro,
+  onDeleteMacro,
+  onEditMacro,
   onSelectionClick,
-  onSetEnabled,
+  onSetMacroEnabled,
   onStartMacro,
   onStopMacro,
+  registerItem,
   roleById,
   runState,
-  selectionRef,
   showExecutionRoles,
   statusByRole,
   t
@@ -76,12 +77,23 @@ export function MacroListRow({
       : isSelected
         ? "bg-activity/10"
         : undefined;
+  const stepSummary = summarizeMacroSteps(macro.steps, t, macroNameById);
+  const menuProps = {
+    busyMacroIds,
+    isActive,
+    macro,
+    onCopy: () => onCopyMacro(macro),
+    onDelete: () => onDeleteMacro(macro),
+    onEdit: () => onEditMacro(macro),
+    onSetEnabled: onSetMacroEnabled ? (enabled: boolean) => onSetMacroEnabled(macro, enabled) : undefined,
+    t
+  };
 
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
         <tr
-          ref={selectionRef}
+          ref={registerItem(macro.id)}
           className={cn(
             "macro-list-row group align-middle transition-[background-color,box-shadow,opacity]",
             rowTone,
@@ -93,7 +105,7 @@ export function MacroListRow({
           data-macro-unassigned={macro.executionMode !== "source_role" && macro.roleIds.length === 0 ? "true" : undefined}
           data-selection-id={macro.id}
           tabIndex={-1}
-          onClickCapture={onSelectionClick}
+          onClickCapture={(event) => onSelectionClick(event, macro.id)}
         >
           <td className="macro-list-column-name px-3 py-2 align-middle">
             <div className="flex min-w-0 items-start gap-2" data-macro-name-control>
@@ -116,7 +128,7 @@ export function MacroListRow({
                     type="button"
                     title={t("macros.edit")}
                     disabled={isActive}
-                    onClick={onEdit}
+                    onClick={menuProps.onEdit}
                   >
                     <span className="block truncate">{macro.name}</span>
                   </button>
@@ -167,41 +179,23 @@ export function MacroListRow({
           <td className="macro-list-column-steps px-3 py-2 align-middle">
             <div
               className="min-w-0 truncate text-body leading-5 text-muted-foreground"
-              title={summarizeMacroSteps(macro.steps, t, macroNameById)}
+              title={stepSummary}
             >
-              {summarizeMacroSteps(macro.steps, t, macroNameById)}
+              {stepSummary}
             </div>
           </td>
 
           <td className="macro-list-column-actions px-2 py-2 align-middle">
             <div className="flex items-center justify-end" data-macro-actions-control>
-              <MacroActionMenu
-                busyMacroIds={busyMacroIds}
-                macro={macro}
-                isActive={isActive}
-                onCopy={onCopy}
-                onDelete={onDelete}
-                onEdit={onEdit}
-                onSetEnabled={onSetEnabled}
-                t={t}
-              />
+              <MacroActionMenu {...menuProps} />
             </div>
           </td>
         </tr>
       </ContextMenuTrigger>
-      <MacroContextMenuContent
-        busyMacroIds={busyMacroIds}
-        macro={macro}
-        isActive={isActive}
-        onCopy={onCopy}
-        onDelete={onDelete}
-        onEdit={onEdit}
-        onSetEnabled={onSetEnabled}
-        t={t}
-      />
+      <MacroContextMenuContent {...menuProps} />
     </ContextMenu>
   );
-}
+});
 
 function MacroStatusBadge({
   runState,

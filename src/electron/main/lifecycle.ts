@@ -17,6 +17,7 @@ export interface ElectronLifecycleWindowPort {
   isMinimized: () => boolean;
   restore: () => void;
   show: () => void;
+  readonly webContents: Readonly<{ isCrashed: () => boolean; reload: () => void }>;
 }
 
 export interface ElectronCoreLifecyclePort {
@@ -280,6 +281,9 @@ export class ElectronMainLifecycle {
 
   #presentWindow(window: ElectronLifecycleWindowPort): void {
     if (this.#stopped || window.isDestroyed()) return;
+    // A lost renderer leaves the retained window blank. Reload only on this
+    // explicit activation, so a repeatedly failing document cannot loop.
+    if (window.webContents.isCrashed()) window.webContents.reload();
     if (window.isMinimized()) window.restore();
     window.show();
     window.focus();

@@ -18,6 +18,8 @@ import {
   type ChromiumRoleBrowserDataClearInput,
   type ChromiumRoleBrowserDataClearResult
 } from "../../src/electron/main/chromiumRoleBrowserDataClearCoordinator";
+import type { ChromiumRuntimeTabAudioReader } from
+  "../../src/electron/main/chromiumRuntimeHostPorts";
 import type { CreateChromiumRoleSurfaceInput } from
   "../../src/electron/main/chromiumRoleSurfaceRegistry";
 import type { CreateChromiumGlobalWebSurfaceInput } from
@@ -48,6 +50,7 @@ export interface Harness {
   readonly isCurrentlyAudible: ReturnType<typeof vi.fn>;
   readonly setAudioMuted: ReturnType<typeof vi.fn>;
   readonly audioStates: Map<string, boolean>;
+  readonly readTabAudio: ChromiumRuntimeTabAudioReader;
   readonly focusVisible: ReturnType<typeof vi.fn>;
   readonly setVisible: ReturnType<typeof vi.fn>;
   readonly setZoomFactor: ReturnType<typeof vi.fn>;
@@ -298,6 +301,7 @@ export function harness(
   };
   const resolvePaths = vi.fn(async (roleId: string) => rolePaths(roleId));
   const executeChromeProfileImport = vi.fn(async () => ({ status: "applied" }));
+  let readTabAudio: ChromiumRuntimeTabAudioReader = () => null;
   const reportSlotLoad = vi.fn(async (record: import("../../src/shared/generated").WorkspaceSlotLoadRecord) => ({ ...record, revision: record.revision + 1 }));
   const executor = new ChromiumRuntimeEffectExecutor({
     workspaceSlotLoading: { report: reportSlotLoad, retry: async () => true },
@@ -314,7 +318,8 @@ export function harness(
     },
     hosts: {
       create: createHost,
-      createEmpty: createEmptyHost
+      createEmpty: createEmptyHost,
+      bindTabAudio: (read) => { readTabAudio = read; }
     },
     layout: {
       resolveRoleBounds,
@@ -334,6 +339,11 @@ export function harness(
       retire: retireOverlay
     },
     onError: vi.fn(),
+    popupZoom: {
+      prepareWindowZoomTransaction: async () => ({
+        popupSurfaceCount: 0, apply: vi.fn(), commit: vi.fn(), rollback: vi.fn()
+      })
+    },
     rolePaths: { resolve: resolvePaths },
     rolePlaceholders: {
       dispose: vi.fn(async () => undefined),
@@ -374,6 +384,7 @@ export function harness(
     isCurrentlyAudible,
     setAudioMuted,
     audioStates,
+    readTabAudio,
     focusVisible,
     setVisible,
     setZoomFactor,

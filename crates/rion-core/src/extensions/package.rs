@@ -27,6 +27,11 @@ pub(crate) fn valid_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|c| (b'a'..=b'p').contains(&c))
 }
 
+/// Chrome accepts a leading UTF-8 byte order mark in package JSON; serde does not.
+fn parse_json(bytes: &[u8]) -> serde_json::Result<serde_json::Value> {
+    serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes))
+}
+
 pub(crate) fn display_name(manifest: &serde_json::Value, directory: &Path, id: &str) -> String {
     manifest_text(manifest, directory, "name").unwrap_or_else(|| id.to_owned())
 }
@@ -60,7 +65,7 @@ fn localized_message(manifest: &serde_json::Value, directory: &Path, key: &str) 
         .join("messages.json");
     let relative = path.strip_prefix(directory).ok()?;
     read_contained_regular_file(directory, relative, 1024 * 1024)
-        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .and_then(|bytes| parse_json(&bytes).ok())
         .and_then(|messages| {
             messages
                 .as_object()?
@@ -276,7 +281,7 @@ fn unpack_verified(
     if manifest_metadata.len() > 1024 * 1024 {
         return Err(ExtensionPackageError::ManifestUnsupported);
     }
-    let mut manifest: serde_json::Value = serde_json::from_slice(&fs::read(&manifest_path)?)
+    let mut manifest = parse_json(&fs::read(&manifest_path)?)
         .map_err(|_| ExtensionPackageError::ManifestUnsupported)?;
     if manifest["manifest_version"] != 3
         || manifest["name"].as_str().is_none()

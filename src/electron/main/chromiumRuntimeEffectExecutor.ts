@@ -3,9 +3,9 @@ import { revealChromiumRuntimeRestoredWindow } from "./chromiumRuntimeInitialPre
 import { setChromiumRuntimeTabAudioMuted } from "./chromiumRuntimeTabAudioEffect";
 import { ChromiumRuntimePlaceholderFollower } from "./chromiumRuntimePlaceholderFollower";
 import { chromiumRuntimeEffectScopes } from "./chromiumRuntimeEffectScopes";
+import { ChromiumRuntimeTabAudio } from "./chromiumRuntimeTabAudio";
 import { loadChromiumWorkspaceSlots } from "./chromiumWorkspaceSlotLoadExecutor";
 import { captureChromiumRuntimeSnapshot, focusedChromiumRuntimeRole } from "./chromiumRuntimeSnapshotCapture";
-import { workspaceWebLaunchUrl } from "../../shared/workspaceStartPage";
 import { observeAppKitWorkspaceAppearance } from
   "./appKitWorkspaceAppearanceObservation";
 import type {
@@ -15,9 +15,7 @@ import type {
   EmbeddedRoleSlotEffectRecord,
   EmbeddedRoleViewEffectRecord,
   EmbeddedTabEffectRecord,
-  EmbeddedWebSurfaceLoadEffectRecord,
   MacroCoordinateContextRecord,
-  RolePathsRecord,
   WindowsRuntimeWindowPlacementEventRecord,
   WindowsRuntimeWindowPlacementReceiptRecord
 } from "../../shared/generated";
@@ -74,12 +72,14 @@ import {
 } from "./chromiumRuntimeRolePlaceholderProjection";
 import {
   expectedEngineIsChromium,
+  chromiumRuntimeSurfaceState,
+  followChromiumRuntimeSurfaceState,
   nextChromiumSurfaceGeneration,
   requireAppTarget,
   requireIdentifier,
   runtimeError,
-  sameNormalizedRect,
-  targetMatchesCurrentHost
+  targetMatchesCurrentHost,
+  validateWebSurfaceDescriptor
 } from "./chromiumRuntimeEffectExecutorSupport";
 import { commitChromiumRuntimeWindowsPlacementTarget } from
   "./chromiumRuntimePlacementTarget";
@@ -127,7 +127,6 @@ export class ChromiumRuntimeEffectExecutor {
   readonly #openingWebSurfaces = new Map<string, RuntimeWebSurfaceRecord>();
   readonly #closingRoleGenerations = new Map<string, number>();
   readonly #closingWebSurfaceGenerations = new Map<string, number>();
-  readonly #rolePaths = new Map<string, RolePathsRecord>();
   readonly #lastGenerationByRole = new Map<string, number>();
   readonly #lastGenerationByWebSurface = new Map<string, number>();
   readonly #savedWindowRestorePresentations = new Map<string, boolean>();
@@ -136,11 +135,13 @@ export class ChromiumRuntimeEffectExecutor {
   readonly #closedTabAttempts = new Map<string, string>();
   readonly #ownershipTransitions: ChromiumRuntimeOwnershipTransitionCoordinator;
   readonly #placeholderFollower: ChromiumRuntimePlaceholderFollower;
+  readonly #tabAudio: ChromiumRuntimeTabAudio;
   #state: ExecutorState = "open";
   #disposePromise: Promise<void> | null = null;
 
   constructor(input: ChromiumRuntimeEffectExecutorInput) {
     this.#input = input;
+    this.#tabAudio = new ChromiumRuntimeTabAudio(input.hosts, this.#tabs, this.#windows);
     this.#placeholderFollower = new ChromiumRuntimePlaceholderFollower(input, this.#tabs, this.#windows, () => this.#state === "open");
     this.#ownershipTransitions = new ChromiumRuntimeOwnershipTransitionCoordinator({
       lifecycleEpoch: input.lifecycleEpoch,
@@ -177,6 +178,28 @@ export class ChromiumRuntimeEffectExecutor {
       ([id, role]) => this.#closingRoleGenerations.get(id) !== role.generation));
   }
 
+  #projectableSurfaces() {
+    return { roles: this.#projectableRoles(), webSurfaces: this.#projectableWebSurfaces() };
+  }
+
+  #quarantineWindows(windowIds: readonly string[]): Promise<void> {
+    return quarantineChromiumRuntimeWindows({
+      ports: this.#input, tabs: this.#tabs, windows: this.#windows, windowIds,
+      roles: new Map([...this.#attachedRoles, ...this.#roles]),
+      webSurfaces: new Map([...this.#attachedWebSurfaces, ...this.#webSurfaces]),
+      forgetRole: (role) => {
+        for (const roles of [this.#roles, this.#attachedRoles]) {
+          if (roles.get(role.roleId) === role) roles.delete(role.roleId);
+        }
+      },
+      forgetWebSurface: (surface) => {
+        for (const surfaces of [this.#webSurfaces, this.#attachedWebSurfaces]) {
+          if (surfaces.get(surface.surfaceId) === surface) surfaces.delete(surface.surfaceId);
+        }
+      }
+    });
+  }
+
   focusedRole(): ChromiumRuntimeExecutorSnapshot["roles"][number] | null {
     return focusedChromiumRuntimeRole(this.snapshot(), this.#input.surfaces, this.#closingRoleGenerations);
   }
@@ -186,6 +209,19 @@ export class ChromiumRuntimeEffectExecutor {
       roles: this.#roles, webSurfaces: this.#webSurfaces, ports: this.#input,
       closingRoleGenerations: this.#closingRoleGenerations,
       closingWebSurfaceGenerations: this.#closingWebSurfaceGenerations });
+  }
+
+  roleSurfaceIdentity(roleId: string) {
+    const role = this.#roles.get(roleId);
+    return role ? Object.freeze({ roleId, tabId: role.tabId,
+      surfaceGeneration: role.generation, ownerGeneration: role.ownerGeneration }) : null;
+  }
+
+  /** A committed tab move changes the window that owns an existing Web surface. */
+  webSurfaceWindow(surfaceId: string, generation: number) {
+    const surface = this.#attachedWebSurfaces.get(surfaceId);
+    const window = surface?.generation === generation ? this.#windows.get(surface.windowId) : undefined;
+    return window ? Object.freeze({ windowId: surface!.windowId, windowGeneration: window.windowGeneration }) : null;
   }
 
   /** Retained resources to fence in Core; shutdown must not query native presentation. */
@@ -340,8 +376,7 @@ export class ChromiumRuntimeEffectExecutor {
   ): ChromiumRuntimeFullscreenToolbarInspection {
     return inspectChromiumRuntimeFullscreenToolbar({
       ports: this.#input,
-      roles: this.#projectableRoles(),
-      webSurfaces: this.#projectableWebSurfaces(),
+      ...this.#projectableSurfaces(),
       windows: this.#windows,
       windowId
     });
@@ -456,7 +491,7 @@ export class ChromiumRuntimeEffectExecutor {
       case "embeddedFocusRole":
         return this.#focusRole(action.roleId, action.zoomFactor ?? undefined);
       case "embeddedSetTabAudioMuted":
-        return setChromiumRuntimeTabAudioMuted({ ports: this.#input, tabs: this.#tabs, roles: this.#roles, webSurfaces: this.#webSurfaces }, effect, action);
+        return setChromiumRuntimeTabAudioMuted({ audio: this.#tabAudio, ports: this.#input, tabs: this.#tabs, ...this.#projectableSurfaces() }, effect, action);
       case "embeddedDestroyRole":
         return coreEffectEventContinuation(this.#destroyRole(action.roleId), () => { /* Exact destruction must finish after cancellation. */ });
       case "embeddedClaimRoleSlot":
@@ -505,8 +540,7 @@ export class ChromiumRuntimeEffectExecutor {
           action,
           ports: this.#input,
           windows: this.#windows,
-          roles: this.#roles,
-          webSurfaces: this.#projectableWebSurfaces()
+          ...this.#projectableSurfaces()
         });
       case "embeddedPrepareTabRoleReload":
         return this.#input.roleReload?.prepare(effect, action) ??
@@ -643,8 +677,7 @@ export class ChromiumRuntimeEffectExecutor {
         ports: this.#input,
         record: windowRecord,
         tabs: this.#tabs,
-        roles: this.#roles,
-        webSurfaces: this.#attachedWebSurfaces
+        surfaces: () => this.#projectableSurfaces()
       });
     }
 
@@ -688,7 +721,7 @@ export class ChromiumRuntimeEffectExecutor {
     }
     await Promise.all(roleIds.map(async (roleId) => {
       requireIdentifier(roleId, "role");
-      await this.#pathsFor(roleId);
+      await this.#input.rolePaths.resolve(roleId);
     }));
   }
 
@@ -835,8 +868,9 @@ export class ChromiumRuntimeEffectExecutor {
       }
     }
 
+    // Core owns the current store: a clear or a fresh session can move the Role.
     const pathsByRole = new Map(await Promise.all(roles.map(async (role) =>
-      [role.roleId, await this.#pathsFor(role.roleId)] as const
+      [role.roleId, await this.#input.rolePaths.resolve(role.roleId)] as const
     )));
     const attempts = roles
       .filter((role) => !this.#roles.has(role.roleId))
@@ -853,6 +887,7 @@ export class ChromiumRuntimeEffectExecutor {
           )!.owner!.generation,
           zoomFactor: role.zoomFactor
         };
+        const created = chromiumRuntimeSurfaceState(tab, record, windowRecord);
         const paths = pathsByRole.get(role.roleId)!;
         if (signal?.aborted) {
           throw runtimeError(
@@ -878,6 +913,7 @@ export class ChromiumRuntimeEffectExecutor {
         try {
           this.#openingRoles.set(role.roleId, record);
           const creation = this.#input.surfaces.create({
+            onAudibleChange: this.#tabAudio.observe(tab, record),
             onAttached: () => {
               if (signal?.aborted || this.#openingRoles.get(role.roleId) !== record ||
                   this.#attachedRoles.get(role.roleId) === record ||
@@ -896,20 +932,17 @@ export class ChromiumRuntimeEffectExecutor {
             preloadPath: this.#input.preloadPath,
             bounds: roleBounds,
             visible: !slotLoad && windowRecord.activeTabId === tabId && windowRecord.host.isVisible(),
-            zoomFactor: effectiveChromiumRuntimeZoomFactor(
-              role.zoomFactor,
-              windowRecord.windowZoomFactor ?? 1
-            ),
-            audioMuted: tab.audioMuted
+            ...created
           });
           creationReturned = true;
           signal?.addEventListener("abort", cancelOpeningSurface, { once: true });
           if (signal?.aborted) cancelOpeningSurface();
           await creation;
+          // A committed tab move reparents an attached loading Role with its tab.
           if (this.#tabs.get(tabId) !== tab ||
               this.#openingRoles.get(role.roleId) !== record ||
               this.#closingRoleGenerations.get(role.roleId) === generation ||
-              this.#windows.get(tab.windowId) !== windowRecord) {
+              record.windowId !== tab.windowId || !this.#windows.has(tab.windowId)) {
             throw runtimeError("ELECTRON_CHROMIUM_ROLE_LOAD_STALE",
               "The loading Role lost its exact native topology before readiness.");
           }
@@ -926,6 +959,8 @@ export class ChromiumRuntimeEffectExecutor {
               "Core cancelled the Chromium Role load before readiness."
             );
           }
+          followChromiumRuntimeSurfaceState(this.#input.surfaces, role.roleId, generation, created,
+            chromiumRuntimeSurfaceState(tab, record, this.#windows.get(tab.windowId)!));
           this.#roles.set(role.roleId, record);
         } catch (error) {
           if (this.#attachedRoles.get(role.roleId) === record) this.#attachedRoles.delete(role.roleId);
@@ -955,15 +990,15 @@ export class ChromiumRuntimeEffectExecutor {
         (result): result is PromiseRejectedResult => result.status === "rejected"
       );
       if (failure) throw failure.reason;
-      if (this.#tabs.get(tabId) !== tab ||
-          this.#windows.get(tab.windowId) !== windowRecord) {
+      const currentWindow = this.#windows.get(tab.windowId);
+      if (this.#tabs.get(tabId) !== tab || !currentWindow) {
         throw runtimeError("ELECTRON_CHROMIUM_ROLE_LOAD_STALE",
           "The loading tab retired before native readiness.");
       }
       if (slotLoad) return;
-      this.#applyWindowVisibility(windowRecord);
+      this.#applyWindowVisibility(currentWindow);
       if (tab.webViews.size === 0) {
-        windowRecord.host.releaseAppKitSurfaceAttachment?.(tabId);
+        currentWindow.host.releaseAppKitSurfaceAttachment?.(tabId);
       }
       await this.#reconcileRolePlaceholders();
     });
@@ -1024,7 +1059,7 @@ export class ChromiumRuntimeEffectExecutor {
     const seenSurfaces = new Set<string>();
     const seenSlots = new Set<string>();
     for (const descriptor of action.surfaces) {
-      this.#validateWebSurfaceDescriptor(
+      validateWebSurfaceDescriptor(
         tab,
         descriptor,
         seenSurfaces,
@@ -1090,6 +1125,7 @@ export class ChromiumRuntimeEffectExecutor {
           profile: Object.freeze({ ...action.profile }),
           zoomFactor: descriptor.zoomFactor
         };
+        const created = chromiumRuntimeSurfaceState(tab, record, windowRecord);
         if (signal?.aborted) {
           throw runtimeError(
             "ELECTRON_GLOBAL_WEB_LOAD_CANCELLED",
@@ -1115,6 +1151,7 @@ export class ChromiumRuntimeEffectExecutor {
         try {
           this.#openingWebSurfaces.set(descriptor.surfaceId, record);
           const creation = this.#input.webSurfaces.create({
+            onAudibleChange: this.#tabAudio.observe(tab, record),
             onAttached: () => {
               if (signal?.aborted || this.#openingWebSurfaces.get(descriptor.surfaceId) !== record ||
                   this.#tabs.get(tabId) !== tab) return;
@@ -1135,16 +1172,14 @@ export class ChromiumRuntimeEffectExecutor {
             url: descriptor.url,
             bounds: bounds.get(descriptor.surfaceId)!,
             visible: !slotLoad && windowRecord.activeTabId === tabId && windowRecord.host.isVisible(),
-            zoomFactor: effectiveChromiumRuntimeZoomFactor(
-              descriptor.zoomFactor, windowRecord.windowZoomFactor ?? 1),
-            audioMuted: tab.audioMuted
+            ...created
           });
           signal?.addEventListener("abort", cancelOpeningSurface, { once: true });
           if (signal?.aborted) cancelOpeningSurface();
           await creation;
           if (this.#tabs.get(tabId) !== tab ||
               this.#openingWebSurfaces.get(descriptor.surfaceId) !== record ||
-              this.#windows.get(tab.windowId) !== windowRecord) {
+              record.windowId !== tab.windowId || !this.#windows.has(tab.windowId)) {
             throw runtimeError("ELECTRON_GLOBAL_WEB_LOAD_STALE",
               "The loading Web surface lost its exact topology before readiness.");
           }
@@ -1161,6 +1196,8 @@ export class ChromiumRuntimeEffectExecutor {
               "Core cancelled the global Web load before readiness."
             );
           }
+          followChromiumRuntimeSurfaceState(this.#input.webSurfaces, descriptor.surfaceId, generation, created,
+            chromiumRuntimeSurfaceState(tab, record, this.#windows.get(tab.windowId)!));
           this.#webSurfaces.set(descriptor.surfaceId, record);
           this.#attachedWebSurfaces.set(descriptor.surfaceId, record);
         } catch (error) {
@@ -1189,61 +1226,16 @@ export class ChromiumRuntimeEffectExecutor {
         (result): result is PromiseRejectedResult => result.status === "rejected"
       );
       if (failure) throw failure.reason;
-      if (this.#tabs.get(tabId) !== tab ||
-          this.#windows.get(tab.windowId) !== windowRecord) {
+      const currentWindow = this.#windows.get(tab.windowId);
+      if (this.#tabs.get(tabId) !== tab || !currentWindow) {
         throw runtimeError("ELECTRON_GLOBAL_WEB_LOAD_STALE",
           "The loading Web tab retired before native readiness.");
       }
       if (slotLoad) return;
-      this.#applyWindowVisibility(windowRecord);
-      windowRecord.host.releaseAppKitSurfaceAttachment?.(tabId);
+      this.#applyWindowVisibility(currentWindow);
+      currentWindow.host.releaseAppKitSurfaceAttachment?.(tabId);
     });
     return coreEffectEventContinuation(completion, () => cancellation.abort());
-  }
-
-  #validateWebSurfaceDescriptor(
-    tab: RuntimeTabRecord,
-    descriptor: EmbeddedWebSurfaceLoadEffectRecord,
-    seenSurfaces: Set<string>,
-    seenSlots: Set<string>
-  ): void {
-    const surfaceId = requireIdentifier(descriptor.surfaceId, "global Web surface");
-    const slotId = requireIdentifier(descriptor.slotId, "global Web slot");
-    if (
-      seenSurfaces.has(surfaceId) || seenSlots.has(slotId) ||
-      !expectedEngineIsChromium(descriptor.resolvedEngine)
-    ) {
-      throw runtimeError(
-        "ELECTRON_GLOBAL_WEB_EFFECT_INVALID",
-        "Core supplied duplicate Web identities or a non-Chromium Web engine."
-      );
-    }
-    seenSurfaces.add(surfaceId);
-    seenSlots.add(slotId);
-    const view = tab.webViews.get(surfaceId);
-    const slot = tab.specification.slots.find((candidate) =>
-      candidate.slotId === slotId && candidate.role.id === surfaceId
-    );
-    if (
-      !view?.web || !slot?.web ||
-      view.role.id !== surfaceId || slot.role.id !== surfaceId ||
-      descriptor.url !== workspaceWebLaunchUrl(view.web.lastUrl) ||
-      descriptor.url !== workspaceWebLaunchUrl(slot.web.lastUrl) ||
-      view.role.launchUrl !== descriptor.url ||
-      slot.role.launchUrl !== descriptor.url ||
-      descriptor.zoomFactor !== view.zoomFactor ||
-      descriptor.zoomFactor !== slot.zoomFactor ||
-      view.zoomMode !== slot.zoomMode ||
-      !sameNormalizedRect(view.rect, slot.rect) ||
-      !Number.isFinite(descriptor.zoomFactor) ||
-      descriptor.zoomFactor < 0.25 || descriptor.zoomFactor > 5 ||
-      !expectedEngineIsChromium(view.resolvedEngine)
-    ) {
-      throw runtimeError(
-        "ELECTRON_GLOBAL_WEB_EFFECT_INVALID",
-        "The Web effect does not match its exact tab slot, view, URL, zoom, and engine."
-      );
-    }
   }
 
   #focusRole(roleId: string, zoomFactor?: number): void {
@@ -1267,6 +1259,8 @@ export class ChromiumRuntimeEffectExecutor {
         )
       );
       role.zoomFactor = zoomFactor;
+      this.#input.popupZoom?.followOwnerZoom?.({
+        ownerKind: "role", ownerId: roleId, nativeGeneration: role.generation });
     }
     windowRecord.host.show();
     windowRecord.host.focus();
@@ -1478,10 +1472,7 @@ export class ChromiumRuntimeEffectExecutor {
       roles: this.#projectableRoles(),
       attachedRoles: this.#attachedRoles,
       webSurfaces: this.#projectableWebSurfaces(),
-      quarantineWindows: (windowIds) => quarantineChromiumRuntimeWindows({
-        ports: this.#input, roles: this.#roles, tabs: this.#tabs,
-        webSurfaces: this.#projectableWebSurfaces(), windows: this.#windows, windowIds
-      })
+      quarantineWindows: (windowIds) => this.#quarantineWindows(windowIds)
     });
     this.#scheduleRolePlaceholders();
     try {
@@ -1519,6 +1510,8 @@ export class ChromiumRuntimeEffectExecutor {
         projectFencedRolePlaceholderSlots(this.#tabs, action.roles, this.#windows, action.windows);
         this.#scheduleRolePlaceholders();
       },
+      liveSurfaces: () => this.#projectableSurfaces(),
+      quarantineWindows: (windowIds) => this.#quarantineWindows(windowIds),
       ports: this.#input,
       windows: this.#windows,
       tabs: this.#tabs,
@@ -1545,14 +1538,7 @@ export class ChromiumRuntimeEffectExecutor {
       roles: this.#projectableRoles(),
       webSurfaces: this.#projectableWebSurfaces(),
       reconcileProjection: () => this.#reconcileRolePlaceholders(),
-      quarantineWindows: (windowIds) => quarantineChromiumRuntimeWindows({
-        ports: this.#input,
-        roles: this.#roles,
-        tabs: this.#tabs,
-        webSurfaces: this.#projectableWebSurfaces(),
-        windows: this.#windows,
-        windowIds
-      })
+      quarantineWindows: (windowIds) => this.#quarantineWindows(windowIds)
     });
   }
 
@@ -1614,15 +1600,6 @@ export class ChromiumRuntimeEffectExecutor {
   async #revealRestoredWindow(windowRecord: RuntimeWindowRecord): Promise<void> {
     await revealChromiumRuntimeRestoredWindow(windowRecord);
     this.#applyWindowVisibility(windowRecord);
-  }
-
-  #pathsFor(roleId: string): Promise<RolePathsRecord> {
-    const cached = this.#rolePaths.get(roleId);
-    if (cached) return Promise.resolve(cached);
-    return this.#input.rolePaths.resolve(roleId).then((paths) => {
-      this.#rolePaths.set(roleId, paths);
-      return paths;
-    });
   }
 
   #nextGeneration(roleId: string): number {

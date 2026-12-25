@@ -7,7 +7,18 @@ export const CHROMIUM_REMOTE_DEBUGGING_SWITCHES = Object.freeze([
   "remote-debugging-pipe"
 ] as const);
 
+const DISABLE_FEATURES = "disable-features";
+/**
+ * Chromium cuts a silent page that stays hidden for a minute from one timer
+ * wake-up per second to one per minute. A role in another tab would then stop
+ * running its timer-driven game loop, and ignore the macros still sent to it.
+ * The ordinary once-per-second background throttling stays in force.
+ */
+const INTENSIVE_WAKE_UP_THROTTLING = "IntensiveWakeUpThrottling";
+
 export interface ChromiumCommandLinePort {
+  appendSwitch(name: string, value: string): void;
+  getSwitchValue(name: string): string;
   hasSwitch(name: string): boolean;
 }
 
@@ -25,7 +36,22 @@ export function authorizeDesktopE2eChromiumCommandLine(): void {
   desktopE2eEntryAuthorized = true;
 }
 
+/** Runs in the main script: Chromium reads features again once it has loaded. */
 export function enforceChromiumCommandLinePolicy(
+  input: ChromiumCommandLinePolicyInput
+): "desktop-e2e" | "not-requested" {
+  const outcome = authorizeRemoteDebugging(input);
+  const disabled = input.commandLine.getSwitchValue(DISABLE_FEATURES).split(",").filter(Boolean);
+  if (!disabled.includes(INTENSIVE_WAKE_UP_THROTTLING)) {
+    // Appending replaces the earlier value, so keep what it already disabled.
+    input.commandLine.appendSwitch(
+      DISABLE_FEATURES, [...disabled, INTENSIVE_WAKE_UP_THROTTLING].join(",")
+    );
+  }
+  return outcome;
+}
+
+function authorizeRemoteDebugging(
   input: ChromiumCommandLinePolicyInput
 ): "desktop-e2e" | "not-requested" {
   const requested = CHROMIUM_REMOTE_DEBUGGING_SWITCHES.filter((name) =>

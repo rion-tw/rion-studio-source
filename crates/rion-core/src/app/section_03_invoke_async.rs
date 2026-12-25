@@ -957,7 +957,6 @@ impl AppCore {
                             launch_attempt_id,
                             handle,
                             lease_id,
-                            presentation_intent,
                             role_ids,
                             roles,
                             tab_id,
@@ -977,7 +976,6 @@ impl AppCore {
                                 role_ids,
                                 tab_id,
                                 persistence_window_id,
-                                presentation_intent,
                                 launch,
                             );
                             let lease_completion =

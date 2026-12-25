@@ -11,7 +11,10 @@ fn normalize_step(
     ids.insert(id.clone());
     match source.get("type").and_then(Value::as_str) {
         Some("key") => {
-            let code = required_string(source, "code", "macro key step")?;
+            let code = normalize_macro_code(
+                &required_string(source, "code", "macro key step")?,
+                "Macro key step is invalid.",
+            )?;
             let action = source
                 .get("action")
                 .map(|value| {
@@ -70,6 +73,8 @@ fn normalize_step(
                                     .collect::<CoreResult<Vec<_>>>()
                             })
                     })
+                    .transpose()?
+                    .map(|modifiers| normalize_macro_modifiers(modifiers, &code))
                     .transpose()?
             } else {
                 None
@@ -162,27 +167,27 @@ fn normalize_step(
                 step.insert("anchor".to_owned(), json!(anchor));
             }
             if unit == "px" {
-                step.insert("xPx".to_owned(), json!(finite_number(source, "xPx")?));
-                step.insert("yPx".to_owned(), json!(finite_number(source, "yPx")?));
+                step.insert("xPx".to_owned(), json!(normalize_macro_pixel(finite_number(source, "xPx")?)?));
+                step.insert("yPx".to_owned(), json!(normalize_macro_pixel(finite_number(source, "yPx")?)?));
                 Ok(Value::Object(step))
             } else if unit == "reference-px" {
                 step.insert(
                     "xReferencePx".to_owned(),
-                    json!(finite_number(source, "xReferencePx")?),
+                    json!(normalize_macro_pixel(finite_number(source, "xReferencePx")?)?),
                 );
                 step.insert(
                     "yReferencePx".to_owned(),
-                    json!(finite_number(source, "yReferencePx")?),
+                    json!(normalize_macro_pixel(finite_number(source, "yReferencePx")?)?),
                 );
                 Ok(Value::Object(step))
             } else if unit == "percent" {
                 step.insert(
                     "xPercent".to_owned(),
-                    json!(finite_number(source, "xPercent")?),
+                    json!(normalize_macro_percent(finite_number(source, "xPercent")?)?),
                 );
                 step.insert(
                     "yPercent".to_owned(),
-                    json!(finite_number(source, "yPercent")?),
+                    json!(normalize_macro_percent(finite_number(source, "yPercent")?)?),
                 );
                 Ok(Value::Object(step))
             } else {
@@ -242,7 +247,10 @@ fn normalize_trigger(value: &Value) -> CoreResult<Value> {
             json!(required_string(trigger, "code", "macro trigger")?),
         );
     }
-    Ok(normalized)
+    let trigger = serde_json::from_value::<MacroTrigger>(normalized)
+        .map_err(|error| invalid(format!("portable macro trigger is invalid: {error}")))?;
+    serde_json::to_value(normalize_macro_trigger(trigger)?)
+        .map_err(|error| CoreError::Internal(error.to_string()))
 }
 
 fn normalize_preferences(value: Option<&Value>) -> CoreResult<Option<Value>> {
@@ -322,18 +330,26 @@ fn copy_optional_image(
     let image = value
         .as_str()
         .ok_or_else(|| invalid("portable image is invalid"))?;
-    if image.len() > 2_000_128 || !image.starts_with("data:image/") || !image.contains(";base64,") {
-        return Err(invalid("portable image is invalid"));
+    // The state database stores only decodable images of these types; reject the
+    // rest at preview instead of failing the apply.
+    if let Some(image) = normalize_image(
+        Some(image.to_owned()),
+        MAX_IMAGE_DATA_URL_LENGTH,
+        "PORTABLE_IMAGE_INVALID",
+    )
+    .map_err(|_| invalid("portable image is invalid"))?
+    {
+        target.insert(key.to_owned(), json!(image));
     }
-    target.insert(key.to_owned(), json!(image));
     Ok(())
 }
 
-fn finite_number(object: &Map<String, Value>, key: &str) -> CoreResult<f64> {
+fn finite_number(object: &Map<String, Value>, key: &str) -> CoreResult<Option<f64>> {
     object
         .get(key)
         .and_then(Value::as_f64)
         .filter(|value| value.is_finite())
+        .map(Some)
         .ok_or_else(|| invalid(format!("portable {key} is invalid")))
 }
 

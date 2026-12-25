@@ -18,7 +18,7 @@ use super::{
 };
 use crate::{
     INSTALL_JOURNAL_FILE, InstallAttemptRecord, InstallPhase, UpdatePlatform,
-    persistence::read_install_attempt,
+    persistence::read_install_attempt, verification::hex_lower,
 };
 
 #[path = "macos/archive.rs"]
@@ -101,9 +101,7 @@ impl UpdatePlatformInstaller for MacosUpdateInstaller {
         let parent = current_bundle
             .parent()
             .ok_or(UpdatePlatformInstallError::InvalidBundle)?;
-        let identity = attempt_path_identity(&request.attempt.attempt_id);
-        let staging_root = parent.join(format!(".rion-update-stage-{identity}"));
-        let backup_bundle = parent.join(format!(".rion-update-backup-{identity}.app"));
+        let (staging_root, backup_bundle) = transaction_paths(parent, &request.attempt.attempt_id);
         if staging_root.exists() || backup_bundle.exists() {
             return Err(UpdatePlatformInstallError::UnsafeArtifact);
         }
@@ -265,19 +263,19 @@ impl UpdatePlatformInstaller for MacosUpdateInstaller {
         let current_executable = self.current_executable()?;
         let current_bundle = containing_app_bundle(&current_executable)
             .ok_or(UpdatePlatformInstallError::InvalidBundle)?;
+        // The helper and the recovery locator authenticate this record before
+        // they act on it. Here the target version is already running, so the
+        // record is only a leftover: reinstalling the same version by hand
+        // changes the helper inode and must not fail every later launch.
         let handoff_path = user_data_dir.join(RELAUNCH_HANDOFF_FILE);
         if handoff_path.exists() {
-            let handoff = read_relaunch_handoff(&handoff_path)?;
-            validate_relaunch_identity(&handoff, attempt, &current_executable, None)?;
             fs::remove_file(&handoff_path).map_err(UpdatePlatformInstallError::Io)?;
             sync_directory(user_data_dir)?;
         }
         let parent = current_bundle
             .parent()
             .ok_or(UpdatePlatformInstallError::InvalidBundle)?;
-        let identity = attempt_path_identity(&attempt.attempt_id);
-        let backup = parent.join(format!(".rion-update-backup-{identity}.app"));
-        let staging = parent.join(format!(".rion-update-stage-{identity}"));
+        let (staging, backup) = transaction_paths(parent, &attempt.attempt_id);
         if backup.exists() {
             fs::remove_dir_all(&backup).map_err(UpdatePlatformInstallError::Io)?;
         }
@@ -285,6 +283,25 @@ impl UpdatePlatformInstaller for MacosUpdateInstaller {
             fs::remove_dir_all(&staging).map_err(UpdatePlatformInstallError::Io)?;
         }
         sync_directory(parent)
+    }
+
+    fn reclaim_abandoned(&self, attempt: &InstallAttemptRecord) {
+        let Ok(current_executable) = self.current_executable() else {
+            return;
+        };
+        let Some(current_bundle) = containing_app_bundle(&current_executable) else {
+            return;
+        };
+        let Some(parent) = current_bundle.parent() else {
+            return;
+        };
+        let (staging, backup) = transaction_paths(parent, &attempt.attempt_id);
+        for path in [staging, backup] {
+            // The user can open the displaced bundle directly.
+            if path != current_bundle {
+                let _ = fs::remove_dir_all(path);
+            }
+        }
     }
 }
 
@@ -655,16 +672,17 @@ fn containing_app_bundle(executable: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-fn attempt_path_identity(attempt_id: &str) -> String {
-    use std::fmt::Write;
-
-    Sha256::digest(attempt_id.as_bytes())[..12].iter().fold(
-        String::with_capacity(24),
-        |mut output, byte| {
-            let _ = write!(output, "{byte:02x}");
-            output
-        },
+/// The staging root and the displaced-bundle backup beside the installed app.
+fn transaction_paths(parent: &Path, attempt_id: &str) -> (PathBuf, PathBuf) {
+    let identity = attempt_path_identity(attempt_id);
+    (
+        parent.join(format!(".rion-update-stage-{identity}")),
+        parent.join(format!(".rion-update-backup-{identity}.app")),
     )
+}
+
+fn attempt_path_identity(attempt_id: &str) -> String {
+    hex_lower(&Sha256::digest(attempt_id.as_bytes())[..12])
 }
 
 fn rollback_paths(

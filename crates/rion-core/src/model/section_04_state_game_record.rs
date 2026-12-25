@@ -587,6 +587,34 @@ pub enum CoreEvent {
     Shutdown,
 }
 
+impl CoreEvent {
+    /// Whether a full event queue must wait for this event instead of dropping
+    /// it. Consumers never re-read after a drop, so an event that carries a
+    /// one-shot receipt or the only copy of a new value has to arrive.
+    pub fn requires_delivery(&self) -> bool {
+        match self {
+            Self::RoleSessionRecoveryChanged { .. }
+            | Self::ExtensionsChanged { .. }
+            | Self::Ready { .. }
+            | Self::GraphicsSettingsChanged { .. }
+            | Self::StateChanged { .. }
+            | Self::CoreEffects { .. }
+            | Self::RuntimeTabTopologyCommitted { .. }
+            | Self::AppKitTopologyCommitted { .. }
+            | Self::CoreEffectCancellations { .. }
+            | Self::BrowserStatuses { .. }
+            | Self::BrowserLaunchCompleted { .. }
+            | Self::Shutdown => true,
+            Self::MacroStatuses { reliable, .. } => *reliable,
+            Self::LogsChanged
+            | Self::LogEntriesCaptured { .. }
+            | Self::BrowserActions { .. }
+            | Self::OverlayChanged { .. }
+            | Self::ChromeProfileImportProgress { .. } => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, TS)]
 #[serde(
     tag = "type",

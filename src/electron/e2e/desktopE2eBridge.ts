@@ -1125,7 +1125,6 @@ function isBrowserAction(candidate: unknown): candidate is BrowserActionRequest[
       "modifierOwnership",
       "ownerId",
       "phase",
-      "suppressOverlayShortcut",
       "type"
     ]) && new Set(["hold", "release", "tap"]).has(String(candidate.phase)) &&
       typeof candidate.key === "string" && candidate.key.length > 0 &&
@@ -1143,8 +1142,7 @@ function isBrowserAction(candidate: unknown): candidate is BrowserActionRequest[
       new Set(["synthetic", "physical-pass-through"]).has(
         String(candidate.modifierOwnership)
       ) &&
-      typeof candidate.ownerId === "string" && candidate.ownerId.length > 0 &&
-      typeof candidate.suppressOverlayShortcut === "boolean";
+      typeof candidate.ownerId === "string" && candidate.ownerId.length > 0;
   }
   return candidate.type === "click" && hasExactKeys(candidate, [
     "anchor",

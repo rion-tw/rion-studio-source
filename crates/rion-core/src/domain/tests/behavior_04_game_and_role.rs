@@ -530,3 +530,20 @@
             );
         }
     }
+
+    #[test]
+    fn game_names_that_differ_only_in_case_are_duplicates_beyond_ascii() {
+        let game = |name: &str| GameCreateInputRecord {
+            name: name.to_owned(),
+            icon_image_data_url: None,
+            cover_image_data_url: None,
+            default_launch_url: "https://example.test/play".to_owned(),
+        };
+        let mut games = Vec::new();
+        create_game(&mut games, game("Élan")).unwrap();
+
+        assert_eq!(
+            create_game(&mut games, game("élan")).unwrap_err().code(),
+            "GAME_NAME_DUPLICATE"
+        );
+    }

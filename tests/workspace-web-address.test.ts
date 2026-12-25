@@ -39,6 +39,10 @@ it.each([
   ["1.5:80", "https://www.google.com/search?q=1.5%3A80"],
   ["v1.2", "https://www.google.com/search?q=v1.2"],
   ["192.168.1.1", "https://192.168.1.1/"],
+  // A colon inside a phrase is not a URI scheme.
+  ["error: not found", "https://www.google.com/search?q=error%3A%20not%20found"],
+  ["site:example.com cats", "https://www.google.com/search?q=site%3Aexample.com%20cats"],
+  ["file:///tmp/my file", null], ["mailto:a@example.com", null],
   ["", null], ["   ", null], ["https://", null], ["https:broken", null],
   ["https://bad host/", null], ["javascript:alert(1)", null], ["file:///tmp/x", null],
   ["https://user:secret@example.com", null], ["貓".repeat(300), null]

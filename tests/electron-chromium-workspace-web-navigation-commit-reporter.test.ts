@@ -20,6 +20,7 @@ const commit: ChromiumWorkspaceWebNavigationCommit = {
 class FakeCore {
   readonly commands: CoreCommand[] = [];
   status: "applied" | "unchanged" | "superseded" = "applied";
+  windowId = commit.windowId;
 
   async invoke<Command extends CoreCommand>(
     command: Command
@@ -29,7 +30,7 @@ class FakeCore {
       operationId: "operationId" in command ? command.operationId : "",
       status: this.status,
       durable: this.status !== "superseded",
-      windowId: commit.windowId,
+      windowId: this.windowId,
       tabId: commit.tabId,
       slotId: commit.slotId,
       lastUrl: "url" in command && command.url === "rion-start://home/"
@@ -66,6 +67,19 @@ describe("ChromiumWorkspaceWebNavigationCommitReporter", () => {
       url: commit.url
     });
     expect(core.commands[1]).toMatchObject({ url: "rion-start://home/" });
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("fences a commit on the window that owns the surface after a tab move", async () => {
+    const core = new FakeCore();
+    const onError = vi.fn();
+    const currentWindow = vi.fn(() => ({ windowId: "window-web-2", windowGeneration: 9 }));
+    core.windowId = "window-web-2";
+    const reporter = new ChromiumWorkspaceWebNavigationCommitReporter({ core, currentWindow, onError });
+    reporter.report(commit);
+    await reporter.closeAndDrain();
+    expect(currentWindow).toHaveBeenCalledWith(commit.surfaceId, 4);
+    expect(core.commands[0]).toMatchObject({ windowId: "window-web-2", expectedWindowGeneration: 9 });
     expect(onError).not.toHaveBeenCalled();
   });
 

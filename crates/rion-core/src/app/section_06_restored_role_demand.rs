@@ -99,6 +99,7 @@ impl AppCore {
             roles: Vec::new(),
         };
         let window_id = tab.target.window_id.clone();
+        let previous_window = self.browser_runtime.snapshot()?.windows.remove(&window_id);
         let (_, resolved_engine, _) = self.expected_browser_runtime_identity();
         let handle = self.start_system_launch(SystemLaunchRequest {
             tab_id: &tab_id,
@@ -109,29 +110,21 @@ impl AppCore {
             presentation_intent: EmbeddedLaunchPresentationIntent::RestoreHydration,
             resolved_engine,
         })?;
-        if let Err(error) = self.commit_embedded_runtime_snapshot_without_native_effect(
-            &std::collections::HashSet::new(),
-        ) {
-            let _ = self.operation_actor.cancel(&handle.operation_id);
-            let _ = self.invoke_browser_runtime(BrowserRuntimeCommand::RemoveTab {
-                tab_id: tab_id.clone(),
-            });
-            self.publish_embedded_runtime_snapshot_best_effort();
-            return Err(error);
-        }
+        self.emit_browser_statuses();
         if let Err(error) = self.finish_system_launch(handle, &[]) {
-            let _ = self.invoke_browser_runtime(BrowserRuntimeCommand::RemoveTab {
-                tab_id: tab_id.clone(),
-            });
+            self.withdraw_system_launch(&tab_id, &[], previous_window);
             self.publish_embedded_runtime_snapshot_best_effort();
             return Err(error);
         }
-        if self.complete_chromium_runtime_launch(&tab_id, &[])? {
-            self.project_completed_chromium_runtime_launch(&window_id)?;
-        }
-        if let Err(error) =
-            self.persist_runtime_ui_windows(std::slice::from_ref(&window_id))
-        {
+        let completion = self
+            .complete_chromium_runtime_launch(&tab_id, &[])
+            .and_then(|topology_changed| {
+                if topology_changed {
+                    self.project_completed_chromium_runtime_launch(&window_id)?;
+                }
+                self.persist_runtime_ui_windows(std::slice::from_ref(&window_id))
+            });
+        if let Err(error) = completion {
             let _ = self.run_effect_plan(vec![effect_step(
                 &tab_id,
                 CoreEffectAction::EmbeddedDestroyTab {
@@ -142,9 +135,7 @@ impl AppCore {
                 Duration::from_secs(15),
                 None,
             )]);
-            let _ = self.invoke_browser_runtime(BrowserRuntimeCommand::RemoveTab {
-                tab_id: tab_id.clone(),
-            });
+            self.withdraw_system_launch(&tab_id, &[], previous_window);
             self.publish_embedded_runtime_snapshot_best_effort();
             return Err(error);
         }

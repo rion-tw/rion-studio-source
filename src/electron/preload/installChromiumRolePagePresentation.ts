@@ -11,8 +11,7 @@ import {
   CHROMIUM_ROLE_GAME_EFFECTS_TRACE_CHANNEL,
   CHROMIUM_ROLE_GAME_EFFECTS_TRACE_LINE_LIMIT,
   CHROMIUM_ROLE_PAGE_PRESENTATION_CHANNEL,
-  isChromiumRolePagePresentationMessage,
-  type ChromiumRolePagePresentationMessage
+  isChromiumRolePagePresentationMessage
 } from "../ipc/chromiumRolePagePresentationProtocol";
 import { installChromiumRoleGameEffectsRuntime } from "./chromiumRoleGameEffectsRuntime";
 
@@ -41,15 +40,10 @@ type EffectsSetter = (
 ) => void;
 
 /** The indicator runtime is idempotent; each message re-asserts it once. */
-export function assembleRuntimeIndicatorScript(message: ChromiumRolePagePresentationMessage): string {
+export function assembleZoomIndicatorScript(label: string): string {
   const css = JSON.stringify(`${designTokensCss}\n${indicatorCss}`);
   const runtime = indicatorSource.split(INDICATOR_CSS_TOKEN).join(css);
-  const call = message.type === "zoomIndicator"
-    ? `globalThis.__rionStudioZoomIndicator?.(${JSON.stringify(message.label)});`
-    : message.type === "resizeIndicator"
-      ? `globalThis.__rionStudioWorkspaceResizeIndicator?.(${JSON.stringify({ type: "show", label: message.label })});`
-      : `globalThis.__rionStudioWorkspaceResizeIndicator?.({ type: "hide" });`;
-  return `${runtime}\n${call}`;
+  return `${runtime}\nglobalThis.__rionStudioZoomIndicator?.(${JSON.stringify(label)});`;
 }
 
 function installEffects(
@@ -104,7 +98,7 @@ export function installChromiumRolePagePresentation(ports: ChromiumRolePagePrese
       return;
     }
     void ports.webFrame.executeJavaScriptInIsolatedWorld(CHROMIUM_ROLE_OVERLAY_WORLD_ID, [{
-      code: assembleRuntimeIndicatorScript(message),
+      code: assembleZoomIndicatorScript(message.label),
       url: "rion-studio://runtime-indicators.js"
     }]).catch(() => undefined);
   });

@@ -130,7 +130,7 @@ describe("Chromium native tab exact replacements", () => {
   });
 
   it("projects authoritative phase through retained AppKit native chrome", async () => {
-    const [core, model, node, platform, header, native, factory, follower,
+    const [core, model, node, platform, header, native, factory, presentation, follower,
       eventBridge] = await Promise.all([
       source("crates/rion-core/src/app/section_16_appkit_runtime_events.rs"),
       source("crates/rion-core/src/model/section_10_appkit_runtime.rs"),
@@ -139,6 +139,7 @@ describe("Chromium native tab exact replacements", () => {
       source("crates/rion-appkit/native/macos/RionRuntimeTabsController.h"),
       source("crates/rion-appkit/native/macos/RionRuntimeTabsController/06_fullscreen.mm"),
       source("src/electron/main/macosAppKitRuntimeHostFactory.ts"),
+      source("src/electron/main/macosAppKitTabPresentation.ts"),
       source("src/electron/main/chromiumRuntimeOwnershipFollower.ts"),
       source("src/electron/main/macosAppKitRuntimeEventBridge.ts")
     ]);
@@ -155,13 +156,13 @@ describe("Chromium native tab exact replacements", () => {
     expect(native).toContain("if (tab.active) [self updateStatusForActiveTab]");
     expect(native).toContain("_tabItems[index].activeTab !=");
     expect(native).toContain("item.activeTab = active");
-    expect(factory).toContain("phase: tab.phase");
-    expect(factory).toContain("RION_APPKIT_RUNTIME_ABI_VERSION = 11");
+    expect(presentation).toContain("phase: tab.phase");
+    expect(factory).toContain("RION_APPKIT_RUNTIME_ABI_VERSION = 12");
     expect(eventBridge).toContain('case "modifierHandoffStarted":');
     expect(eventBridge).toContain("#recordModifierHandoffTransition");
     expect(factory).toContain("#applyPhaseProjection");
-    expect(factory).toContain("restoreLastVerifiedTabProjection");
-    expect(factory).toContain("previousNativeProjectionRevision");
+    expect(presentation).toContain("restoreLastVerifiedTabProjection");
+    expect(factory).toContain("captureMacosAppKitTabProjection(record)");
     expect(follower).toContain("applyAppKitPhaseProjection(projection)");
     expect(follower).toContain("ELECTRON_MACOS_APPKIT_PHASE_PROJECTION_INCOMPLETE");
     expect(follower).toContain("ELECTRON_MACOS_APPKIT_PHASE_PROJECTION_INVALID");

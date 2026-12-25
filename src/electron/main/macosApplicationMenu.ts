@@ -60,7 +60,10 @@ export function installMacosApplicationMenu(
           label: "Quick Open"
         },
         { type: "separator" },
-        ...commands.view
+        ...commands.view,
+        // AppKit matches Command+Plus only with Shift held. The hidden item
+        // keeps the unshifted Equal chord on the same focused-window callback.
+        { ...commands.view[1], accelerator: "Command+=", visible: false }
       ]
     },
     { role: "windowMenu" }

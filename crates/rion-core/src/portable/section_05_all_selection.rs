@@ -123,7 +123,7 @@ fn reserve_import_name(name: &str, used: &mut HashSet<String>) -> CoreResult<Str
     })
 }
 
-fn builtin_by_key(key: &str) -> Option<&'static BuiltinGame> {
+fn builtin_by_key(key: &str) -> Option<&'static BuiltinGameDefinition> {
     BUILTIN_GAMES.iter().find(|game| game.key == key)
 }
 
@@ -268,101 +268,6 @@ fn import_expired() -> CoreError {
     }
 }
 
-fn template_slot_count(template: &str) -> CoreResult<usize> {
-    match template {
-        "single" => Ok(1),
-        "two_columns" => Ok(2),
-        "three_columns" | "main_left_stack_right" | "main_right_stack_left" => Ok(3),
-        "quad" | "four_columns" => Ok(4),
-        "main_center_side_stacks" | "three_top_two_bottom" | "two_top_three_bottom" => Ok(5),
-        "six_grid" => Ok(6),
-        "eight_grid" => Ok(8),
-        "nine_grid" => Ok(9),
-        _ => Err(invalid("portable workspace template is invalid")),
-    }
-}
-
-fn default_rects(template: &str) -> CoreResult<Vec<StateNormalizedRectRecord>> {
-    let rect = |x, y, width, height| StateNormalizedRectRecord {
-        x,
-        y,
-        width,
-        height,
-    };
-    Ok(match template {
-        "single" => vec![rect(0.0, 0.0, 1.0, 1.0)],
-        "two_columns" => equal_columns(2),
-        "three_columns" => equal_columns(3),
-        "main_left_stack_right" => vec![
-            rect(0.0, 0.0, 0.5, 1.0),
-            rect(0.5, 0.0, 0.5, 0.5),
-            rect(0.5, 0.5, 0.5, 0.5),
-        ],
-        "main_right_stack_left" => vec![
-            rect(0.5, 0.0, 0.5, 1.0),
-            rect(0.0, 0.0, 0.5, 0.5),
-            rect(0.0, 0.5, 0.5, 0.5),
-        ],
-        "main_center_side_stacks" => vec![
-            rect(0.3, 0.0, 0.4, 1.0),
-            rect(0.0, 0.0, 0.3, 0.5),
-            rect(0.0, 0.5, 0.3, 0.5),
-            rect(0.7, 0.0, 0.3, 0.5),
-            rect(0.7, 0.5, 0.3, 0.5),
-        ],
-        "three_top_two_bottom" => split_rows(3, 2),
-        "two_top_three_bottom" => split_rows(2, 3),
-        "quad" => grid_rects(2, 2),
-        "four_columns" => equal_columns(4),
-        "six_grid" => grid_rects(3, 2),
-        "eight_grid" => grid_rects(4, 2),
-        "nine_grid" => grid_rects(3, 3),
-        _ => return Err(invalid("portable workspace template is invalid")),
-    })
-}
-
-fn equal_columns(columns: usize) -> Vec<StateNormalizedRectRecord> {
-    let width = 1.0 / columns as f64;
-    (0..columns)
-        .map(|index| StateNormalizedRectRecord {
-            x: index as f64 * width,
-            y: 0.0,
-            width,
-            height: 1.0,
-        })
-        .collect()
-}
-
-fn grid_rects(columns: usize, rows: usize) -> Vec<StateNormalizedRectRecord> {
-    let width = 1.0 / columns as f64;
-    let height = 1.0 / rows as f64;
-    (0..rows)
-        .flat_map(|row| {
-            (0..columns).map(move |column| StateNormalizedRectRecord {
-                x: column as f64 * width,
-                y: row as f64 * height,
-                width,
-                height,
-            })
-        })
-        .collect()
-}
-
-fn split_rows(top: usize, bottom: usize) -> Vec<StateNormalizedRectRecord> {
-    let row = |count: usize, y: f64| {
-        let width = 1.0 / count as f64;
-        (0..count)
-            .map(|index| StateNormalizedRectRecord {
-                x: index as f64 * width,
-                y,
-                width,
-                height: 0.5,
-            })
-            .collect::<Vec<_>>()
-    };
-    row(top, 0.0).into_iter().chain(row(bottom, 0.5)).collect()
-}
-
 fn macro_identity(name: &str, role_ids: &[String]) -> String {
     let mut role_ids = role_ids.to_vec();
     role_ids.sort();
@@ -443,40 +348,36 @@ fn remap_macro_step(
 }
 
 fn validate_macro_records(macros: &[StateMacroRecord]) -> CoreResult<()> {
-    let values = macros
-        .iter()
-        .map(|macro_record| {
-            serde_json::to_value(macro_record)
-                .map_err(|error| CoreError::Internal(error.to_string()))
-        })
-        .collect::<CoreResult<Vec<_>>>()?;
-    validate_macro_graph(&values)
+    validate_macro_steps_graph(
+        macros
+            .iter()
+            .map(|record| (record.id.as_str(), record.steps.as_slice())),
+    )
 }
 
-fn macro_depends_on(macros: &[StateMacroRecord], source_id: &str, target_id: &str) -> bool {
-    fn visit(
-        by_id: &HashMap<&str, &StateMacroRecord>,
-        current: &str,
-        target: &str,
-        visited: &mut HashSet<String>,
-    ) -> bool {
-        if !visited.insert(current.to_owned()) {
-            return false;
+/// The given Macros and every Macro that calls one of them at any depth, in
+/// collection order.
+fn macros_affected_by(macros: &[StateMacroRecord], changed_ids: &[String]) -> Vec<String> {
+    let mut callers = HashMap::<&str, Vec<&str>>::new();
+    for record in macros {
+        for step in &record.steps {
+            if let MacroStepDefinition::Macro { macro_id, .. } = step {
+                callers.entry(macro_id).or_default().push(&record.id);
+            }
         }
-        by_id.get(current).is_some_and(|macro_record| {
-            macro_record.steps.iter().any(|step| match step {
-                MacroStepDefinition::Macro { macro_id, .. } => {
-                    macro_id == target || visit(by_id, macro_id, target, visited)
-                }
-                _ => false,
-            })
-        })
     }
-    let by_id = macros
+    let mut affected = HashSet::new();
+    let mut pending = changed_ids.iter().map(String::as_str).collect::<Vec<_>>();
+    while let Some(id) = pending.pop() {
+        if affected.insert(id) {
+            pending.extend(callers.get(id).into_iter().flatten());
+        }
+    }
+    macros
         .iter()
-        .map(|macro_record| (macro_record.id.as_str(), macro_record))
-        .collect::<HashMap<_, _>>();
-    visit(&by_id, source_id, target_id, &mut HashSet::new())
+        .filter(|record| affected.contains(record.id.as_str()))
+        .map(|record| record.id.clone())
+        .collect()
 }
 
 fn triggers_equal(left: &MacroTrigger, right: &MacroTrigger) -> bool {

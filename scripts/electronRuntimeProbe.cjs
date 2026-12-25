@@ -21,7 +21,6 @@ void (async () => {
     const addon = require(addonPath);
     writeSync(2, "RION_ELECTRON_RUNTIME_STAGE=addon-loaded\n");
     for (const exportName of [
-      "additionalBrowserArguments",
       "appKitRuntimeAbiVersion",
       "coreVersion",
       "createAppCore"

@@ -21,6 +21,7 @@ import type { ChromiumPopupLifecycleReceiptRecord } from "./ChromiumPopupLifecyc
 import type { CoreCommand } from "./CoreCommand";
 import type { CoreEffectMetricsRecord } from "./CoreEffectMetricsRecord";
 import type { CoreAppSnapshotRecord } from "./CoreAppSnapshotRecord";
+import type { RuntimeTopologySnapshotRecord } from "./RuntimeTopologySnapshotRecord";
 import type { CoreStateSnapshotRecord } from "./CoreStateSnapshotRecord";
 import type { DiagnosticExportResultRecord } from "./DiagnosticExportResultRecord";
 import type { EmbeddedKeyTransitionRecord } from "./EmbeddedKeyTransitionRecord";
@@ -93,6 +94,7 @@ type TypedCoreCommandResultMap = {
   browserPopupLifecycleCommit: ChromiumPopupLifecycleReceiptRecord;
   stateSnapshot: CoreStateSnapshotRecord;
   appSnapshot: CoreAppSnapshotRecord;
+  runtimeTopologySnapshot: RuntimeTopologySnapshotRecord;
   gamesList: StateGameRecord[];
   gameGet: StateGameRecord;
   gameCreate: StateGameRecord;
@@ -195,7 +197,6 @@ type TypedCoreCommandResultMap = {
   embeddedRoleLaunch: EmbeddedLaunchResultRecord[];
   embeddedWorkspaceLaunch: EmbeddedLaunchResultRecord[];
   embeddedSystemSurfaceFailed: BrowserRoleStatusRecord[];
-  embeddedSystemSurfaceRecovered: BrowserRoleStatusRecord[];
   embeddedWindowsShow: BrowserRuntimeSnapshot;
   embeddedWindowVisibility: SystemRuntimeOperationSummaryRecord;
   embeddedWindowPresentation: SystemRuntimeOperationSummaryRecord;

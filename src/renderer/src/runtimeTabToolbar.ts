@@ -1,4 +1,4 @@
-import type { runtimeTabStripLabels } from "./i18n";
+import type { RuntimeTabStripLabels } from "../../shared/runtimeTabStripLabels";
 
 /** Overflow is presentation-only: scroll/resize events update affordances and
  * native drag geometry; the Core projection remains the sole tab-order owner. */
@@ -59,7 +59,7 @@ export function createRuntimeTabToolbar(tabs: HTMLElement, open: () => void, geo
   const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(refresh);
   observer?.observe(tabs);
   window.addEventListener("resize", refresh);
-  return { render(labels: ReturnType<typeof runtimeTabStripLabels>, selectedTabId: string | null) {
+  return { render(labels: RuntimeTabStripLabels, selectedTabId: string | null) {
     const selectionChanged = activeTabId !== selectedTabId;
     activeTabId = selectedTabId;
     for (const [control, label] of [[left, labels.scrollLeft], [right, labels.scrollRight], [add, labels.openLauncher]] as const) {

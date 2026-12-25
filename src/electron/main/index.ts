@@ -956,6 +956,7 @@ async function bootstrapReadyPhase(
       const nativeDisplay = screen.getDisplayMatching(exactWindow.getBounds());
       const target = resolveElectronNewGameWindowTarget({
         gameWindows,
+        liveWindows: readChromiumRuntimeSnapshot().windows,
         nativeDisplay: {
           id: nativeDisplay.id,
           scaleFactor: nativeDisplay.scaleFactor,
@@ -1335,9 +1336,15 @@ async function bootstrapReadyPhase(
         error,
         "ELECTRON_MACOS_WINDOW_PREFERENCES_MENU_FAILED"
       )),
-      replace: async (value) => (
-        await runtimeActionServices.setAlwaysShowToolbarInFullScreen(value)
-      ).alwaysShowToolbarInFullScreen
+      replace: async (value) => {
+        const applied = await runtimeActionServices.setAlwaysShowToolbarInFullScreen(value);
+        // Using a menu keeps the main window focused, so its open settings page
+        // has no other cue to read this value again.
+        if (mainIdentity) {
+          ipcBridge?.publish(mainIdentity, "onRuntimeWindowPreferencesChanged", applied);
+        }
+        return applied.alwaysShowToolbarInFullScreen;
+      }
     });
   }
   await fatalEventStream.waitForStartup(
@@ -1491,10 +1498,9 @@ async function bootstrapReadyPhase(
     runtimeActions: runtimeActionServices
   });
   app.on("second-instance", () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.focus();
+    void activeLifecycle().presentMainWindow().catch((error: unknown) => {
+      revealShellError(normalizeRionBridgeError(error, "ELECTRON_SECOND_INSTANCE_ACTIVATION_FAILED"));
+    });
   });
   let lifecycleStart!: Promise<void>;
   handoffElectronStartupQuitFence(startupQuitFence, () => {

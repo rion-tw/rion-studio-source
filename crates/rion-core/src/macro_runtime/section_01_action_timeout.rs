@@ -78,7 +78,8 @@ struct Shared {
     last_presentation_status_emit: Mutex<Option<Instant>>,
     macro_run_locks: Mutex<HashMap<String, Weak<Mutex<()>>>>,
     shutting_down: AtomicBool,
-    input_sequence_role_locks: Mutex<HashMap<String, Weak<Mutex<()>>>>,
+    status_emission: Mutex<()>,
+    input_sequence_role_locks: Mutex<HashMap<String, Weak<RoleInputSequence>>>,
     role_transfer_changed: Condvar,
     waiter: Waiter,
 }
@@ -203,7 +204,6 @@ struct InvocationControl {
     barriers: Mutex<HashMap<String, Arc<InvocationBarrier>>>,
     cancelled: AtomicBool,
     cancellation_error: Mutex<Option<String>>,
-    cancelled_role_ids: Mutex<HashSet<String>>,
     children: (Mutex<ChildInvocations>, Condvar),
     execution_finished: AtomicBool,
     failed_role_id: Mutex<Option<String>>,

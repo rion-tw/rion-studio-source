@@ -92,6 +92,40 @@ describe("Chrome profile import flow", () => {
     expect(choices()).toEqual({ main: "false", alt: "true" });
   });
 
+  it("lets only one of two same-named profiles replace a role", async () => {
+    const user = userEvent.setup();
+    const game = { id: "game-1", source: "custom", name: "Example", defaultLaunchUrl: "https://e.test",
+      createdAt: "", updatedAt: "" } as Game;
+    const role = { id: "role-1", gameId: "game-1", name: "Main", launchUrl: "https://e.test", notes: "",
+      createdAt: "", updatedAt: "" } as Role;
+    installApi({
+      previewChromeProfileImport: vi.fn().mockResolvedValue({ importId: "i1", sourceLabel: "x", sourceInUse: false,
+        profiles: [{ id: "Default", directoryName: "Default", name: "Main" },
+          { id: "P1", directoryName: "Profile 1", name: "main" }] }),
+      discardChromeProfileImport: vi.fn().mockResolvedValue(undefined)
+    });
+    render(
+      <ConfirmationProvider>
+        <ChromeProfileImportFlow games={[game]} roles={[role]} t={t} onError={vi.fn()} />
+      </ConfirmationProvider>
+    );
+    await user.click(screen.getByRole("button", { name: "Import from Chrome" }));
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Choose Chrome folder" }));
+    await user.click(screen.getByRole("combobox", { name: "Game" }));
+    await user.click(screen.getByRole("option", { name: "Example" }));
+    for (const profile of screen.getAllByRole("checkbox")) await user.click(profile);
+
+    const replaceOption = (profile: string): HTMLOptionElement =>
+      within(screen.getByRole("combobox", { name: new RegExp(`^${profile} `) }))
+        .getByRole("option", { name: /Replace/ });
+    await user.selectOptions(screen.getByRole("combobox", { name: /^Main / }), "replace:role-1");
+    expect(replaceOption("Main").disabled).toBe(false);
+    expect(replaceOption("main").disabled).toBe(true);
+    await user.selectOptions(screen.getByRole("combobox", { name: /^Main / }), "copy");
+    expect(replaceOption("main").disabled).toBe(false);
+  });
+
   it("requires fresh explicit consent and handles directory cancellation", async () => {
     const user = userEvent.setup();
     const previewChromeProfileImport = vi.fn().mockResolvedValue(null);
@@ -118,7 +152,21 @@ describe("Chrome profile import flow", () => {
 
     await user.click(screen.getByRole("button", { name: "Import from Chrome" }));
     const dialog = screen.getByRole("dialog");
-    expect(dialog.parentElement?.parentElement).toBe(document.body);
+    expect(dialog.parentElement).toBe(document.body);
+  });
+
+  it("opens as a native modal whose select list stays inside it", async () => {
+    const user = userEvent.setup();
+    installApi({ previewChromeProfileImport: vi.fn().mockResolvedValue(preview(false)) });
+    renderFlow();
+    await openPreview(user);
+
+    const dialog = screen.getByRole("dialog", { name: en["settings.chromeImportTitle"] });
+    expect(dialog.tagName).toBe("DIALOG");
+    expect(dialog.hasAttribute("open")).toBe(true);
+    await user.click(screen.getByRole("combobox", { name: "Game" }));
+    // Everything outside an open native modal is inert and could not be clicked.
+    expect(dialog.contains(screen.getByRole("option", { name: "Example" }))).toBe(true);
   });
 
   it("blocks apply while Chrome is running and confirms a graceful quit", async () => {

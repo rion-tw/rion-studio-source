@@ -24,13 +24,11 @@ pub(crate) fn is_reserved_macro_trigger(trigger: &MacroTrigger) -> bool {
 }
 
 fn validate_macro_records_graph(macros: &[StateMacroRecord]) -> CoreResult<()> {
-    let values = macros
-        .iter()
-        .map(|item| {
-            serde_json::to_value(item).map_err(|error| CoreError::Internal(error.to_string()))
-        })
-        .collect::<CoreResult<Vec<_>>>()?;
-    crate::macro_graph::validate_macro_graph(&values)
+    crate::macro_graph::validate_macro_steps_graph(
+        macros
+            .iter()
+            .map(|item| (item.id.as_str(), item.steps.as_slice())),
+    )
 }
 
 fn macro_referrer_names(
@@ -75,7 +73,7 @@ fn normalize_http_url(value: &str, code: &'static str) -> CoreResult<String> {
     Ok(url.to_string())
 }
 
-fn normalize_image(
+pub(crate) fn normalize_image(
     value: Option<String>,
     max_len: usize,
     code: &'static str,
@@ -104,7 +102,7 @@ fn normalize_image(
     Ok(Some(value.to_owned()))
 }
 
-fn normalize_color(value: Option<String>) -> CoreResult<Option<String>> {
+pub(crate) fn normalize_color(value: Option<String>) -> CoreResult<Option<String>> {
     let Some(value) = value else { return Ok(None) };
     let value = value.trim();
     if value.is_empty() {
@@ -137,7 +135,9 @@ fn ensure_unique_game_name(
 ) -> CoreResult<()> {
     if games
         .iter()
-        .any(|game| Some(game.id.as_str()) != current_id && game.name.eq_ignore_ascii_case(name))
+        .any(|game| {
+            Some(game.id.as_str()) != current_id && game.name.to_lowercase() == name.to_lowercase()
+        })
     {
         return Err(domain(
             "GAME_NAME_DUPLICATE",
@@ -174,27 +174,29 @@ fn ensure_game_exists(games: &[StateGameRecord], game_id: &str) -> CoreResult<()
     }
 }
 
-struct BuiltinGameDefinition {
-    key: &'static str,
-    name: &'static str,
-    default_launch_url: &'static str,
+pub(crate) struct BuiltinGameDefinition {
+    pub id: &'static str,
+    pub key: &'static str,
+    pub name: &'static str,
+    /// Stored in `Url` form: role launch URLs are compared after that
+    /// normalization, which adds a root path's trailing slash.
+    pub default_launch_url: &'static str,
 }
 
-fn builtin_definition(id: &str) -> Option<BuiltinGameDefinition> {
-    match id {
-        "builtin-flyff-universe" => Some(BuiltinGameDefinition {
-            key: "flyff-universe",
-            name: "Flyff Universe",
-            default_launch_url: DEFAULT_LAUNCH_URL,
-        }),
-        "builtin-feifei-infinite-universe" => Some(BuiltinGameDefinition {
-            key: "feifei-infinite-universe",
-            name: "飞飞：无限宇宙",
-            default_launch_url: "https://ffcli.ruiwoo.cn/",
-        }),
-        _ => None,
-    }
-}
+pub(crate) const BUILTIN_GAMES: &[BuiltinGameDefinition] = &[
+    BuiltinGameDefinition {
+        id: "builtin-flyff-universe",
+        key: "flyff-universe",
+        name: "Flyff Universe",
+        default_launch_url: DEFAULT_LAUNCH_URL,
+    },
+    BuiltinGameDefinition {
+        id: "builtin-feifei-infinite-universe",
+        key: "feifei-infinite-universe",
+        name: "飞飞：无限宇宙",
+        default_launch_url: "https://ffcli.ruiwoo.cn/",
+    },
+];
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -294,6 +296,11 @@ pub fn validate_game_browser_settings(settings: &GameBrowserSettingsRecord) -> C
     {
         return Err(CoreError::InvalidInput(
             "macro badge position is invalid".to_owned(),
+        ));
+    }
+    if !settings.macro_tool_button_position.is_valid() {
+        return Err(CoreError::InvalidInput(
+            "macro tool button position is invalid".to_owned(),
         ));
     }
     one_of(
@@ -410,6 +417,9 @@ pub fn normalize_game_browser_settings(
         || !settings.macro_badge_position.top_px.is_multiple_of(8)
     {
         settings.macro_badge_position.top_px = 128;
+    }
+    if !settings.macro_tool_button_position.is_valid() {
+        settings.macro_tool_button_position = Default::default();
     }
     if !matches!(settings.workspace.background.as_str(), "material" | "black") {
         settings.workspace.background = "material".to_owned();

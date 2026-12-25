@@ -480,41 +480,27 @@ impl AppCore {
             if failed_attempt != attempt_generation || !surfaces.remove(surface_id) {
                 return Ok(());
             }
-            if !surfaces.is_empty() {
-                return Ok(());
+            if surfaces.is_empty() {
+                failures.remove(tab_id);
             }
-            failures.remove(tab_id);
         }
         let snapshot = self.browser_runtime.snapshot()?;
         let Some(activation) = snapshot.tab_activations.get(tab_id) else {
             return Ok(());
         };
-        let Some(browser_tab) = snapshot.browser_runtime.tabs.iter().find(|tab| {
+        let attempt_is_current = snapshot.browser_runtime.tabs.iter().any(|tab| {
             tab.id == tab_id && tab.attempt_generation.as_deref() == Some(attempt_generation)
-        }) else {
-            return Ok(());
-        };
-        if activation.phase != Phase::Degraded {
+        });
+        if !attempt_is_current || activation.phase != Phase::Degraded {
             return Ok(());
         }
-        let slot_unsettled = self
-            .workspace_slot_loads
-            .lock()
-            .map_err(|_| CoreError::Internal("slot load state poisoned".to_owned()))?
-            .values()
-            .any(|slot| {
-                slot.tab_id == tab_id
-                    && slot.attempt_generation == attempt_generation
-                    && slot.phase != "ready"
-            });
-        let role_failed = {
-            let issues = self
-                .browser_runtime_issues
-                .read()
-                .map_err(|_| CoreError::Internal("role issues poisoned".to_owned()))?;
-            browser_tab.slots.iter().any(|slot| issues.contains_key(&slot.role_id))
-        };
-        if slot_unsettled || role_failed {
+        if self.workspace_slot_load_is_pending(tab_id, attempt_generation)?
+            || self.workspace_tab_still_reports_failure(
+                &snapshot.browser_runtime,
+                tab_id,
+                attempt_generation,
+            )?
+        {
             return Ok(());
         }
         let ready_operation_id = format!("{operation_id}:web-recovered");

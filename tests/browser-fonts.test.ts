@@ -67,6 +67,7 @@ describe("browser font settings normalization", () => {
         },
       },
       macroBadgePosition: DEFAULT_GAME_BROWSER_SETTINGS.macroBadgePosition,
+      macroToolButtonPosition: DEFAULT_GAME_BROWSER_SETTINGS.macroToolButtonPosition,
       macroOverlay: DEFAULT_GAME_BROWSER_SETTINGS.macroOverlay,
       workspace: DEFAULT_WORKSPACE_APPEARANCE_SETTINGS,
       effects: DEFAULT_GAME_BROWSER_SETTINGS.effects
@@ -303,6 +304,21 @@ describe("browser font settings normalization", () => {
         }
       }).macroBadgePosition
     ).toEqual(DEFAULT_GAME_BROWSER_SETTINGS.macroBadgePosition);
+  });
+
+  it("keeps an in-range macro tool button position and otherwise uses the top-right corner", () => {
+    const position = { xBasisPoints: 0, yBasisPoints: 10_000 };
+    expect(normalizeGameBrowserSettings({ macroToolButtonPosition: position }).macroToolButtonPosition)
+      .toEqual(position);
+    for (const macroToolButtonPosition of [
+      undefined,
+      { xBasisPoints: 10_001, yBasisPoints: 0 },
+      { xBasisPoints: 0.5, yBasisPoints: 0 },
+      { xBasisPoints: 0 }
+    ]) {
+      expect(normalizeGameBrowserSettings({ macroToolButtonPosition }).macroToolButtonPosition)
+        .toEqual({ xBasisPoints: 10_000, yBasisPoints: 0 });
+    }
   });
 
   it("defaults macro overlay visibility on and preserves explicit boolean choices", () => {

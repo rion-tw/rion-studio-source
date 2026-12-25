@@ -32,6 +32,7 @@ pub fn parse_request(raw: &str) -> CoreResult<MacroOverlayRequestRecord> {
 }
 
 pub fn available_macros(macros: &[MacroDefinition], role_id: &str) -> Vec<MacroDefinition> {
+    let unassigned = macros_with_unassigned_dependency(macros);
     macros
         .iter()
         .filter(|definition| {
@@ -44,13 +45,14 @@ pub fn available_macros(macros: &[MacroDefinition], role_id: &str) -> Vec<MacroD
                     &definition.role_ids,
                     role_id,
                 ))
-                && !has_unassigned_dependency(macros, &definition.id)
+                && !unassigned.contains(definition.id.as_str())
         })
         .cloned()
         .collect()
 }
 
 pub fn shortcut_macro_ids(macros: &[MacroDefinition], role_id: &str) -> Vec<String> {
+    let unassigned = macros_with_unassigned_dependency(macros);
     macros
         .iter()
         .filter(|definition| {
@@ -60,7 +62,7 @@ pub fn shortcut_macro_ids(macros: &[MacroDefinition], role_id: &str) -> Vec<Stri
                     &definition.role_ids,
                     role_id,
                 )
-                && !has_unassigned_dependency(macros, &definition.id)
+                && !unassigned.contains(definition.id.as_str())
         })
         .map(|definition| definition.id.clone())
         .collect()
@@ -83,7 +85,7 @@ pub fn ensure_macro_available(
                         &definition.role_ids,
                         role_id,
                     )))
-            && !has_unassigned_dependency(macros, &definition.id)
+            && !macros_with_unassigned_dependency(macros).contains(macro_id)
     }) {
         Ok(())
     } else {
@@ -184,6 +186,16 @@ fn validate_request(request: &MacroOverlayRequestRecord) -> CoreResult<()> {
             }
             Ok(())
         }
+        MacroOverlayRequestRecord::MoveToolButton { position } => {
+            if position.is_valid() {
+                Ok(())
+            } else {
+                Err(domain(
+                    "MACRO_OVERLAY_REQUEST_INVALID",
+                    "Macro overlay tool button position is invalid.",
+                ))
+            }
+        }
         MacroOverlayRequestRecord::GameInputContext {
             document_instance_id,
             revision,
@@ -225,30 +237,27 @@ fn within_reference_rounding(reference: u32, css: u32, zoom: f64) -> bool {
     (f64::from(reference) - (f64::from(css) * zoom).round()).abs() <= 1.0
 }
 
-fn has_unassigned_dependency(macros: &[MacroDefinition], source_macro_id: &str) -> bool {
-    let by_id = macros
-        .iter()
-        .map(|definition| (definition.id.as_str(), definition))
-        .collect::<HashMap<_, _>>();
-    let mut pending = vec![source_macro_id];
-    let mut visited = HashSet::new();
-    while let Some(macro_id) = pending.pop() {
-        if !visited.insert(macro_id) {
-            continue;
-        }
-        let Some(definition) = by_id.get(macro_id) else {
-            continue;
-        };
+/// Macros that have no Role to run on, or that call such a Macro at any depth.
+fn macros_with_unassigned_dependency(macros: &[MacroDefinition]) -> HashSet<&str> {
+    let mut callers = HashMap::<&str, Vec<&str>>::new();
+    let mut pending = Vec::new();
+    for definition in macros {
         if !definition.uses_source_role() && definition.role_ids.is_empty() {
-            return true;
+            pending.push(definition.id.as_str());
         }
         for step in &definition.steps {
             if let crate::model::MacroStepDefinition::Macro { macro_id, .. } = step {
-                pending.push(macro_id);
+                callers.entry(macro_id).or_default().push(&definition.id);
             }
         }
     }
-    false
+    let mut unassigned = HashSet::new();
+    while let Some(macro_id) = pending.pop() {
+        if unassigned.insert(macro_id) {
+            pending.extend(callers.get(macro_id).into_iter().flatten());
+        }
+    }
+    unassigned
 }
 
 pub struct OverlayRefreshRuntime {
@@ -551,6 +560,19 @@ mod tests {
         assert!(parse_request(r#"{"type":"activate"}"#).is_ok());
         assert!(parse_request(r#"{"type":"coordinate-context"}"#).is_ok());
         assert!(parse_request(r#"{"type":"list"}"#).is_ok());
+        assert!(matches!(
+            parse_request(r#"{"type":"move-tool-button","xBasisPoints":0,"yBasisPoints":10000}"#),
+            Ok(MacroOverlayRequestRecord::MoveToolButton { position })
+                if position.x_basis_points == 0 && position.y_basis_points == 10_000
+        ));
+        for invalid in [
+            r#"{"type":"move-tool-button","xBasisPoints":10001,"yBasisPoints":0}"#,
+            r#"{"type":"move-tool-button","xBasisPoints":-1,"yBasisPoints":0}"#,
+            r#"{"type":"move-tool-button","xBasisPoints":0.5,"yBasisPoints":0}"#,
+            r#"{"type":"move-tool-button","xBasisPoints":0}"#,
+        ] {
+            assert!(parse_request(invalid).is_err(), "{invalid}");
+        }
         assert!(parse_request(r#"{"type":"copy-coordinate","anchor":"top-left","appliedPageZoom":0.75,"referenceViewportHeightPx":75,"referenceViewportWidthPx":75,"xPercent":12,"xPx":12,"xReferencePx":9,"viewportHeightPx":100,"viewportWidthPx":100,"yPercent":45,"yPx":45,"yReferencePx":34}"#).is_ok());
         assert!(
             parse_request(r#"{"type":"hold-release","macroId":"m","shortcutCycleId":" "}"#)

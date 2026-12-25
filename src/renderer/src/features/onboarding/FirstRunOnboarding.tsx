@@ -366,7 +366,7 @@ function LaunchStep({
   return (
     <div className="grid gap-5 p-5 md:p-7" aria-live="polite" aria-busy={isLaunching}>
       <div className="grid justify-items-center gap-4 py-2 text-center">
-        <div className={cn("grid size-14 place-items-center rounded-full", isSuccess ? "bg-success/15 text-success" : "bg-activity/15 text-activity")}>
+        <div className={cn("grid size-14 place-items-center rounded-full", isSuccess ? "bg-success text-success-foreground" : "bg-activity/15 text-activity")}>
           {isSuccess ? <CheckCircle2 size={30} /> : isLaunching ? <Loader2 className="spin" size={28} /> : <AlertTriangle size={28} />}
         </div>
         <StepHeading centered description={description} headingRef={headingRef} kicker={t("onboarding.kicker")} title={title} />
@@ -443,6 +443,6 @@ function StepIndicator({ step, t }: { step: OnboardingStep; t: Translator }): JS
   const activeIndex = step === "game" ? 0 : step === "role" ? 1 : 2;
   const labels = [t("onboarding.step.game"), t("onboarding.step.role"), t("onboarding.step.open")];
   return <ol className="hidden items-center gap-2 sm:flex" aria-label={t("onboarding.progress")}>
-    {labels.map((label, index) => <li key={label} className={cn("flex items-center gap-2 text-xs font-semibold", index <= activeIndex ? "text-foreground" : "text-muted-foreground")}><span className={cn("grid size-6 place-items-center rounded-full border", index < activeIndex ? "border-success/40 bg-success/15 text-success" : index === activeIndex ? "border-activity/45 bg-activity/15 text-activity" : "border-border/55")}>{index < activeIndex ? <Check size={13} /> : index + 1}</span><span className="hidden lg:inline">{label}</span>{index < labels.length - 1 ? <span className="h-px w-5 bg-border/60" /> : null}</li>)}
+    {labels.map((label, index) => <li key={label} className={cn("flex items-center gap-2 text-xs font-semibold", index <= activeIndex ? "text-foreground" : "text-muted-foreground")}><span className={cn("grid size-6 place-items-center rounded-full border", index < activeIndex ? "border-success-foreground/40 bg-success text-success-foreground" : index === activeIndex ? "border-activity/45 bg-activity/15 text-activity" : "border-border/55")}>{index < activeIndex ? <Check size={13} /> : index + 1}</span><span className="hidden lg:inline">{label}</span>{index < labels.length - 1 ? <span className="h-px w-5 bg-border/60" /> : null}</li>)}
   </ol>;
 }

@@ -1,4 +1,3 @@
-import { allowsMacroSource } from "../../../../shared/macroExecution";
 import type {
   LaunchWorkspace,
   Macro,
@@ -8,7 +7,8 @@ import type {
 } from "../../../../shared/types";
 import { findMacroIdsWithUnassignedDependency } from "../../../../shared/macroDependencies";
 import { projectWorkspaceContent, type WorkspaceContentProjection } from "../../app/workspaceContent";
-import { isMacroRunActive } from "../macros/macroUtils";
+import { createMacroListRunActionState, type MacroListRunActionState } from "../macros/MacroListControls";
+import { createMacroRunKey, isMacroRunActive } from "../macros/macroUtils";
 
 interface DashboardSummary {
   runningMacros: number;
@@ -50,27 +50,10 @@ export interface DashboardWorkspaceActionState {
 }
 
 export interface DashboardMacroItem {
-  action: DashboardMacroActionState;
+  action: MacroListRunActionState;
   assignedCount: number;
   macro: Macro;
   runningCount: number;
-}
-
-type DashboardMacroActionKind = "start" | "stop";
-
-export interface DashboardMacroActionState {
-  disabled: boolean;
-  disabledReason?:
-    | "automationUnavailable"
-    | "roleRestartRequired"
-    | "macroDisabled"
-    | "noRoles"
-    | "runtimeNotActive"
-    | "rolesNotRunning"
-    | "unassignedDependency";
-  isBusy: boolean;
-  isRunning: boolean;
-  kind: DashboardMacroActionKind;
 }
 
 export function createDashboardSummary({
@@ -168,71 +151,6 @@ export function getDashboardWorkspaceItems({
     .sort((left, right) => compareIsoDesc(left.workspace.updatedAt, right.workspace.updatedAt));
 }
 
-function createMacroActionState({
-  busyMacroIds,
-  busyRunKeys,
-  macro,
-  macroStatusByRun,
-  hasUnassignedDependency,
-  roleIds,
-  runtimeInputAvailable,
-  statusByRole
-}: {
-  busyMacroIds: ReadonlySet<string>;
-  busyRunKeys: ReadonlySet<string>;
-  macro: Macro;
-  macroStatusByRun: Map<string, MacroRunStatus>;
-  hasUnassignedDependency: boolean;
-  roleIds: Set<string>;
-  runtimeInputAvailable: boolean;
-  statusByRole: Map<string, RoleStatus>;
-}): DashboardMacroActionState {
-  const executionRoleIds = macro.executionMode === "source_role" ? [...roleIds].filter((id) => allowsMacroSource(macro, id)) : macro.roleIds;
-  const assignedRunStatuses = executionRoleIds
-    .map((roleId) => macroStatusByRun.get(createMacroRunKey(roleId, macro.id)))
-    .filter((status): status is MacroRunStatus => Boolean(status));
-  const isRunning = assignedRunStatuses.some(isMacroRunActive);
-  const isStopping = assignedRunStatuses.some((status) => status.state === "stopping");
-  const hasRoles = macro.executionMode === "source_role" || macro.roleIds.length > 0;
-  const hasRunningBrowser = executionRoleIds.some(
-    (roleId) => roleIds.has(roleId) && statusByRole.get(roleId)?.state === "running"
-  );
-  const hasRunnableRole = executionRoleIds.some(
-    (roleId) =>
-      roleIds.has(roleId) &&
-      statusByRole.get(roleId)?.state === "running" &&
-      statusByRole.get(roleId)?.automationState === "ready" &&
-      statusByRole.get(roleId)?.pageHealth !== "unresponsive"
-  );
-  const runningAutomationStates = executionRoleIds
-    .filter((roleId) => roleIds.has(roleId) && statusByRole.get(roleId)?.state === "running")
-    .map((roleId) => statusByRole.get(roleId)?.automationState);
-  const requiresRoleRestart = runningAutomationStates.length > 0 &&
-    runningAutomationStates.every((state) => state === "unavailable");
-  const isBusy = busyRunKeys.has(macro.id) || busyMacroIds.has(macro.id) || isStopping;
-  const disabledReason = !isRunning && !hasRoles
-    ? "noRoles"
-    : !isRunning && hasUnassignedDependency
-      ? "unassignedDependency"
-    : !macro.enabled && !isRunning
-      ? "macroDisabled"
-    : !runtimeInputAvailable && !isRunning
-      ? "runtimeNotActive"
-    : !hasRunningBrowser && !isRunning
-      ? "rolesNotRunning"
-      : !hasRunnableRole && !isRunning
-        ? requiresRoleRestart ? "roleRestartRequired" : "automationUnavailable"
-        : undefined;
-
-  return {
-    disabled: isBusy || Boolean(disabledReason),
-    disabledReason,
-    isBusy,
-    isRunning,
-    kind: isRunning || isStopping ? "stop" : "start"
-  };
-}
-
 export function getDashboardMacroItems({
   busyMacroIds,
   busyRunKeys,
@@ -250,23 +168,22 @@ export function getDashboardMacroItems({
   runtimeInputAvailable?: boolean;
   statusByRole: Map<string, RoleStatus>;
 }): DashboardMacroItem[] {
-  const roleIds = new Set(roles.map((role) => role.id));
+  const allRoleIds = roles.map((role) => role.id);
   const unassignedWorkflowMacroIds = findMacroIdsWithUnassignedDependency(macros);
 
   return macros
     .map((macro) => {
-      const runningCount = (macro.executionMode === "source_role" ? [...roleIds] : macro.roleIds).filter(
+      const runningCount = (macro.executionMode === "source_role" ? allRoleIds : macro.roleIds).filter(
         (roleId) => isMacroRunActive(macroStatusByRun.get(createMacroRunKey(roleId, macro.id)))
       ).length;
 
       return {
-        action: createMacroActionState({
+        action: createMacroListRunActionState({
           busyMacroIds,
           busyRunKeys,
           macro,
           macroStatusByRun,
           hasUnassignedDependency: unassignedWorkflowMacroIds.has(macro.id),
-          roleIds,
           runtimeInputAvailable,
           statusByRole
         }),
@@ -326,10 +243,6 @@ function getRoleSortRank(item: DashboardRoleItem): number {
   }
 
   return 3;
-}
-
-function createMacroRunKey(roleId: string, macroId: string): string {
-  return `${roleId}:${macroId}`;
 }
 
 function compareIsoDesc(left: string, right: string): number {

@@ -144,6 +144,32 @@ fn seed_extension_packages(core: &AppCore, directory: &std::path::Path, role: &s
 }
 
 #[test]
+fn an_extension_whose_directory_is_already_gone_can_still_be_removed() {
+    let (directory, core) = core_for_platform_contract("darwin", 23);
+    let role = create_role(&core, &first_game_id(&core), 1);
+    let managed = directory.path().join("extensions");
+    std::fs::create_dir_all(&managed).unwrap();
+    let id = "a".repeat(32);
+    seed_extension_packages(&core, directory.path(), &role, std::slice::from_ref(&id));
+    let removed = core
+        .invoke(command(
+            json!({"type":"extensions","command":{"type":"remove","id":id}}),
+        ))
+        .unwrap();
+    assert_eq!(removed["snapshot"]["installed"], json!([]));
+
+    // A missing leaf is no way around the containment proof.
+    for outside in ["missing/child", "../missing", ".."] {
+        let path = managed.join(outside).to_string_lossy().into_owned();
+        assert!(
+            crate::extensions::managed_package_directory(directory.path(), &path).is_err(),
+            "{outside}"
+        );
+    }
+    core.shutdown();
+}
+
+#[test]
 fn extension_runtime_accepts_only_declared_terminal_statuses() {
     for platform in ["darwin", "win32"] {
         let (directory, core) = core_for_platform_contract(platform, 34);

@@ -450,6 +450,58 @@ fn chromium_import_contract_fences_pending_role_path_vault_and_fresh_process_com
 }
 
 #[test]
+fn chromium_import_contract_keeps_an_unspecified_same_site_distinct() {
+    let (directory, core) = core();
+    let (role_id, transaction_id, _) =
+        install_chromium_import_contract_fixture(&directory, &core);
+    let descriptor = core
+        .acquire_chrome_profile_import_transaction_internal(
+            crate::ChromeProfileImportTransactionAcquireInput {
+                role_id,
+                transaction_id,
+                expected_journal_phase: "prepared".to_owned(),
+                expected_journal_revision: 1,
+                expected_launch_url: Some("https://game.example/play".to_owned()),
+                expected_replace_existing: Some(false),
+            },
+        )
+        .unwrap();
+    let write_backup = |same_site: &str| {
+        core.write_chrome_profile_import_backup_internal(
+            chrome_import_fence(&descriptor),
+            serde_json::to_vec(&serde_json::json!({
+                "cookies": [{
+                    "name": "session",
+                    "value": "existing-role-cookie",
+                    "path": "/",
+                    "secure": false,
+                    "httpOnly": true,
+                    "sameSite": same_site
+                }],
+                "localStorage": []
+            }))
+            .unwrap(),
+        )
+    };
+
+    // An unknown value, and `none` on a cookie that is not Secure, stay refused.
+    for refused in ["no_restriction", "", "none"] {
+        assert_eq!(
+            write_backup(refused).unwrap_err().code(),
+            "CHROME_PROFILE_IMPORT_PAYLOAD_INVALID"
+        );
+    }
+    assert_eq!(write_backup("unspecified").unwrap().cookie_count, 1);
+    let restored = core
+        .read_chrome_profile_import_backup_internal(chrome_import_fence(&descriptor))
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&restored).unwrap()["cookies"][0]["sameSite"],
+        "unspecified"
+    );
+}
+
+#[test]
 fn metadata_rollback_deletes_only_transaction_created_unarmed_v23_ready_evidence() {
     let (_directory, core) = core();
     let role_id = create_role(&core, &flyff_game_id(&core), 1);

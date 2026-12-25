@@ -61,7 +61,6 @@ function keyAction(overrides: Partial<Extract<
     exactModifierCodes: null,
     modifierOwnership: "synthetic",
     ownerId: "macro-1",
-    suppressOverlayShortcut: true,
     ...overrides
   };
 }

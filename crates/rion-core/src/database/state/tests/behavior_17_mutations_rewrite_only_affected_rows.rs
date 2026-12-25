@@ -191,3 +191,50 @@ fn role_game_assignment_rewrites_only_assigned_roles() {
     assert_eq!(roles[1].game_id, "g1");
     assert_eq!(roles[1].cover_image_data_url.as_deref(), Some(TARGETED_PNG_B));
 }
+
+#[test]
+fn macro_and_workspace_mutations_check_roles_without_loading_their_images() {
+    let mut connection = targeted_fixture();
+    // An image row that cannot be decoded proves none of these reads scans it.
+    connection
+        .execute(
+            "UPDATE role_images SET data='not a blob' WHERE role_id='r2'",
+            [],
+        )
+        .unwrap();
+
+    for mutation in [
+        StateMutation::MacroUpdate {
+            id: "m1".to_owned(),
+            input: crate::model::MacroUpdateInputRecord {
+                enabled: Some(false),
+                ..Default::default()
+            },
+        },
+        StateMutation::WorkspaceUpdate {
+            id: "w1".to_owned(),
+            input: crate::model::WorkspaceUpdateInputRecord {
+                name: Some("Renamed".to_owned()),
+                ..Default::default()
+            },
+        },
+        StateMutation::RoleDelete {
+            id: "r1".to_owned(),
+            operation_id: None,
+        },
+    ] {
+        apply_domain_mutation(&mut connection, mutation).unwrap();
+    }
+    let missing = apply_domain_mutation(
+        &mut connection,
+        StateMutation::MacroUpdate {
+            id: "m2".to_owned(),
+            input: crate::model::MacroUpdateInputRecord {
+                role_ids: Some(vec!["r1".to_owned()]),
+                ..Default::default()
+            },
+        },
+    )
+    .unwrap_err();
+    assert_eq!(missing.code(), "MACRO_ROLE_ID_INVALID");
+}

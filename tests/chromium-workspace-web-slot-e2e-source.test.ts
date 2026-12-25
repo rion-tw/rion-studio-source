@@ -136,9 +136,7 @@ describe("Chromium mixed Workspace Web exact replacement", () => {
     expect(inspection).toContain("content.height + chrome.height === slot.height");
     expect(e2eEntry).toContain("workspaceWebPresentationOwners");
     expect(e2eEntry).toContain("electron-workspace-web-runtime-observations.json");
-    expect(appKitBuild).toContain(
-      '"native/macos/RionRuntimeTabsController/03_workspace_divider_views.mm"'
-    );
+    expect(appKitBuild).toContain('"cargo:rerun-if-changed=native/macos"');
     expect(appKitDivider).toContain(": NSView <NSAccessibilityGroup>");
     expect(appKitDivider).toContain("NSAccessibilityUnignoredChildren(");
     expect(appKitDivider).toContain("self.accessibilityElement = YES;");

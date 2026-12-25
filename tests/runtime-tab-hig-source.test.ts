@@ -48,12 +48,26 @@ describe("runtime tab HIG status presentation", () => {
     expect(failurePresentation).toContain("RionRuntimeStatusBackdropView");
     expect(failurePresentation).toContain("_statusLoadingProgress.style = NSProgressIndicatorStyleSpinning");
     expect(failurePresentation).toContain("_statusLoadingProgress.accessibilityElement = NO");
-    expect(failurePresentation).toContain("tab.loadingAccessibilityLabel");
+    expect(failurePresentation).toContain("RionRuntimeTabStatusLabel(tab.phase, _tabStripLabels)");
     expect(failurePresentation).toContain("[_statusLoadingProgress stopAnimation:nil]");
     expect(failurePresentation).toContain("_statusBackdrop.hidden = YES");
     expect(failurePresentation).not.toContain("loadingLabelWithString");
-    expect(failurePresentation).toContain("target:self");
-    expect(failurePresentation).not.toContain("makeFirstResponder:_failureRetryButton");
+    expect(failurePresentation).not.toContain("makeFirstResponder:");
+  });
+
+  it("observes accessibility display changes on the center AppKit posts them to", async () => {
+    const native = "../crates/rion-appkit/native/macos/RionRuntimeTabsController/";
+    const [layout, lifecycle] = await Promise.all([
+      readFile(new URL(`${native}05_layout.mm`, import.meta.url), "utf8"),
+      readFile(new URL(`${native}08_controller_lifecycle.mm`, import.meta.url), "utf8")
+    ]);
+
+    expect(layout).toMatch(
+      /\[NSWorkspace\.sharedWorkspace\.notificationCenter\s+addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification/u
+    );
+    expect(lifecycle).toMatch(
+      /\[NSWorkspace\.sharedWorkspace\.notificationCenter\s+removeObserver:_accessibilityDisplayObserver\]/u
+    );
   });
 
 });

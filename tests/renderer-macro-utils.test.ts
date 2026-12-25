@@ -9,7 +9,6 @@ import {
   formatMacroIntervalPreset,
   formatMacroRepeat,
   formatMacroShortcut,
-  getCallableMacroTargets,
   getMacroTargetOptions,
   getMacroPartialStartCounts,
   isMacroKeyCodeSupportedForCreation,
@@ -112,11 +111,10 @@ describe("macroUtils", () => {
       .toBe("Ctrl+Num +");
   });
 
-  it("offers CDP-backed F21-F24 creation on macOS and Windows", () => {
-    expect(isMacroKeyCodeSupportedForCreation("F20", "mac")).toBe(true);
-    expect(isMacroKeyCodeSupportedForCreation("F21", "mac")).toBe(true);
-    expect(selectableMacroKeyCodes(undefined, "mac")).toContain("F24");
-    expect(selectableMacroKeyCodes(undefined, "windows")).toContain("F24");
+  it("offers CDP-backed F21-F24 creation", () => {
+    expect(isMacroKeyCodeSupportedForCreation("F20")).toBe(true);
+    expect(isMacroKeyCodeSupportedForCreation("F21")).toBe(true);
+    expect(selectableMacroKeyCodes()).toContain("F24");
   });
 
   it("formats shortcut labels from physical codes", () => {
@@ -296,9 +294,12 @@ describe("macroUtils", () => {
       { ...base, id: "c", name: "C", steps: [{ id: "key-c", type: "key" as const, code: "F3" }] }
     ];
 
-    expect(getCallableMacroTargets(macros, "a").map((macro) => macro.id)).toEqual(["loop", "held", "c"]);
-    expect(getCallableMacroTargets(macros, "c").map((macro) => macro.id)).toEqual(["a", "b", "loop", "held"]);
-    expect(getCallableMacroTargets(macros).map((macro) => macro.id)).toEqual(["a", "b", "loop", "held", "c"]);
+    const callableIds = (currentMacroId?: string): string[] => getMacroTargetOptions(macros, currentMacroId)
+      .filter((option) => !option.unavailableReason)
+      .map((option) => option.macro.id);
+    expect(callableIds("a")).toEqual(["loop", "held", "c"]);
+    expect(callableIds("c")).toEqual(["a", "b", "loop", "held"]);
+    expect(callableIds()).toEqual(["a", "b", "loop", "held", "c"]);
     expect(getMacroTargetOptions(macros, "a").map(({ macro, unavailableReason }) => ({
       id: macro.id,
       unavailableReason

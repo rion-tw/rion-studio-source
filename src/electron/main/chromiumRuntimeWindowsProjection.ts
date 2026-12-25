@@ -15,6 +15,7 @@ import type {
   ChromiumRuntimeEffectExecutorInput
 } from "./chromiumRuntimeEffectExecutor";
 import type {
+  ChromiumRuntimeLiveSurfaces,
   ChromiumRuntimeRoleRecord,
   ChromiumRuntimeTabRecord,
   ChromiumRuntimeWebSurfaceRecord,
@@ -32,6 +33,7 @@ interface ApplyRuntimeWindowsProjectionInput {
   readonly tabs: Map<string, ChromiumRuntimeTabRecord>;
   readonly roles: Map<string, ChromiumRuntimeRoleRecord>;
   readonly webSurfaces: Map<string, ChromiumRuntimeWebSurfaceRecord>;
+  readonly liveSurfaces: ChromiumRuntimeLiveSurfaces;
   readonly quarantineWindows: (windowIds: readonly string[]) => Promise<void>;
   /** Identity for journalling a refusal that quarantine would otherwise erase. */
   readonly effect?: Readonly<{ effectId: string; operationId: string }>;
@@ -202,11 +204,10 @@ export async function applyChromiumRuntimeWindowsProjection(
       ports: input.ports,
       record,
       tabs: input.tabs,
-      roles: input.roles,
-      webSurfaces: input.webSurfaces
+      surfaces: input.liveSurfaces
     });
   }
-  for (const [tabId, windowId] of ownerByTab) {
+  await Promise.all([...ownerByTab].map(async ([tabId, windowId]) => {
     const tab = input.tabs.get(tabId)!;
     const projection = projectionByWindow.get(windowId)!;
     const host = input.windows.get(windowId)!.host;
@@ -240,7 +241,7 @@ export async function applyChromiumRuntimeWindowsProjection(
       dividers: layout.dividers,
       specification
     });
-  }
+  }));
 
   const roleSnapshots = captureChromiumSurfaceProjections(
     input.ports.surfaces,
@@ -292,7 +293,10 @@ export async function applyChromiumRuntimeWindowsProjection(
           "The Windows runtime projection omitted an owned Role layout."
         );
       }
+      // A reparented view is a new native attachment and takes every property.
+      let current = roleSnapshots.get(role.roleId);
       if (role.windowId !== projected.windowId) {
+        current = undefined;
         if (!input.ports.surfaces.reparentRole) {
           throw projectionError(
             "ELECTRON_CHROMIUM_WINDOWS_REPARENT_UNAVAILABLE",
@@ -314,7 +318,7 @@ export async function applyChromiumRuntimeWindowsProjection(
         bounds,
         visible: projected.active && !projected.hidden &&
           input.windows.get(projected.windowId)!.host.isVisible()
-      });
+      }, current);
     }
     for (const surface of input.webSurfaces.values()) {
       const projected = projectedTabs.get(surface.tabId);
@@ -329,7 +333,9 @@ export async function applyChromiumRuntimeWindowsProjection(
           "The Windows runtime projection omitted an owned Web surface layout."
         );
       }
+      let current = webSnapshots.get(surface.surfaceId);
       if (surface.windowId !== projected.windowId) {
+        current = undefined;
         if (!input.ports.webSurfaces.reparentSurface) {
           throw projectionError(
             "ELECTRON_CHROMIUM_WINDOWS_WEB_REPARENT_UNAVAILABLE",
@@ -351,7 +357,7 @@ export async function applyChromiumRuntimeWindowsProjection(
         bounds,
         visible: projected.active && !projected.hidden &&
           input.windows.get(projected.windowId)!.host.isVisible()
-      });
+      }, current);
     }
   } catch (error) {
     return compensate(error);

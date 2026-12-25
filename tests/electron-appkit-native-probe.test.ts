@@ -64,7 +64,9 @@ describe("Electron retained AppKit native probe contract", () => {
     );
     expect(source).toContain("AppKit activating phase did not expose native loading status");
     expect(source).toContain("AppKit ready phase did not clear native loading status");
-    expect(source).toContain("same-revision phase conflict");
+    expect(source).toContain("accepted a same-revision conflict");
+    expect(source).toContain("nativeHost.applyTabMetadata(");
+    expect(source).toContain('[{ phase: "failed" }, { phase: "ready", audioMuted: true }]');
     expect(source).toContain("Elapsed time only terminalizes this probe as failed");
     expect(source).not.toContain("BrowserWindow");
   });

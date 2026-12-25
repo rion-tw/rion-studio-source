@@ -57,7 +57,7 @@ fn validate_web_surface_identities(
     Ok(())
 }
 
-fn workspace_state(slots: &[RuntimeRoleSlotRecord]) -> &'static str {
+pub(crate) fn workspace_state(slots: &[RuntimeRoleSlotRecord]) -> &'static str {
     if slots.iter().any(|slot| slot.state == "stopping") {
         "stopping"
     } else if slots.iter().all(|slot| slot.state == "running") {

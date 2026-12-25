@@ -272,6 +272,7 @@ describe("Electron main IPC bridge", () => {
   it.each([
     ["quitApplication", []],
     ["confirmApplicationQuit", []],
+    ["restartApplication", []],
     ["executeApplicationShortcut", ["quitApplication"]],
     ["installDownloadedUpdate", []],
     ["checkForUpdates", []]

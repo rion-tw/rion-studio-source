@@ -83,6 +83,30 @@ describe("useAppUpdates", () => {
     expect(installDownloadedUpdate).toHaveBeenCalledOnce();
   });
 
+  it("keeps a status event that arrives before the initial read settles", async () => {
+    let resolveVersion = (_version: string): void => undefined;
+    let publishStatus = (_status: AppUpdateStatus): void => undefined;
+    Object.defineProperty(window, "rionStudio", {
+      configurable: true,
+      value: {
+        getAppVersion: vi.fn(() => new Promise<string>((resolve) => { resolveVersion = resolve; })),
+        getUpdateStatus: vi.fn().mockResolvedValue(idleStatus),
+        onUpdateStatusChanged: vi.fn((callback: (status: AppUpdateStatus) => void) => {
+          publishStatus = callback;
+          return vi.fn();
+        })
+      } satisfies Partial<RionStudioApi>
+    });
+    const onError = vi.fn();
+    const { result } = renderHook(() => useAppUpdates({ enabled: true, onError }));
+
+    act(() => publishStatus({ ...idleStatus, availableVersion: "2.0.0", state: "downloaded" }));
+    await act(async () => resolveVersion("1.0.0"));
+
+    expect(result.current.status?.state).toBe("downloaded");
+    expect(result.current.appVersion).toBe("1.0.0");
+  });
+
   it("surfaces startup install failures and treats transaction phases as busy", async () => {
     const failedStatus: AppUpdateStatus = {
       ...idleStatus,

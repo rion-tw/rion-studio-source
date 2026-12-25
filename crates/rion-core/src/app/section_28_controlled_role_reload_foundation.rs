@@ -313,7 +313,24 @@ impl AppCore {
             .any(|tab| tab.id == tab_id && tab.window_id == window_id))
     }
 
+    /// Admission binds the exact topology revision the user acted on.
     fn controlled_role_reload_is_exact(
+        &self,
+        invocation: &ControlledRoleReloadInvocation,
+    ) -> CoreResult<bool> {
+        Ok(self.controlled_role_reload_topology_is_exact(
+            &invocation.tab_id,
+            &invocation.window_id,
+            invocation.window_generation,
+            invocation.topology_revision,
+        )? && self.controlled_role_reload_is_current(invocation)?)
+    }
+
+    /// An admitted reload is fenced by its lifecycle, host generation, tab
+    /// membership and Role owners. The window revision also advances for
+    /// changes that never touch the reloading documents, such as selecting
+    /// another tab or resizing, so it cannot invalidate one in flight.
+    fn controlled_role_reload_is_current(
         &self,
         invocation: &ControlledRoleReloadInvocation,
     ) -> CoreResult<bool> {
@@ -323,20 +340,22 @@ impl AppCore {
             || !self
                 .controlled_role_reloads
                 .is_current(&invocation.operation_id)?
-            || !self.controlled_role_reload_topology_is_exact(
-                &invocation.tab_id,
-                &invocation.window_id,
-                invocation.window_generation,
-                invocation.topology_revision,
-            )?
         {
             return Ok(false);
         }
-        let current = self
-            .invoke_browser_runtime(BrowserRuntimeCommand::Snapshot)?
-            .snapshot;
+        let current = self.browser_runtime.snapshot()?;
+        if current
+            .windows
+            .get(&invocation.window_id)
+            .is_none_or(|window| {
+                window.window_generation != invocation.window_generation
+                    || !window.contains_tab(&invocation.tab_id)
+            })
+        {
+            return Ok(false);
+        }
         Ok(invocation.roles.iter().all(|fence| {
-            current.roles.iter().any(|role| {
+            current.browser_runtime.roles.iter().any(|role| {
                 role.role_id == fence.role_id
                     && role.runtime == "embedded"
                     && role.state == "running"

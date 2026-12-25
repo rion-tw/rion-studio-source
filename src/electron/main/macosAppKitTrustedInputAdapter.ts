@@ -742,11 +742,13 @@ implements ChromiumNativeTrustedInputPort {
         const originalHost = host;
         return this.#compatible.dispatch(request, frame,
           nativeProbe.physicalModifierCodes,
-          request.action.type === "click" ? this.#clicks.resolve(request, frame) : null, () => {
+          request.action.type === "click" ? this.#clicks.resolve(request, frame) : null, stage => {
             const currentHost = this.#hosts.resolve(request.roleId, request.surfaceGeneration);
             if (this.#disposed || !currentHost || !sameHost(currentHost, originalHost) ||
                 !sameFrame(this.#surfaces.currentTrustedInputFrame(request.roleId, request.surfaceGeneration), frame))
               throw new Error("Compatible input host retired.");
+            // Admission runs in the same synchronous turn as the probe above.
+            if (stage === "admission") return;
             const currentProbe = validateAppKitProbe(currentHost.native.probeCdpInputSurface(
               currentHost.identity, request.roleId, request.surfaceGeneration), currentHost, request.roleId, request.surfaceGeneration);
             if (!sameAppKitStableSurface(currentProbe, nativeProbe)) throw new Error("Compatible input host changed.");
@@ -955,7 +957,9 @@ implements ChromiumNativeTrustedInputPort {
   }
 
   receive(event: MacosAppKitTrustedInputIpcEventPort, rawReceipt: unknown): boolean {
-    if (this.#disposed) return false;
+    // Canvas compatibility never arms this lane, so no dispatch reads its
+    // evidence; probing the native host per physical DOM event would be waste.
+    if (this.#disposed || this.#compatible) return false;
     const receipt = parseReceipt(rawReceipt);
     const identity = this.#surfaces.authorizeTrustedInputFrame(
       event.sender,

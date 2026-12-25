@@ -517,17 +517,9 @@ fn registered_system_runtime_with_macro_input_launches_macro_assigned_roles() {
     );
     assert_eq!(statuses[0].automation_state, None);
     assert!(core.macro_active_role_ids().unwrap().is_empty());
-    let (recovered, recovered_actions) = drive_command(
-        Arc::clone(&core),
-        CoreCommand::EmbeddedSystemSurfaceRecovered {
-            role_id: role_id.clone(),
-        },
-        None,
-    );
-    assert!(recovered_actions.is_empty());
+    let recovered = mark_tab_surfaces_ready(&core, &role_id);
     let recovered_statuses =
-        serde_json::from_value::<Vec<crate::model::BrowserRoleStatusRecord>>(recovered.unwrap())
-            .unwrap();
+        recovered.unwrap();
     assert_eq!(
         recovered_statuses[0].automation_state.as_deref(),
         Some("ready")
@@ -646,16 +638,9 @@ fn foreground_macro_launch_does_not_require_background_input_capability() {
         None,
     );
     assert!(launched.is_ok(), "{launched:?}");
-    let (ready, _) = drive_command(
-        Arc::clone(&core),
-        CoreCommand::EmbeddedSystemSurfaceRecovered {
-            role_id: role_id.clone(),
-        },
-        None,
-    );
+    let ready = mark_tab_surfaces_ready(&core, &role_id);
     let statuses =
-        serde_json::from_value::<Vec<crate::model::BrowserRoleStatusRecord>>(ready.unwrap())
-            .unwrap();
+        ready.unwrap();
     assert_eq!(statuses[0].automation_state.as_deref(), Some("ready"));
     core.shutdown();
 }
@@ -679,17 +664,9 @@ fn crashed_system_surface_stays_on_the_native_engine_and_clears_its_issue_after_
     );
     assert!(launch.is_ok(), "{launch:?}");
 
-    let (ready, ready_actions) = drive_command(
-        Arc::clone(&core),
-        CoreCommand::EmbeddedSystemSurfaceRecovered {
-            role_id: role_id.clone(),
-        },
-        None,
-    );
-    assert!(ready_actions.is_empty());
+    let ready = mark_tab_surfaces_ready(&core, &role_id);
     let ready_statuses =
-        serde_json::from_value::<Vec<crate::model::BrowserRoleStatusRecord>>(ready.unwrap())
-            .unwrap();
+        ready.unwrap();
     assert_eq!(ready_statuses[0].automation_state.as_deref(), Some("ready"));
 
     let owner = core
@@ -750,17 +727,9 @@ fn crashed_system_surface_stays_on_the_native_engine_and_clears_its_issue_after_
     );
     assert!(core.macro_active_role_ids().unwrap().is_empty());
 
-    let (recovered, recovered_actions) = drive_command(
-        Arc::clone(&core),
-        CoreCommand::EmbeddedSystemSurfaceRecovered {
-            role_id: role_id.clone(),
-        },
-        None,
-    );
-    assert!(recovered_actions.is_empty());
+    let recovered = mark_tab_surfaces_ready(&core, &role_id);
     let recovered_statuses =
-        serde_json::from_value::<Vec<crate::model::BrowserRoleStatusRecord>>(recovered.unwrap())
-            .unwrap();
+        recovered.unwrap();
     assert_eq!(
         recovered_statuses[0].resolved_engine,
         Some(crate::model::ResolvedBrowserEngine::Wkwebview)
@@ -831,9 +800,7 @@ fn crashed_workspace_surface_only_degrades_the_exact_failing_role() {
     assert!(launch.is_ok(), "{launch:?}");
     for role_id in [&failing_role_id, &healthy_role_id] {
         assert!(
-            core.invoke(CoreCommand::EmbeddedSystemSurfaceRecovered {
-                role_id: role_id.clone(),
-            })
+            mark_tab_surfaces_ready(&core, role_id)
             .is_ok()
         );
     }
@@ -949,9 +916,7 @@ fn crashed_surface_report_linearizes_with_role_ownership_transfer() {
         launch_workspace(&target_workspace_id, "failure-target-window").is_ok()
     );
     assert!(
-        core.invoke(CoreCommand::EmbeddedSystemSurfaceRecovered {
-            role_id: role_id.clone(),
-        })
+        mark_tab_surfaces_ready(&core, &role_id)
         .is_ok()
     );
 
@@ -1083,9 +1048,7 @@ fn crashed_surface_report_linearizes_with_role_ownership_transfer() {
         launched_at,
     })
     .unwrap();
-    core.invoke(CoreCommand::EmbeddedSystemSurfaceRecovered {
-        role_id: role_id.clone(),
-    })
+    mark_tab_surfaces_ready(&core, &role_id)
     .unwrap();
     let before_stale_statuses = serde_json::to_value(core.browser_statuses().unwrap()).unwrap();
     let before_stale_runtime = serde_json::to_value(

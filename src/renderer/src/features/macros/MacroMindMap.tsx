@@ -1,6 +1,7 @@
 import { FoldVertical, Scan, ZoomIn, ZoomOut } from "lucide-react";
 import {
   type JSX,
+  type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
   useEffect,
   useMemo,
@@ -57,6 +58,9 @@ const macroMindMapNodeTypes = {
   macroStep: MacroStepNode,
   macroWarning: MacroWarningNode
 };
+
+// React Flow describes every node, in English only, as movable and deletable.
+const mindMapAriaLabels = { "node.a11yDescription.keyboardDisabled": "" };
 
 interface NodeSize {
   height: number;
@@ -220,7 +224,11 @@ function MindMapFrame({
         className="macro-mind-map-controls pointer-events-none sticky top-0 z-[var(--layer-decoration)] flex h-0 justify-end px-2"
         data-macro-mind-map-controls
       >
-        <div className="macro-mind-map-floating-controls pointer-events-auto mt-2 flex h-fit items-center gap-0.5 rounded-md border border-border/35 p-0.5">
+        <div
+          aria-label={t("mindMap.controls")}
+          className="macro-mind-map-floating-controls pointer-events-auto mt-2 flex h-fit items-center gap-0.5 rounded-md border border-border/35 p-0.5"
+          role="group"
+        >
           <Button
             aria-label={t("mindMap.zoomOut")}
             disabled={!instance}
@@ -354,15 +362,18 @@ function MindMapCanvas({
     () => calculateMacroMindMapFocus(model, activeNodeId),
     [activeNodeId, model]
   );
-  const nodes = useMemo<MacroMindMapCanvasNode[]>(() => model.nodes.map((node) => ({
+  // Hover and selection rebuild every node; stable data keeps the memoized node
+  // contents from rendering again with them.
+  const nodeData = useMemo(() => model.nodes.map((node) => ({
+    ...node.data,
+    collapseLabel: t("mindMap.collapseMacro").replace("{name}", () => getNodeMacroName(node.data)),
+    expandLabel: t("mindMap.expandMacro").replace("{name}", () => getNodeMacroName(node.data)),
+    onToggleOccurrence
+  } as MacroMindMapCanvasNodeData)), [model.nodes, onToggleOccurrence, t]);
+  const nodes = useMemo<MacroMindMapCanvasNode[]>(() => model.nodes.map((node, index) => ({
     ariaLabel: node.data.ariaLabel,
     connectable: false,
-    data: {
-      ...node.data,
-      collapseLabel: t("mindMap.collapseMacro").replace("{name}", () => getNodeMacroName(node.data)),
-      expandLabel: t("mindMap.expandMacro").replace("{name}", () => getNodeMacroName(node.data)),
-      onToggleOccurrence
-    } as MacroMindMapCanvasNodeData,
+    data: nodeData[index],
     deletable: false,
     draggable: false,
     focusable: true,
@@ -388,7 +399,7 @@ function MindMapCanvas({
     targetPosition: Position.Top,
     type: node.type,
     width: node.width
-  })), [activeNodeId, focus, model.nodes, nodeMeasurements, onToggleOccurrence, selectedNodeId, selectedStepId, t]);
+  })), [activeNodeId, focus, model.nodes, nodeData, nodeMeasurements, selectedNodeId, selectedStepId]);
   const edges = useMemo<BuiltInEdge[]>(
     () => model.edges.map((edge) => toCanvasEdge(edge, focus)),
     [focus, model.edges]
@@ -401,6 +412,23 @@ function MindMapCanvas({
     ));
     if (measurements.length > 0) onNodeMeasurementsChange(measurements);
   }, [onNodeMeasurementsChange]);
+
+  function selectNode(node: MacroMindMapCanvasNode): void {
+    onSelectNode(node.id);
+    if (node.data.kind === "macroStep" && node.data.currentStepId) {
+      onSelectStep(node.data.currentStepId);
+    }
+  }
+
+  // Selection is controlled here, so the focused node needs its own key handling.
+  // Only the node itself matches; keys on its expand button stay with the button.
+  function handleKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const node = nodes.find((candidate) => candidate.id === (event.target as HTMLElement).dataset.id);
+    if (!node) return;
+    event.preventDefault();
+    selectNode(node);
+  }
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -435,13 +463,10 @@ function MindMapCanvas({
       data-macro-mind-map-zoom={viewportPlan.zoom}
       role="region"
       style={{ height: viewportPlan.height }}
+      onKeyDown={handleKeyDown}
     >
       <ReactFlow<MacroMindMapCanvasNode, BuiltInEdge>
-        ariaLabelConfig={{
-          "controls.ariaLabel": t("mindMap.controls"),
-          "controls.zoomIn.ariaLabel": t("mindMap.zoomIn"),
-          "controls.zoomOut.ariaLabel": t("mindMap.zoomOut")
-        }}
+        ariaLabelConfig={mindMapAriaLabels}
         defaultViewport={viewportPlan.viewport}
         edges={edges}
         edgesFocusable={false}
@@ -460,12 +485,7 @@ function MindMapCanvas({
         zoomOnScroll={false}
         onInit={onInit}
         onNodesChange={handleNodesChange}
-        onNodeClick={(_event, node) => {
-          onSelectNode(node.id);
-          if (node.data.kind === "macroStep" && node.data.currentStepId) {
-            onSelectStep(node.data.currentStepId);
-          }
-        }}
+        onNodeClick={(_event, node) => selectNode(node)}
         onNodeMouseEnter={(_event, node) => onEnterNode(node.id)}
         onNodeMouseLeave={(_event, node) => onLeaveNode(node.id)}
         onPaneClick={() => {

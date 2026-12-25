@@ -1,8 +1,9 @@
-import { spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { createReadStream, createWriteStream } from "node:fs";
 import { lstat, mkdir, readFile, readlink } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { finished, pipeline } from "node:stream/promises";
+import { promisify } from "node:util";
 import { createGunzip, createGzip } from "node:zlib";
 
 import tar from "tar-stream";
@@ -36,22 +37,11 @@ function assertRelativeSourcePath(value) {
 }
 
 async function trackedSourcePaths(root) {
-  const child = spawn("git", ["ls-files", "-z", "--cached"], {
+  const { stdout } = await promisify(execFile)("git", ["ls-files", "-z", "--cached"], {
     cwd: root,
-    stdio: ["ignore", "pipe", "pipe"]
+    maxBuffer: 64 * 1024 * 1024
   });
-  const output = [];
-  const errors = [];
-  child.stdout.on("data", (chunk) => output.push(chunk));
-  child.stderr.on("data", (chunk) => errors.push(chunk));
-  await new Promise((resolveExit, reject) => {
-    child.once("error", reject);
-    child.once("exit", (code, signal) => {
-      if (code === 0 && !signal) resolveExit();
-      else reject(new Error(`Unable to list release sources: ${Buffer.concat(errors)}`));
-    });
-  });
-  return Buffer.concat(output).toString("utf8").split("\0").filter(Boolean);
+  return stdout.split("\0").filter(Boolean);
 }
 
 function writeEntry(pack, header, contents) {

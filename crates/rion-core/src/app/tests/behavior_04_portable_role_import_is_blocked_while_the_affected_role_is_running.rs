@@ -413,7 +413,7 @@
         assert!(!stop.is_finished());
         drop(persistence_guard);
         while !stop.is_finished() {
-            let Ok(events) = events.recv_timeout(Duration::from_secs(2)) else {
+            let Ok(events) = events.recv_timeout(Duration::from_millis(50)) else {
                 continue;
             };
             let results = events
@@ -555,15 +555,8 @@
         );
         assert!(sibling_launch.is_ok());
         for ready_role_id in [&role_id, &sibling_role_id] {
-            let (ready, ready_actions) = drive_command(
-                Arc::clone(&core),
-                CoreCommand::EmbeddedSystemSurfaceRecovered {
-                    role_id: ready_role_id.clone(),
-                },
-                None,
-            );
+            let ready = mark_tab_surfaces_ready(&core, ready_role_id);
             assert!(ready.is_ok(), "{ready:?}");
-            assert!(ready_actions.is_empty());
         }
         let macro_id = core
             .invoke(command(json!({

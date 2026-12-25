@@ -9,6 +9,8 @@ import en from "../src/renderer/src/i18n/en.json";
 import type {
   EmbeddedRuntimeState,
   LaunchWorkspace,
+  Macro,
+  MacroRunStatus,
   Role,
   RoleStatus
 } from "../src/shared/types";
@@ -139,8 +141,50 @@ describe("Dashboard workspace state", () => {
   });
 });
 
+describe("Dashboard macro state", () => {
+  it("labels a macro that is still stopping instead of calling it ready", () => {
+    const role = createRole();
+    renderDashboard({
+      embeddedRuntime: createRuntime(),
+      macro: createMacro(role.id),
+      macroStatus: {
+        roleId: role.id,
+        macroId: "macro-1",
+        state: "stopping",
+        startedAt: "2026-08-01T00:00:00.000Z",
+        updatedAt: "2026-08-01T00:00:01.000Z"
+      },
+      role,
+      status: { roleId: role.id, state: "running", automationState: "ready" }
+    });
+
+    const stopButton = screen.getByRole("button", { name: "Stop: Macro One" });
+    expect(stopButton.hasAttribute("disabled")).toBe(true);
+    expect(stopButton.previousElementSibling?.textContent).toBe("Stopping");
+  });
+
+  it.each([
+    [undefined, "Not ready", en["macros.automationUnavailable"]],
+    ["unavailable", "Restart required", en["macros.roleRestartRequired"]]
+  ] as const)("keeps the %s automation badge short and explains it on the button", (automationState, badge, hint) => {
+    const role = createRole();
+    renderDashboard({
+      embeddedRuntime: createRuntime(),
+      macro: createMacro(role.id),
+      role,
+      status: { roleId: role.id, state: "running", automationState }
+    });
+
+    const startButton = screen.getByRole("button", { name: "Start: Macro One" });
+    expect(startButton.previousElementSibling?.textContent).toBe(badge);
+    expect(startButton.getAttribute("title")).toBe(hint);
+  });
+});
+
 function renderDashboard({
   embeddedRuntime,
+  macro,
+  macroStatus,
   onLaunchRole = vi.fn(),
   onLaunchWorkspace = vi.fn(),
   role,
@@ -148,6 +192,8 @@ function renderDashboard({
   workspace
 }: {
   embeddedRuntime: EmbeddedRuntimeState;
+  macro?: Macro;
+  macroStatus?: MacroRunStatus;
   onLaunchRole?: (roleId: string) => void;
   onLaunchWorkspace?: (workspace: LaunchWorkspace) => void;
   role: Role;
@@ -162,9 +208,9 @@ function renderDashboard({
       busyRoleIds={new Set()}
       busyRunKeys={new Set()}
       busyWorkspaceIds={new Set()}
-      macroStatusByRun={new Map()}
-      macroStatuses={[]}
-      macros={[]}
+      macroStatusByRun={new Map(macroStatus ? [[`${macroStatus.roleId}:${macroStatus.macroId}`, macroStatus]] : [])}
+      macroStatuses={macroStatus ? [macroStatus] : []}
+      macros={macro ? [macro] : []}
       roleStatuses={status ? [status] : []}
       roles={[role]}
       statusByRole={new Map(status ? [[role.id, status]] : [])}
@@ -195,6 +241,20 @@ function createRole(): Role {
     name: "Role One",
     launchUrl: "https://example.test/play",
     notes: "",
+    createdAt: "2026-08-01T00:00:00.000Z",
+    updatedAt: "2026-08-01T00:00:00.000Z"
+  };
+}
+
+function createMacro(roleId: string): Macro {
+  return {
+    id: "macro-1",
+    enabled: true,
+    name: "Macro One",
+    roleIds: [roleId],
+    shortcutSourceScope: { type: "all_execution_roles" },
+    repeat: { type: "once" },
+    steps: [{ id: "step-1", type: "key", code: "Digit1" }],
     createdAt: "2026-08-01T00:00:00.000Z",
     updatedAt: "2026-08-01T00:00:00.000Z"
   };

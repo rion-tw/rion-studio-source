@@ -60,6 +60,7 @@ struct FakeInstaller {
     rollback_calls: AtomicUsize,
     handoff_calls: AtomicUsize,
     finalize_calls: AtomicUsize,
+    reclaim_calls: AtomicUsize,
     fail_prepare: AtomicBool,
     fail_handoff: AtomicBool,
     fail_finalize: AtomicBool,
@@ -117,6 +118,10 @@ impl UpdatePlatformInstaller for FakeInstaller {
             return Err(UpdatePlatformInstallError::StateUnavailable);
         }
         Ok(())
+    }
+
+    fn reclaim_abandoned(&self, _attempt: &InstallAttemptRecord) {
+        self.reclaim_calls.fetch_add(1, Ordering::AcqRel);
     }
 }
 
@@ -648,6 +653,145 @@ fn failed_platform_finalization_retains_the_source_journal_and_writes_no_termina
             .join(crate::INSTALL_TERMINAL_RECEIPT_DIRECTORY)
             .exists()
     );
+}
+
+#[test]
+fn a_target_reached_without_its_drained_handoff_starts_idle_and_drops_the_journal() {
+    use InstallPhase::*;
+    let reached = [Accepted, Preparing, Installing, FailedBeforeDrain]
+        .map(|phase| (semver::Version::new(2, 0, 0), phase));
+    let passed = [
+        Installing,
+        FailedBeforeDrain,
+        RestartPending,
+        FailedAfterDrain,
+    ]
+    .map(|phase| (semver::Version::new(2, 1, 0), phase));
+    for (current_version, phase) in reached.into_iter().chain(passed) {
+        let directory = tempfile::tempdir().unwrap();
+        let journal_path = directory.path().join(INSTALL_JOURNAL_FILE);
+        crate::persistence::write_install_journal(
+            &journal_path,
+            &InstallAttemptRecord {
+                attempt_id: "update-install-1".to_owned(),
+                target_version: "2.0.0".to_owned(),
+                phase,
+                started_at: "2026-08-03T00:00:00Z".to_owned(),
+                updated_at: "2026-08-03T00:01:00Z".to_owned(),
+                failure_code: None,
+            },
+        )
+        .unwrap();
+        let installer = Arc::new(FakeInstaller::default());
+        let manager = ChromiumUpdateManager::new(
+            ChromiumUpdateManagerConfig {
+                user_data_dir: directory.path().to_path_buf(),
+                current_version: current_version.clone(),
+                platform: UpdatePlatform::MacosAarch64,
+                packaged: true,
+                endpoint: Url::parse("https://updates.example.test/latest.json").unwrap(),
+                public_key_base64: PUBLIC_KEY.to_owned(),
+            },
+            manager_fixture(b"test", b"test", None).transport,
+            installer.clone(),
+        )
+        .unwrap_or_else(|error| panic!("{current_version} {phase:?}: {error}"));
+
+        let status = manager.status().unwrap().status;
+        assert_eq!(status.state, "idle", "{current_version} {phase:?}");
+        assert!(status.error_code.is_none(), "{current_version} {phase:?}");
+        assert!(status.can_retry_install.is_none());
+        assert!(!journal_path.exists(), "{current_version} {phase:?}");
+        assert!(
+            !directory
+                .path()
+                .join(crate::INSTALL_TERMINAL_RECEIPT_DIRECTORY)
+                .exists()
+        );
+        assert_eq!(installer.finalize_calls.load(Ordering::Acquire), 0);
+        assert_eq!(installer.reclaim_calls.load(Ordering::Acquire), 1);
+    }
+}
+
+#[test]
+fn an_unwritable_journal_before_drain_restores_the_bundle_and_stays_retryable() {
+    let fixture = manager_fixture(b"test", b"test", None);
+    let journal_path = fixture.directory.path().join(INSTALL_JOURNAL_FILE);
+    fixture.manager.check_for_updates().unwrap();
+
+    let block_journal = || {
+        fs::remove_file(&journal_path).unwrap();
+        fs::create_dir(&journal_path).unwrap();
+    };
+    let assert_retryable = |rollbacks: usize| {
+        let status = fixture.manager.status().unwrap().status;
+        assert_eq!(status.state, "install_failed");
+        assert_eq!(status.can_retry_install, Some(true));
+        assert_eq!(
+            fixture.installer.rollback_calls.load(Ordering::Acquire),
+            rollbacks
+        );
+        fs::remove_dir(&journal_path).unwrap();
+    };
+
+    let before_prepare = fixture.manager.accept_install().unwrap().attempt;
+    block_journal();
+    assert!(
+        fixture
+            .manager
+            .prepare_install(&before_prepare.attempt_id)
+            .is_err()
+    );
+    assert_eq!(fixture.installer.prepare_calls.load(Ordering::Acquire), 0);
+    assert_retryable(0);
+
+    let before_drain = fixture.manager.accept_install().unwrap();
+    assert!(before_drain.leader);
+    let attempt_id = before_drain.attempt.attempt_id;
+    fixture.manager.prepare_install(&attempt_id).unwrap();
+    block_journal();
+    assert!(fixture.manager.begin_install_drain(&attempt_id).is_err());
+    assert_retryable(1);
+    // The withdrawn evidence cannot authorize a drain of the restored bundle.
+    assert!(fixture.manager.begin_install_drain(&attempt_id).is_err());
+    assert!(fixture.manager.prepare_install(&attempt_id).is_err());
+
+    assert!(fixture.manager.accept_install().unwrap().leader);
+}
+
+#[test]
+fn a_recovered_failure_offers_a_retry_only_with_its_staged_artifact() {
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(directory.path().join(INSTALL_JOURNAL_FILE), b"not json").unwrap();
+    let manager = reopen_manager(
+        directory.path(),
+        manager_fixture(b"test", b"test", None).transport,
+    );
+    let status = manager.status().unwrap().status;
+    assert_eq!(status.state, "install_failed");
+    assert_eq!(status.can_retry_install, Some(false));
+    assert!(matches!(
+        manager.accept_install(),
+        Err(UpdateManagerError::NoPendingUpdate)
+    ));
+    assert_eq!(
+        manager.check_for_updates().unwrap().status.state,
+        "downloaded"
+    );
+}
+
+#[test]
+fn a_preference_write_failure_never_replaces_a_verified_download() {
+    let fixture = manager_fixture(b"test", b"test", None);
+    let preferences_path = fixture.directory.path().join(UPDATE_PREFERENCES_FILE);
+    fs::create_dir(&preferences_path).unwrap();
+
+    for _ in 0..2 {
+        let status = fixture.manager.check_for_updates().unwrap().status;
+        assert_eq!(status.state, "downloaded");
+        assert!(status.error_code.is_none());
+    }
+    assert!(fixture.manager.accept_install().unwrap().leader);
 }
 
 #[test]

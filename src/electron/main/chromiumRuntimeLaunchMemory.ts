@@ -75,7 +75,7 @@ export async function restoreRememberedWindowZoom(
   zoomFactor: number
 ): Promise<void> {
   if (!Number.isFinite(zoomFactor) || zoomFactor < 0.25 || zoomFactor > 5 || zoomFactor === 1) return;
-  const snapshot = await core.invoke({ type: "appSnapshot" });
+  const snapshot = await core.invoke({ type: "runtimeTopologySnapshot" });
   const window = snapshot.logicalWindows.find(candidate => candidate.windowId === windowId);
   if (!window || window.windowZoomFactor === zoomFactor) return;
   await core.invoke({

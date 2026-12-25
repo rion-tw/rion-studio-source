@@ -385,12 +385,6 @@
       inset 0 1px 0 hsl(var(--glass-highlight));
   }
 
-  .app-modal-backdrop {
-    background: hsl(var(--scrim));
-    -webkit-backdrop-filter: blur(var(--blur-backdrop)) saturate(0.9);
-    backdrop-filter: blur(var(--blur-backdrop)) saturate(0.9);
-  }
-
   .confirmation-dialog::backdrop,
   .app-dialog::backdrop {
     background: hsl(var(--scrim));

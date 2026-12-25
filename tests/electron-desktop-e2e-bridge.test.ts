@@ -470,7 +470,6 @@ const trustedInputObservations = Object.freeze([Object.freeze({
       modifierOwnership: "synthetic" as const,
       ownerId: "macro-run-1",
       phase: "hold" as const,
-      suppressOverlayShortcut: true,
       type: "key" as const
     }),
     deadlineMs: 20,

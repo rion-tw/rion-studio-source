@@ -11,6 +11,8 @@ import {
 const execute = promisify(execFile);
 const reportOnly = process.argv.includes("--report");
 const sourceExtensions = new Set([
+  ".c",
+  ".cjs",
   ".cs",
   ".css",
   ".h",
@@ -20,7 +22,9 @@ const sourceExtensions = new Set([
   ".mm",
   ".mts",
   ".ps1",
+  ".py",
   ".rs",
+  ".swift",
   ".ts",
   ".tsx"
 ]);

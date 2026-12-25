@@ -1,4 +1,5 @@
 import { preserveChromiumFunctionKeyInput } from "./chromiumFunctionKeyInput";
+import { observeChromiumSurfaceAudibility } from "./chromiumSurfaceAudibility";
 import { ChromiumWorkspaceWebNavigation, type WorkspaceWebFailureSource } from "./chromiumWorkspaceWebNavigation";
 import { createTransparentRuntimeView } from "./transparentRuntimeView";
 import { observeWorkspaceStartPage } from "./workspaceStartPage";
@@ -23,7 +24,7 @@ import type {
   ChromiumPopupOwnerLifecyclePort,
   ChromiumWindowOpenDetails
 } from "./chromiumPopupPorts";
-import { sameChromiumZoomFactor } from "./chromiumZoomFactor";
+import { ChromiumPageZoom } from "./chromiumZoomFactor";
 
 type RegistryState = "open" | "draining" | "disposed";
 type SurfaceState =
@@ -78,6 +79,7 @@ export interface ChromiumGlobalWebNativeAttachmentPort {
 export interface CreateChromiumGlobalWebSurfaceInput {
   /** Native attachment precedes navigation readiness; never called on a retired handle. */
   readonly onAttached?: () => void;
+  readonly onAudibleChange?: (audible: boolean) => void;
   readonly attemptGeneration: string;
   readonly surfaceId: string;
   readonly slotId: string;
@@ -125,6 +127,12 @@ export interface ChromiumGlobalWebActiveMainFrameFailure {
 export interface ChromiumGlobalWebActiveMainFrameFailurePort {
   report: (failure: ChromiumGlobalWebActiveMainFrameFailure) => void;
 }
+
+/** The window that owns an exact Web surface now; a tab move changes it. */
+export type ChromiumWorkspaceWebCurrentWindow = (
+  surfaceId: string,
+  surfaceGeneration: number
+) => Readonly<{ windowId: string; windowGeneration: number }> | null;
 
 export interface ChromiumWorkspaceWebNavigationCommitPort {
   report: (commit: ChromiumWorkspaceWebNavigationCommit) => void;
@@ -179,6 +187,7 @@ interface SurfaceListeners {
   readonly didNavigate: ChromiumRoleSurfaceEventMap["did-navigate"];
   readonly didNavigateInPage: ChromiumRoleSurfaceEventMap["did-navigate-in-page"];
   readonly didFailLoad: ChromiumRoleSurfaceEventMap["did-fail-load"];
+  readonly didStopLoading: ChromiumRoleSurfaceEventMap["did-stop-loading"];
   readonly enteredHtmlFullscreen: () => void;
   readonly leftHtmlFullscreen: () => void;
   readonly destroyed: () => void;
@@ -212,7 +221,8 @@ interface SurfaceRecord {
   attached: boolean;
   destroyed: boolean;
   loadSettled: boolean;
-  pendingZoomFactor: number | null;
+  readonly zoom: ChromiumPageZoom;
+  initialDocument: "none" | "committed" | "stopped";
   nativeAttachmentSettlement: Promise<void> | null;
   nativeRetirement: Promise<void> | null;
   closePromise: Promise<boolean> | null;
@@ -253,6 +263,13 @@ function deferred<Value>(): Deferred<Value> {
     reject = rejectPromise;
   });
   return { promise, resolve, reject };
+}
+
+function zoomReadbackError(): RionBridgeError {
+  return surfaceError(
+    "ELECTRON_GLOBAL_WEB_ZOOM_READBACK_FAILED",
+    "The global Web surface did not acknowledge its requested zoom factor."
+  );
 }
 
 function surfaceError(code: string, message: string): RionBridgeError {
@@ -538,6 +555,7 @@ export class ChromiumGlobalWebSurfaceRegistry {
     }
     try {
       this.#installSecurityPolicy(record);
+      observeChromiumSurfaceAudibility(contents, input.onAudibleChange);
       view.setBounds({ ...input.bounds });
       if (!sameBounds(view.getBounds(), input.bounds)) {
         fail(
@@ -647,7 +665,9 @@ export class ChromiumGlobalWebSurfaceRegistry {
     return Object.freeze({
       bounds: Object.freeze({ ...view.getBounds() }),
       visible: view.getVisible(),
-      zoomFactor: record.contents.getZoomFactor()
+      // Every Web surface shares one session, where Chromium keeps one zoom per
+      // host: another slot or window on the same site can move the native value.
+      zoomFactor: record.zoom.target
     });
   }
 
@@ -657,16 +677,9 @@ export class ChromiumGlobalWebSurfaceRegistry {
 
   setZoomFactor(surfaceId: string, generation: number, zoomFactor: number): void {
     validateZoomFactor(zoomFactor);
-    const record = this.#projectableRecord(surfaceId, generation);
-    const contents = record.contents;
-    contents.setZoomFactor(zoomFactor);
-    if (!sameChromiumZoomFactor(contents.getZoomFactor(), zoomFactor)) {
-      fail(
-        "ELECTRON_GLOBAL_WEB_ZOOM_READBACK_FAILED",
-        "The global Web surface did not acknowledge its requested zoom factor."
-      );
+    if (!this.#projectableRecord(surfaceId, generation).zoom.set(zoomFactor)) {
+      throw zoomReadbackError();
     }
-    record.pendingZoomFactor = null;
   }
 
   runtimeEvidence(
@@ -769,57 +782,12 @@ export class ChromiumGlobalWebSurfaceRegistry {
       );
     }
     if (this.#nativeAttachments) {
-      await (record.nativeAttachmentSettlement ?? Promise.resolve());
-      await this.#nativeAttachments.detachNonInputSurface(
-        record.surfaceId,
-        record.generation,
-        previous
+      // Settles, never rejects: a later move or close starts from what it left.
+      const move = this.#moveNativeAttachment(
+        this.#nativeAttachments, record, previous, parent
       );
-      record.parent = parent;
-      record.nativeRetirement = null;
-      const targetAttachment = this.#nativeAttachments.attachNonInputSurface({
-        surfaceId: record.surfaceId,
-        generation: record.generation,
-        parent,
-        isCancelled: () => record.state !== "active" || record.destroyed ||
-          parent.isDestroyed(),
-        attach: () => {
-          parent.contentView.addChildView(record.view);
-          record.attached = true;
-        },
-        detach: () => this.#detach(record)
-      });
-      record.nativeAttachmentSettlement = targetAttachment;
-      try {
-        await targetAttachment;
-      } catch {
-        record.parent = previous;
-        const rollback = this.#nativeAttachments.attachNonInputSurface({
-          surfaceId: record.surfaceId,
-          generation: record.generation,
-          parent: previous,
-          isCancelled: () => record.destroyed || previous.isDestroyed(),
-          attach: () => {
-            previous.contentView.addChildView(record.view);
-            record.attached = true;
-          },
-          detach: () => this.#detach(record)
-        });
-        record.nativeAttachmentSettlement = rollback;
-        try {
-          await rollback;
-        } catch {
-          record.state = "load-failed";
-          fail(
-            "ELECTRON_GLOBAL_WEB_SURFACE_REPARENT_ROLLBACK_FAILED",
-            "The global Web surface could not attach to its target or restore its prior AppKit host."
-          );
-        }
-        fail(
-          "ELECTRON_GLOBAL_WEB_SURFACE_REPARENT_FAILED",
-          "The global Web surface could not attach to its exact target AppKit host."
-        );
-      }
+      record.nativeAttachmentSettlement = move.catch(() => undefined);
+      await move;
     } else {
       try {
         previous.contentView.removeChildView(record.view);
@@ -851,6 +819,56 @@ export class ChromiumGlobalWebSurfaceRegistry {
           "The global Web surface could not attach to its exact target native parent."
         );
       }
+      this.#retainParent(parent);
+      this.#releaseParent(previous);
+    }
+  }
+
+  async #moveNativeAttachment(
+    attachments: ChromiumGlobalWebNativeAttachmentPort,
+    record: SurfaceRecord,
+    previous: ChromiumRoleSurfaceParentPort,
+    parent: ChromiumRoleSurfaceParentPort
+  ): Promise<void> {
+    // The first document can still be loading; it keeps its own terminal event.
+    const retired = () => record.destroyed ||
+      (record.state !== "active" && record.state !== "opening");
+    const attachTo = (target: ChromiumRoleSurfaceParentPort) =>
+      attachments.attachNonInputSurface({
+        surfaceId: record.surfaceId,
+        generation: record.generation,
+        parent: target,
+        isCancelled: () => retired() || target.isDestroyed(),
+        attach: () => {
+          target.contentView.addChildView(record.view);
+          record.attached = true;
+        },
+        detach: () => this.#detach(record)
+      });
+    await record.nativeAttachmentSettlement;
+    await attachments.detachNonInputSurface(
+      record.surfaceId,
+      record.generation,
+      previous
+    );
+    record.parent = parent;
+    try {
+      await attachTo(parent);
+    } catch {
+      record.parent = previous;
+      try {
+        await attachTo(previous);
+      } catch {
+        if (!retired()) record.state = "load-failed";
+        fail(
+          "ELECTRON_GLOBAL_WEB_SURFACE_REPARENT_ROLLBACK_FAILED",
+          "The global Web surface could not attach to its target or restore its prior AppKit host."
+        );
+      }
+      fail(
+        "ELECTRON_GLOBAL_WEB_SURFACE_REPARENT_FAILED",
+        "The global Web surface could not attach to its exact target AppKit host."
+      );
     }
     this.#retainParent(parent);
     this.#releaseParent(previous);
@@ -890,7 +908,7 @@ export class ChromiumGlobalWebSurfaceRegistry {
   }
 
   setAudioMuted(surfaceId: string, generation: number, muted: boolean): void {
-    const contents = this.#activeRecord(surfaceId, generation).contents;
+    const contents = this.#projectableRecord(surfaceId, generation).contents;
     contents.setAudioMuted(muted);
     if (contents.isAudioMuted() !== muted) {
       fail(
@@ -981,7 +999,8 @@ export class ChromiumGlobalWebSurfaceRegistry {
       attached: false,
       destroyed: contents.isDestroyed(),
       loadSettled: false,
-      pendingZoomFactor: input.zoomFactor,
+      zoom: new ChromiumPageZoom(contents, input.zoomFactor),
+      initialDocument: "none",
       nativeAttachmentSettlement: null,
       nativeRetirement: null,
       closePromise: null,
@@ -1028,7 +1047,8 @@ export class ChromiumGlobalWebSurfaceRegistry {
         record.navigation.finished();
       },
       didNavigate: (_event, url) => {
-        this.#applyInitialZoom(record);
+        record.initialDocument = "committed";
+        this.#projectCommittedZoom(record);
         if (record.navigation.committed(url)) this.#commitNavigation(record, input, url);
       },
       didNavigateInPage: (_event, url, isMainFrame) => {
@@ -1039,8 +1059,21 @@ export class ChromiumGlobalWebSurfaceRegistry {
       },
       didFailLoad: (_event, code, _description, url, isMainFrame) => {
         if (!isMainFrame) return;
+        if (record.state === "opening") {
+          // A cancelled load ends at did-finish-load or did-stop-loading.
+          if (code !== -3) this.#failInitialLoad(record);
+          else if (record.initialDocument === "committed") record.initialDocument = "stopped";
+        } else if (record.state === "active") record.navigation.fail(code, url, "did-fail-load");
+      },
+      // EventBound: Chromium stops loading after every finish or failure, so a
+      // main-frame load still open here never reached a document, unless its
+      // committed page ended its own load (window.stop()) and keeps running.
+      didStopLoading: () => {
+        if (record.state === "opening" && record.initialDocument === "stopped") {
+          record.listeners.didFinishLoad();
+        }
         if (record.state === "opening") this.#failInitialLoad(record);
-        else if (record.state === "active") record.navigation.fail(code, url, "did-fail-load");
+        else if (record.state === "active") record.navigation.stopped();
       },
       didFailProvisionalLoad: (_event, code, _description, url, isMainFrame) => {
         if (isMainFrame && record.state === "active") {
@@ -1106,6 +1139,7 @@ export class ChromiumGlobalWebSurfaceRegistry {
     contents.on("did-navigate", record.listeners.didNavigate);
     contents.on("did-navigate-in-page", record.listeners.didNavigateInPage);
     contents.on("did-fail-load", record.listeners.didFailLoad);
+    contents.on("did-stop-loading", record.listeners.didStopLoading);
     contents.on("enter-html-full-screen", record.listeners.enteredHtmlFullscreen);
     contents.on("leave-html-full-screen", record.listeners.leftHtmlFullscreen);
     contents.on("destroyed", record.listeners.destroyed);
@@ -1140,22 +1174,19 @@ export class ChromiumGlobalWebSurfaceRegistry {
     });
   }
 
-  #applyInitialZoom(record: SurfaceRecord): void {
-    if (record.state !== "opening" || record.destroyed ||
-        this.#records.get(record.surfaceId) !== record || record.pendingZoomFactor === null) return;
-    try {
-      this.setZoomFactor(record.surfaceId, record.generation, record.pendingZoomFactor);
-    } catch (error) {
-      this.#failInitialLoad(record, error);
-      this.#observeTerminalClose(record);
-    }
+  #projectCommittedZoom(record: SurfaceRecord): void {
+    if (record.destroyed || this.#records.get(record.surfaceId) !== record ||
+        (record.state !== "opening" && record.state !== "active")) return;
+    if (record.zoom.documentCommitted() || record.state === "active") return;
+    this.#failInitialLoad(record, zoomReadbackError());
+    this.#observeTerminalClose(record);
   }
 
   #finishInitialLoad(
     record: SurfaceRecord,
     input: CreateChromiumGlobalWebSurfaceInput
   ): void {
-    this.#applyInitialZoom(record);
+    this.#projectCommittedZoom(record);
     if (record.state !== "opening" || record.loadSettled) return;
     let loadedUrl: string;
     try {
@@ -1326,9 +1357,12 @@ export class ChromiumGlobalWebSurfaceRegistry {
   #retireNativeAttachment(record: SurfaceRecord): Promise<void> {
     if (!this.#nativeAttachments) return Promise.resolve();
     if (record.nativeRetirement) return record.nativeRetirement;
-    const retire = () => this.#nativeAttachments!.detachNonInputSurface(
-      record.surfaceId, record.generation, record.parent
-    );
+    // A rejected or cancelled mount left no native ownership to retire.
+    const retire = () => record.attached
+      ? this.#nativeAttachments!.detachNonInputSurface(
+          record.surfaceId, record.generation, record.parent
+        )
+      : Promise.resolve();
     // Both attachment outcomes require the exact native retirement receipt.
     // A rejected mount must not prevent destruction and block the next attempt.
     const requestedRetirement = (record.nativeAttachmentSettlement ??
@@ -1603,6 +1637,7 @@ export class ChromiumGlobalWebSurfaceRegistry {
       "did-fail-load",
       record.listeners.didFailLoad
     );
+    record.contents.removeListener("did-stop-loading", record.listeners.didStopLoading);
     record.contents.removeListener("did-navigate", record.listeners.didNavigate);
     record.contents.removeListener(
       "did-navigate-in-page",

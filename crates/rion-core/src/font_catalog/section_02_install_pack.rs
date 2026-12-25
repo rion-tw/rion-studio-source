@@ -18,7 +18,10 @@ fn install_pack(
     rion_platform::restrict_directory_to_current_user(&cache_root)
         .map_err(|error| CoreError::Platform(error.to_string()))?;
     let staging = tempfile::Builder::new()
-        .prefix(".font-pack-")
+        .prefix(&rion_platform::claim_staging_prefix(
+            &cache_root,
+            ".font-pack-",
+        ))
         .tempdir_in(&cache_root)
         .map_err(font_io)?;
     let client = reqwest::blocking::Client::builder()
@@ -160,7 +163,12 @@ pub fn runtime_payload(
         let Some(manifest) = read_manifest(user_data_dir, catalog_id) else {
             continue;
         };
-        let validated_assets = read_validated_cached_assets(user_data_dir, catalog_id, &manifest)?;
+        // One damaged pack must not withhold the other slots' fonts.
+        let Ok(validated_assets) =
+            read_validated_cached_assets(user_data_dir, catalog_id, &manifest)
+        else {
+            continue;
+        };
         for asset in manifest.assets {
             let bytes = validated_assets
                 .get(&asset.file)
@@ -372,6 +380,26 @@ fn manifest_identity_is_valid(catalog_id: &str, family: &str) -> bool {
         return family == spec.family;
     }
     custom_catalog_id(family).as_deref() == Some(catalog_id)
+}
+
+/// Whether every asset file is present with the recorded total size. Listing
+/// only needs to notice a missing or truncated pack so it is offered for
+/// download again; content hashes are checked where the bytes are used.
+fn cached_assets_are_complete(user_data_dir: &Path, manifest: &CachedManifest) -> bool {
+    let directory = pack_path(user_data_dir, &manifest.catalog_id);
+    manifest
+        .assets
+        .iter()
+        .map(|asset| asset.file.as_str())
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .try_fold(0_u64, |total, file| {
+            let metadata = fs::metadata(directory.join(file)).ok()?;
+            metadata
+                .is_file()
+                .then(|| total.saturating_add(metadata.len()))
+        })
+        == Some(manifest.cached_bytes)
 }
 
 fn read_validated_cached_assets(

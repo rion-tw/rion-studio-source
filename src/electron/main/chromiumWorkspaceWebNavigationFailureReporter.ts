@@ -6,10 +6,11 @@ import type {
   CoreCommandResult
 } from "../../shared/generated";
 import { RionBridgeError } from "../ipc/errors";
-import type { ChromiumGlobalWebActiveMainFrameFailure } from
-  "./chromiumGlobalWebSurfaceRegistry";
-import type { ChromiumGlobalWebActiveMainFrameFailurePort } from
-  "./chromiumGlobalWebSurfaceRegistry";
+import type {
+  ChromiumGlobalWebActiveMainFrameFailure,
+  ChromiumGlobalWebActiveMainFrameFailurePort,
+  ChromiumWorkspaceWebCurrentWindow
+} from "./chromiumGlobalWebSurfaceRegistry";
 
 interface ChromiumWorkspaceWebFailureCorePort {
   invoke: <Command extends CoreCommand>(
@@ -47,6 +48,7 @@ function invalidReceiptFields(
 export class ChromiumWorkspaceWebNavigationFailureReporter
 implements ChromiumGlobalWebActiveMainFrameFailurePort {
   readonly #core: ChromiumWorkspaceWebFailureCorePort;
+  readonly #currentWindow: ChromiumWorkspaceWebCurrentWindow | undefined;
   readonly #onError: (error: RionBridgeError) => void;
   readonly #onDiagnostic: (context: Readonly<Record<string, unknown>>) => void;
   #accepting = true;
@@ -54,17 +56,21 @@ implements ChromiumGlobalWebActiveMainFrameFailurePort {
 
   constructor(input: Readonly<{
     core: ChromiumWorkspaceWebFailureCorePort;
+    currentWindow?: ChromiumWorkspaceWebCurrentWindow;
     onError: (error: RionBridgeError) => void;
     onDiagnostic?: (context: Readonly<Record<string, unknown>>) => void;
   }>) {
     this.#core = input.core;
+    this.#currentWindow = input.currentWindow;
     this.#onError = input.onError;
     this.#onDiagnostic = input.onDiagnostic ?? (() => undefined);
   }
 
-  report(failure: ChromiumGlobalWebActiveMainFrameFailure): void {
+  report(observed: ChromiumGlobalWebActiveMainFrameFailure): void {
     if (!this.#accepting) return;
     this.#tail = this.#tail.then(async () => {
+      const failure = { ...observed,
+        ...this.#currentWindow?.(observed.surfaceId, observed.surfaceGeneration) };
       const operationId = randomUUID();
       const diagnostic = {
         operationId, surfaceId: failure.surfaceId, surfaceGeneration: failure.surfaceGeneration,

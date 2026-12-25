@@ -14,12 +14,6 @@ export const MACRO_CLICK_ANCHORS: readonly MacroClickAnchor[] = [
   "bottom-right"
 ];
 
-interface MacroViewportSize {
-  appliedPageZoom?: number;
-  height: number;
-  width: number;
-}
-
 interface MacroCoordinateMeasurement {
   anchor?: MacroClickAnchor;
   appliedPageZoom?: number;
@@ -184,47 +178,6 @@ export function findNearestMacroClickAnchor(
   }
 
   return nearestAnchor;
-}
-
-interface MacroClickOffset {
-  anchor?: MacroClickAnchor;
-  unit: MacroClickUnit;
-  x: number;
-  y: number;
-}
-
-interface ResolvedMacroClickOffset {
-  x: number;
-  y: number;
-}
-
-export function resolveMacroClickOffset(
-  click: MacroClickOffset,
-  viewport: MacroViewportSize
-): ResolvedMacroClickOffset {
-  const anchor = getMacroClickAnchorBase(click.anchor);
-  if (click.unit === "percent") {
-    return {
-      x: anchor.xPercent + click.x,
-      y: anchor.yPercent + click.y
-    };
-  }
-
-  if (click.unit === "reference-px") {
-    const zoom = viewport.appliedPageZoom;
-    if (zoom === undefined || !Number.isFinite(zoom) || zoom <= 0) {
-      throw new Error("Reference-pixel coordinates require an applied page zoom.");
-    }
-    return {
-      x: (viewport.width * anchor.xPercent) / 100 + click.x / zoom,
-      y: (viewport.height * anchor.yPercent) / 100 + click.y / zoom
-    };
-  }
-
-  return {
-    x: (viewport.width * anchor.xPercent) / 100 + click.x,
-    y: (viewport.height * anchor.yPercent) / 100 + click.y
-  };
 }
 
 /**

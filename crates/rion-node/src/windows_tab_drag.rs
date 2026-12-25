@@ -63,7 +63,7 @@ mod platform {
             Threading::{GetCurrentProcessId, GetCurrentThreadId},
         },
         UI::{
-            Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON},
+            Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON},
             Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
             WindowsAndMessaging::*,
         },
@@ -249,7 +249,13 @@ mod platform {
         });
         // Registration can race the physical release while the renderer IPC is
         // in flight. This one boundary observation seals that already-ended gesture.
-        if unsafe { GetAsyncKeyState(i32::from(VK_LBUTTON.0)) } >= 0 {
+        // GetAsyncKeyState reads physical buttons; the gesture uses the primary one.
+        let primary = if unsafe { GetSystemMetrics(SM_SWAPBUTTON) } == 0 {
+            VK_LBUTTON
+        } else {
+            VK_RBUTTON
+        };
+        if unsafe { GetAsyncKeyState(i32::from(primary.0)) } >= 0 {
             observe("end", Some((point.x, point.y)));
         } else {
             observe("move", Some((point.x, point.y)));

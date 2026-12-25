@@ -1,4 +1,5 @@
 import type { RolePathsRecord } from "../../shared/generated";
+import type { ChromiumPageZoom } from "./chromiumZoomFactor";
 import type { ChromiumRoleSessionHandle } from "./chromiumRoleSessionRegistry";
 import type {
   ChromiumRoleNavigationLifecycleOwner
@@ -47,6 +48,7 @@ export type ChromiumRoleSurfaceRegistryState =
 export interface CreateChromiumRoleSurfaceInput {
   /** Exact native attachment, independently of initial navigation readiness. */
   readonly onAttached?: () => void;
+  readonly onAudibleChange?: (audible: boolean) => void;
   readonly roleId: string;
   readonly tabId: string;
   readonly rolePaths: RolePathsRecord;
@@ -152,7 +154,9 @@ export interface ChromiumRoleSurfaceRecord {
   attached: boolean;
   destroyed: boolean;
   loadSettled: boolean;
-  pendingZoomFactor: number | null;
+  readonly zoom: ChromiumPageZoom;
+  /** "stopped": the page aborted its own load after committing (window.stop()). */
+  documentLoad: "none" | "committed" | "stopped";
   activeMainFrameFailureReported: boolean;
   closePromise: Promise<boolean> | null;
   releasePromise: Promise<boolean> | null;

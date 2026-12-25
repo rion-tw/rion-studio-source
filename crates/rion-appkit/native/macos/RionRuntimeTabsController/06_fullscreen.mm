@@ -4,12 +4,6 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-static BOOL RionRuntimeTabPhaseIsLoading(NSString *phase) {
-  return [phase isEqualToString:@"activating"] ||
-      [phase isEqualToString:@"attaching"] ||
-      [phase isEqualToString:@"loading"];
-}
-
 - (void)setAlwaysHideTabCloseButton:(BOOL)alwaysHide {
   if (_destroyed || _alwaysHideTabCloseButton == alwaysHide) return;
   _alwaysHideTabCloseButton = alwaysHide;
@@ -21,36 +15,6 @@ static BOOL RionRuntimeTabPhaseIsLoading(NSString *phase) {
 
 - (BOOL)alwaysHideTabCloseButton {
   return _alwaysHideTabCloseButton;
-}
-
-- (void)updateTabMetadata:(RionRuntimeTabModel *)tab
-       hideTabCloseButton:(BOOL)hideTabCloseButton
-                 addLabel:(NSString *)addLabel
-               closeLabel:(NSString *)closeLabel
-        audioPlayingLabel:(NSString *)audioPlayingLabel
-           audioMutedLabel:(NSString *)audioMutedLabel
-          scrollLeftLabel:(NSString *)scrollLeftLabel
-         scrollRightLabel:(NSString *)scrollRightLabel {
-  if (_destroyed || tab.identifier.length == 0) return;
-  [self setAlwaysHideTabCloseButton:hideTabCloseButton];
-  _addButton.toolTip = addLabel;
-  _addButton.accessibilityLabel = addLabel;
-  _scrollLeftButton.toolTip = scrollLeftLabel;
-  _scrollLeftButton.accessibilityLabel = scrollLeftLabel;
-  _scrollRightButton.toolTip = scrollRightLabel;
-  _scrollRightButton.accessibilityLabel = scrollRightLabel;
-  RionRuntimeTabItemView *item = _tabItemsByIdentifier[tab.identifier];
-  if (!item) return;
-  _tabModelsByIdentifier[tab.identifier] = tab;
-  tab.active = item == _activeTabItem;
-  [item configureWithTab:tab
-                   image:[self imageForTab:tab]
-      hideTabCloseButton:_alwaysHideTabCloseButton
-              closeLabel:closeLabel
-       audioPlayingLabel:audioPlayingLabel
-          audioMutedLabel:audioMutedLabel
-             windowActive:_window.isKeyWindow];
-  if (tab.active) [self updateStatusForActiveTab];
 }
 
 - (void)ensureStatusBackdrop {
@@ -69,60 +33,10 @@ static BOOL RionRuntimeTabPhaseIsLoading(NSString *phase) {
   _statusLoadingProgress.translatesAutoresizingMaskIntoConstraints = NO;
   _statusLoadingProgress.hidden = YES;
 
-  _failureStack = [[NSStackView alloc] initWithFrame:NSZeroRect];
-  _failureStack.orientation = NSUserInterfaceLayoutOrientationVertical;
-  _failureStack.alignment = NSLayoutAttributeCenterX;
-  _failureStack.spacing = 10.0;
-  _failureStack.translatesAutoresizingMaskIntoConstraints = NO;
-  _failureStack.hidden = YES;
-
-  _failureImageView = [[NSImageView alloc] initWithFrame:NSZeroRect];
-  NSImage *image = [NSImage imageWithSystemSymbolName:@"exclamationmark.circle.fill"
-                             accessibilityDescription:nil];
-  _failureImageView.image = [image imageWithSymbolConfiguration:
-      [NSImageSymbolConfiguration configurationWithPointSize:32.0
-                                                       weight:NSFontWeightRegular]];
-  _failureImageView.contentTintColor = NSColor.systemRedColor;
-  _failureImageView.accessibilityElement = NO;
-
-  _failureTitleField = [NSTextField labelWithString:@""];
-  _failureTitleField.font = [NSFont systemFontOfSize:17.0
-                                             weight:NSFontWeightSemibold];
-  _failureTitleField.alignment = NSTextAlignmentCenter;
-  _failureTitleField.maximumNumberOfLines = 2;
-  _failureTitleField.lineBreakMode = NSLineBreakByWordWrapping;
-
-  _failureBodyField = [NSTextField wrappingLabelWithString:@""];
-  _failureBodyField.textColor = NSColor.secondaryLabelColor;
-  _failureBodyField.alignment = NSTextAlignmentCenter;
-  _failureBodyField.maximumNumberOfLines = 3;
-
-  _failureRetryButton = [NSButton buttonWithTitle:@""
-                                           target:self
-                                           action:@selector(retryFailedTab:)];
-  _failureRetryButton.bezelStyle = NSBezelStyleRounded;
-  _failureRetryButton.keyEquivalent = @"";
-
-  [_failureStack addArrangedSubview:_failureImageView];
-  [_failureStack addArrangedSubview:_failureTitleField];
-  [_failureStack addArrangedSubview:_failureBodyField];
-  [_failureStack setCustomSpacing:16.0 afterView:_failureBodyField];
-  [_failureStack addArrangedSubview:_failureRetryButton];
   [_statusBackdrop addSubview:_statusLoadingProgress];
-  [_statusBackdrop addSubview:_failureStack];
   [NSLayoutConstraint activateConstraints:@[
     [_statusLoadingProgress.centerXAnchor constraintEqualToAnchor:_statusBackdrop.centerXAnchor],
-    [_statusLoadingProgress.centerYAnchor constraintEqualToAnchor:_statusBackdrop.centerYAnchor],
-    [_failureStack.centerXAnchor constraintEqualToAnchor:_statusBackdrop.centerXAnchor],
-    [_failureStack.centerYAnchor constraintEqualToAnchor:_statusBackdrop.centerYAnchor],
-    [_failureStack.leadingAnchor constraintGreaterThanOrEqualToAnchor:_statusBackdrop.leadingAnchor
-                                                             constant:24.0],
-    [_failureStack.trailingAnchor constraintLessThanOrEqualToAnchor:_statusBackdrop.trailingAnchor
-                                                            constant:-24.0],
-    [_failureTitleField.widthAnchor constraintLessThanOrEqualToConstant:480.0],
-    [_failureBodyField.widthAnchor constraintLessThanOrEqualToConstant:440.0],
-    [_failureImageView.widthAnchor constraintEqualToConstant:36.0],
-    [_failureImageView.heightAnchor constraintEqualToConstant:36.0]
+    [_statusLoadingProgress.centerYAnchor constraintEqualToAnchor:_statusBackdrop.centerYAnchor]
   ]];
   _statusBackdrop.hidden = YES;
   [_window.contentView addSubview:_statusBackdrop
@@ -134,39 +48,17 @@ static BOOL RionRuntimeTabPhaseIsLoading(NSString *phase) {
   if (_destroyed || !RionRuntimeTabPhaseIsLoading(tab.phase)) return;
   [self ensureStatusBackdrop];
   if (!_statusBackdrop) return;
-  _failureStatusIdentity = nil;
-  _failureStack.hidden = YES;
   _statusLoadingProgress.hidden = NO;
-  _statusBackdrop.accessibilityLabel = tab.loadingAccessibilityLabel.length > 0
-      ? tab.loadingAccessibilityLabel
-      : tab.tooltip;
+  _statusBackdrop.accessibilityLabel = RionRuntimeTabDescription(
+      tab.name, RionRuntimeTabStatusLabel(tab.phase, _tabStripLabels));
   _statusBackdrop.frame = _window.contentView.bounds;
   _statusBackdrop.hidden = NO;
   [_statusLoadingProgress startAnimation:nil];
 }
 
-- (void)showFailureStatusForTab:(RionRuntimeTabModel *)tab {
-  if (_destroyed || !_window.contentView || tab.statusIdentity.count == 0) return;
-  [self ensureStatusBackdrop];
-  if (!_statusBackdrop) return;
-  [_statusLoadingProgress stopAnimation:nil];
-  _statusLoadingProgress.hidden = YES;
-  _failureStack.hidden = NO;
-  _failureStatusIdentity = [tab.statusIdentity copy];
-  _failureTitleField.stringValue = tab.failureTitle ?: @"";
-  _failureBodyField.stringValue = tab.failureBody ?: @"";
-  _failureRetryButton.title = tab.retryLabel ?: @"";
-  _failureRetryButton.accessibilityLabel = tab.retryLabel ?: @"";
-  _statusBackdrop.accessibilityLabel = tab.failureTitle ?: @"";
-  _statusBackdrop.frame = _window.contentView.bounds;
-  _statusBackdrop.hidden = NO;
-}
-
 - (void)hideStatus {
-  _failureStatusIdentity = nil;
   [_statusLoadingProgress stopAnimation:nil];
   _statusLoadingProgress.hidden = YES;
-  _failureStack.hidden = YES;
   _statusBackdrop.hidden = YES;
 }
 
@@ -179,24 +71,8 @@ static BOOL RionRuntimeTabPhaseIsLoading(NSString *phase) {
   }
   if (RionRuntimeTabPhaseIsLoading(tab.phase)) {
     [self showLoadingStatusForTab:tab];
-  } else if ([tab.phase isEqualToString:@"failed"] &&
-             tab.statusIdentity.count > 0) {
-    [self showFailureStatusForTab:tab];
   } else {
     [self hideStatus];
-  }
-}
-
-- (void)retryFailedTab:(id)sender {
-  (void)sender;
-  NSDictionary<NSString *, id> *identity = _failureStatusIdentity;
-  NSString *tabIdentifier = identity[@"tabId"];
-  [self hideStatus];
-  if (_actionHandler && identity.count > 0 && tabIdentifier.length > 0) {
-    _actionHandler(@{ @"type" : @"retryFailed",
-                      @"tabId" : tabIdentifier,
-                      @"sourceWindowId" : _windowID,
-                      @"statusIdentity" : identity });
   }
 }
 
@@ -204,37 +80,19 @@ static BOOL RionRuntimeTabPhaseIsLoading(NSString *phase) {
   NSString *symbol = [tab.type isEqualToString:@"workspace"]
                          ? [self symbolForWorkspaceTemplate:tab.workspaceTemplate]
                          : @"gamecontroller";
-  NSString *cacheKey = tab.iconDataURL.length > 0
-                           ? tab.iconDataURL
-                           : [@"symbol:" stringByAppendingString:symbol];
-  if ([_tabIconCacheKeys[tab.identifier] isEqualToString:cacheKey]) {
+  if ([_tabIconCacheKeys[tab.identifier] isEqualToString:symbol]) {
     NSImage *cached = _tabIconCache[tab.identifier];
     if (cached) return cached;
   }
-  NSImage *resolvedImage = nil;
-  if (tab.iconDataURL.length > 0) {
-    NSRange comma = [tab.iconDataURL rangeOfString:@","];
-    if (comma.location != NSNotFound) {
-      NSString *encoded = [tab.iconDataURL substringFromIndex:comma.location + 1];
-      NSData *data = [[NSData alloc] initWithBase64EncodedString:encoded options:0];
-      NSImage *image = data ? [[NSImage alloc] initWithData:data] : nil;
-      if (image) {
-        image.size = NSMakeSize(16.0, 16.0);
-        resolvedImage = image;
-      }
-    }
-  }
-  if (!resolvedImage) {
-    NSImage *image = [NSImage imageWithSystemSymbolName:symbol
-                              accessibilityDescription:nil];
-    resolvedImage = [image imageWithSymbolConfiguration:
-                     [NSImageSymbolConfiguration configurationWithPointSize:12.0
-                                                                    weight:NSFontWeightMedium]];
-    resolvedImage.size = NSMakeSize(16.0, 16.0);
-  }
+  NSImage *image = [NSImage imageWithSystemSymbolName:symbol
+                            accessibilityDescription:nil];
+  NSImage *resolvedImage = [image imageWithSymbolConfiguration:
+      [NSImageSymbolConfiguration configurationWithPointSize:12.0
+                                                      weight:NSFontWeightMedium]];
+  resolvedImage.size = NSMakeSize(16.0, 16.0);
   if (resolvedImage) {
     _tabIconCache[tab.identifier] = resolvedImage;
-    _tabIconCacheKeys[tab.identifier] = cacheKey;
+    _tabIconCacheKeys[tab.identifier] = symbol;
   }
   return resolvedImage;
 }
@@ -775,7 +633,6 @@ static BOOL RionRuntimeTabPhaseIsLoading(NSString *phase) {
   }
   if (_destroyed || !_statusBackdrop || _statusBackdrop.hidden) return 0;
   if (_statusLoadingProgress && !_statusLoadingProgress.hidden) return 1;
-  if (_failureStack && !_failureStack.hidden) return 2;
   return 0;
 }
 
@@ -939,6 +796,8 @@ static BOOL RionRuntimeTabPhaseIsLoading(NSString *phase) {
         [_externalDragGhostTabIdentifier isEqualToString:tabIdentifier];
     BOOL hasCurrentDragPosition =
         [_dragSurfacePositionTabIdentifier isEqualToString:tabIdentifier];
+    // The promoted ghost takes its position from its neighbours' frames.
+    if (promotesExternalDragGhost && _tabLayoutPending) [self layoutTitlebarContent];
     NSUInteger insertionIndex = _tabItems.count;
     CGFloat promotedCanvasX = _tabSurfaces.count > 0
         ? NSMaxX(_tabSurfaces.lastObject.frame) + kRionTabSpacing
@@ -970,8 +829,6 @@ static BOOL RionRuntimeTabPhaseIsLoading(NSString *phase) {
     tab.identifier = tabIdentifier;
     tab.name = name.length > 0 ? name : tabIdentifier;
     tab.phase = phase.length > 0 ? phase : @"activating";
-    tab.loadingAccessibilityLabel = tab.name;
-    tab.tooltip = tab.name;
     tab.type = type.length > 0 ? type : @"role";
     tab.workspaceTemplate = workspaceTemplate;
     RionRuntimeTabItemView *item =
@@ -986,10 +843,8 @@ static BOOL RionRuntimeTabPhaseIsLoading(NSString *phase) {
     [item configureWithTab:tab
                      image:[self imageForTab:tab]
         hideTabCloseButton:_alwaysHideTabCloseButton
-                closeLabel:@"Stop and close tab"
-         audioPlayingLabel:@"Playing audio"
-            audioMutedLabel:@"Tab muted"
-               windowActive:_window.isKeyWindow];
+                    labels:_tabStripLabels
+              windowActive:_window.isKeyWindow];
     [_tabItems insertObject:item atIndex:insertionIndex];
     [_tabSurfaces insertObject:surface atIndex:insertionIndex];
     [_tabCanvas addSubview:surface];
@@ -1013,27 +868,20 @@ static BOOL RionRuntimeTabPhaseIsLoading(NSString *phase) {
   [item configureWithTab:tab
                    image:[self imageForTab:tab]
       hideTabCloseButton:_alwaysHideTabCloseButton
-              closeLabel:@"Stop and close tab"
-       audioPlayingLabel:@"Playing audio"
-          audioMutedLabel:@"Tab muted"
-             windowActive:_window.isKeyWindow];
-  [self layoutTitlebarContent];
-  [self updateDragPlaceholderAppearance];
+                  labels:_tabStripLabels
+            windowActive:_window.isKeyWindow];
+  // A projection ensures every tab before it commits their order. The commit
+  // lays the strip out once instead of once per tab.
+  _tabLayoutPending = YES;
   if (tab.active) [self updateStatusForActiveTab];
 }
 
-- (void)reserveTabIdentifier:(NSString *)tabIdentifier
-                        name:(NSString *)name
-                        type:(NSString *)type
-           workspaceTemplate:(nullable NSString *)workspaceTemplate
-            windowIdentifier:(NSString *)windowIdentifier {
-  [self ensureTabIdentifier:tabIdentifier
-                       name:name
-                      phase:@"activating"
-                       type:type
-          workspaceTemplate:workspaceTemplate
-           windowIdentifier:windowIdentifier];
-  [self setActiveTabIdentifier:tabIdentifier];
+- (void)commitTabIdentifiers:(NSArray<NSString *> *)tabIdentifiers {
+  if (_tabLayoutPending) {
+    [self layoutTitlebarContent];
+    [self updateDragPlaceholderAppearance];
+  }
+  [self reorderTabIdentifiers:tabIdentifiers];
 }
 
 - (void)removeTabIdentifier:(NSString *)tabIdentifier

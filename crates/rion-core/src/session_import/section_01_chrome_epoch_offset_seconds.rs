@@ -197,6 +197,15 @@ fn read_cookie_rows(
                 .push("COOKIE_PARTITIONED_UNSUPPORTED".to_owned());
             continue;
         }
+        // The transaction contract rejects the whole payload over one cookie
+        // it cannot represent, so such a row is reported and left behind.
+        // Chromium itself never sends `SameSite=None` without `Secure`.
+        if !crate::chrome_profile_import_contract::cookie_name_supported(&row.name)
+            || (row.same_site == 0 && !row.secure)
+        {
+            context.warnings.push("COOKIE_VALUE_INVALID".to_owned());
+            continue;
+        }
         let encrypted = !row.encrypted_value.is_empty();
         let mut value = if encrypted {
             if row.encrypted_value.starts_with(b"v20") {

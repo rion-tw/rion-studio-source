@@ -1,7 +1,7 @@
 // Focused implementation extracted from WorkspaceModal.tsx.
 import { Globe2, GripHorizontal, GripVertical, Plus } from "lucide-react";
 
-import { type JSX, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { type JSX, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import type { Translator } from "../../i18n";
 
@@ -156,6 +156,9 @@ export function WorkspaceSlotDropZone({
 
 interface WorkspaceResizeHandlesProps {
   activeResize: WorkspaceActiveResize | null;
+  disabled: boolean;
+  /** Keyboard resize from a focused divider: -1 moves left/up, 1 moves right/down. */
+  onNudge: (axis: WorkspaceSplitAxis, splitIndex: number, direction: -1 | 1) => void;
   onResizeStart: (
     event: ReactPointerEvent<HTMLButtonElement>,
     axis: WorkspaceSplitAxis,
@@ -168,6 +171,8 @@ interface WorkspaceResizeHandlesProps {
 
 export function WorkspaceResizeHandles({
   activeResize,
+  disabled,
+  onNudge,
   onResizeStart,
   slots,
   t,
@@ -181,6 +186,13 @@ export function WorkspaceResizeHandles({
     return null;
   }
 
+  function handleKeyDown(event: ReactKeyboardEvent, axis: WorkspaceSplitAxis, splitIndex: number): void {
+    const [backKey, forwardKey] = axis === "vertical" ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
+    if (event.key !== backKey && event.key !== forwardKey) return;
+    event.preventDefault();
+    onNudge(axis, splitIndex, event.key === backKey ? -1 : 1);
+  }
+
   return (
     <>
       {verticalHandles.map((handle) => {
@@ -191,8 +203,11 @@ export function WorkspaceResizeHandles({
             key={`vertical-${handle.splitIndex}`}
             className="group/resize absolute z-[var(--layer-selection)] grid h-12 w-[var(--control-hit-size)] touch-none -translate-x-1/2 -translate-y-1/2 cursor-col-resize place-items-center bg-transparent focus-visible:outline-none"
             type="button"
+            aria-keyshortcuts="ArrowLeft ArrowRight"
             aria-label={t("workspaces.resizeColumns").replace("{index}", String(handle.splitIndex + 1))}
+            disabled={disabled}
             style={{ left: `${handle.x * 100}%`, top: `${handle.y * 100}%` }}
+            onKeyDown={(event) => handleKeyDown(event, "vertical", handle.splitIndex)}
             onPointerDown={(event) => onResizeStart(event, "vertical", handle.splitIndex)}
           >
             <span
@@ -215,11 +230,14 @@ export function WorkspaceResizeHandles({
             key={`horizontal-${handle.splitIndex}-${handleIndex}`}
             className="group/resize absolute z-[var(--layer-selection)] grid h-[var(--control-hit-size)] w-12 touch-none -translate-x-1/2 -translate-y-1/2 cursor-row-resize place-items-center bg-transparent focus-visible:outline-none"
             type="button"
+            aria-keyshortcuts="ArrowUp ArrowDown"
             aria-label={t("workspaces.resizeRows").replace("{index}", String(handle.splitIndex + 1))}
+            disabled={disabled}
             style={{
               left: `${handle.x * 100}%`,
               top: `${handle.y * 100}%`
             }}
+            onKeyDown={(event) => handleKeyDown(event, "horizontal", handle.splitIndex)}
             onPointerDown={(event) => onResizeStart(event, "horizontal", handle.splitIndex)}
           >
             <span

@@ -1,5 +1,4 @@
 mod app;
-mod bootstrap_settings;
 mod browser_action_effects;
 mod browser_operations;
 mod browser_runtime;
@@ -46,7 +45,6 @@ pub use app::{
     CHROMIUM_RUNTIME_CONTRACT_VERSION, WindowsChromiumHeldKeyContinuityInput,
     WindowsChromiumHeldKeyContinuityReceipt,
 };
-pub use bootstrap_settings::additional_browser_arguments;
 pub use chrome_profile_import_contract::{
     CHROME_PROFILE_IMPORT_CONTRACT_VERSION, CHROME_PROFILE_IMPORT_MAX_PLAINTEXT_BYTES,
     CHROME_PROFILE_IMPORT_MAX_PROTECTED_BYTES, ChromeProfileImportFreshVerificationReceipt,
@@ -126,8 +124,8 @@ pub use model::{
     MacroOverlaySettingsRecord, MacroOverlayStartSummaryRecord, MacroOverlayViewModelRecord,
     MacroPressInvocationRequest, MacroRepeat, MacroRunStatus, MacroRuntimeSettings,
     MacroSettingsRecord, MacroShortcutSourceScope, MacroStartAttemptDiagnosticRecord,
-    MacroStartRequest, MacroStepDefinition, MacroStepInputRecord, MacroTrigger,
-    MacroUpdateInputRecord, MacroUpdateRequest, ManagedShortcutPhaseReceiptRecord,
+    MacroStartRequest, MacroStepDefinition, MacroStepInputRecord, MacroToolButtonPositionRecord,
+    MacroTrigger, MacroUpdateInputRecord, MacroUpdateRequest, ManagedShortcutPhaseReceiptRecord,
     NativeWindowStateRecord, OperationCancelResultRecord, OperationCompletionPolicy,
     PerformanceTargetStatus, PortableDataRecord, PortableDataSelectionRecord,
     PortableExportResultRecord, PortableGameRecord, PortableGameWindowRecord,
@@ -145,22 +143,23 @@ pub use model::{
     RuntimeTabChromeItemRecord, RuntimeTabChromeProjectionRecord, RuntimeTabChromeReadyRecord,
     RuntimeTabDragSessionRecord, RuntimeTabIntentReceiptRecord, RuntimeTabIntentRecord,
     RuntimeTabMoveResultRecord, RuntimeTabMutationRequestRecord, RuntimeTabStatusIdentityRecord,
-    RuntimeWindowPersistenceBatchReceiptRecord, RuntimeWindowPersistenceReceiptRecord,
-    RuntimeWindowPreferencesRecord, RuntimeWindowProvisionReceiptRecord,
-    RuntimeWindowProvisionTargetRecord, RuntimeWindowStopRequestRecord,
-    RuntimeWindowTabSnapshotRecord, RuntimeWindowZoomNativeReceiptRecord,
-    RuntimeWindowZoomReceiptRecord, SessionCookieRecord, SessionTransferPayloadRecord,
-    StateCollection, StateGameRecord, StateGameWindowRecord, StateLaunchWorkspaceRecord,
-    StateMacroRecord, StateNormalizedRectRecord, StatePixelBoundsRecord, StateResolutionRecord,
-    StateRoleRecord, StateWebGraphicsRecord, StateWorkspaceSlotRecord,
-    SurfaceRecoveryAttemptRecord, SystemFontFamilyRecord, SystemRuntimeDiagnosticsRecord,
-    SystemRuntimeFailureRecord, SystemRuntimeInputFenceEventRecord, SystemRuntimeInputFenceRecord,
-    SystemRuntimeOperationCompletionScope, SystemRuntimeOperationStatus,
-    SystemRuntimeOperationSubsystem, SystemRuntimeOperationSummaryRecord, SystemWebViewIssueReason,
-    SystemWebViewProbeRecord, SystemWebViewRuntimeRegistrationRecord,
-    TrustedInputDiagnosticsRecord, TrustedInputSequenceFailureRecord,
-    TrustedInputTerminalEvidenceRecord, TrustedInputTraceStepRecord, WebGlCommandBatchingStatus,
-    WebGlExecutionPath, WindowsGraphicsEventCollectionRecord, WindowsGraphicsEventRecord,
+    RuntimeTopologySnapshotRecord, RuntimeWindowPersistenceBatchReceiptRecord,
+    RuntimeWindowPersistenceReceiptRecord, RuntimeWindowPreferencesRecord,
+    RuntimeWindowProvisionReceiptRecord, RuntimeWindowProvisionTargetRecord,
+    RuntimeWindowStopRequestRecord, RuntimeWindowTabSnapshotRecord,
+    RuntimeWindowZoomNativeReceiptRecord, RuntimeWindowZoomReceiptRecord, SessionCookieRecord,
+    SessionTransferPayloadRecord, StateCollection, StateGameRecord, StateGameWindowRecord,
+    StateLaunchWorkspaceRecord, StateMacroRecord, StateNormalizedRectRecord,
+    StatePixelBoundsRecord, StateResolutionRecord, StateRoleRecord, StateWebGraphicsRecord,
+    StateWorkspaceSlotRecord, SurfaceRecoveryAttemptRecord, SystemFontFamilyRecord,
+    SystemRuntimeDiagnosticsRecord, SystemRuntimeFailureRecord, SystemRuntimeInputFenceEventRecord,
+    SystemRuntimeInputFenceRecord, SystemRuntimeOperationCompletionScope,
+    SystemRuntimeOperationStatus, SystemRuntimeOperationSubsystem,
+    SystemRuntimeOperationSummaryRecord, SystemWebViewIssueReason, SystemWebViewProbeRecord,
+    SystemWebViewRuntimeRegistrationRecord, TrustedInputDiagnosticsRecord,
+    TrustedInputSequenceFailureRecord, TrustedInputTerminalEvidenceRecord,
+    TrustedInputTraceStepRecord, WebGlCommandBatchingStatus, WebGlExecutionPath,
+    WindowsGraphicsEventCollectionRecord, WindowsGraphicsEventRecord,
     WindowsRuntimeWindowPlacementEventRecord, WindowsRuntimeWindowPlacementReceiptRecord,
     WorkspaceAppearanceSettingsRecord, WorkspaceCreateInputRecord, WorkspaceCreateRequest,
     WorkspaceDividerDescriptor, WorkspaceDividerResizeInput, WorkspaceDividerResizeOutput,
@@ -174,16 +173,13 @@ pub use model::{
 };
 pub use portable::PORTABLE_SCHEMA_VERSION;
 pub use runtime_kernel::{
-    FocusPort, LaunchAttemptId, NativeRuntimeEvent, OperationId, RuntimeCommit,
-    RuntimeCommitStatus, RuntimeDesiredEffect, RuntimeIntent, RuntimeKernel,
-    RuntimeLaunchAdmission, RuntimeLaunchDisposition, RuntimeLiveTabRecord,
-    RuntimeLiveWindowRecord, RuntimeLogicalSurfaceRecord, RuntimeNativeProjection,
-    RuntimeNativeSurfaceFence, RuntimeNativeTabProjection, RuntimeOperationPhase,
+    LaunchAttemptId, NativeRuntimeEvent, OperationId, RuntimeCommit, RuntimeCommitStatus,
+    RuntimeDesiredEffect, RuntimeIntent, RuntimeKernel, RuntimeLiveTabRecord,
+    RuntimeLiveWindowRecord, RuntimeLogicalSurfaceRecord, RuntimeOperationPhase,
     RuntimeOperationRecord, RuntimeSnapshot, RuntimeSurfaceGeneration, RuntimeSurfaceLifecycle,
     RuntimeTabActivationRecord, RuntimeTabId, RuntimeTabTombstone, RuntimeTerminalEvent,
     RuntimeTopologyCommitInput, RuntimeWindowContextInitializeInput, RuntimeWindowGeneration,
-    RuntimeWindowPlacementCommitInput, RuntimeWindowTopologyCommit, SurfacePort, TabChromePort,
-    WindowPort, apply_runtime_native_projection,
+    RuntimeWindowPlacementCommitInput, RuntimeWindowTopologyCommit,
 };
 pub use session_migration::{
     RoleSessionMigrationEngine, RoleSessionMigrationImportBeginInput, RoleSessionMigrationOutcome,

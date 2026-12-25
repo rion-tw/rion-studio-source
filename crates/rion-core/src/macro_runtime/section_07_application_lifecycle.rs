@@ -82,6 +82,9 @@ impl MacroRuntime {
             }
             inner.input_recoveries.clear();
             inner.input_recovery_by_role.clear();
+            inner
+                .statuses
+                .retain(|_, status| status.state != "recovering");
             inner.recovering_role_ids.clear();
             inner.early_hold_releases.clear();
             inner.transferring_role_ids.clear();
@@ -91,6 +94,7 @@ impl MacroRuntime {
             )
         };
         self.shared.role_transfer_changed.notify_all();
+        self.emit_statuses();
         cancel_and_wait_all(&controls)?;
         self.shared
             .application_suspend_completed

@@ -35,6 +35,63 @@ impl AppCore {
             })))
     }
 
+    fn workspace_slot_load_is_pending(
+        &self,
+        tab_id: &str,
+        attempt_generation: &str,
+    ) -> CoreResult<bool> {
+        Ok(self
+            .workspace_slot_loads
+            .lock()
+            .map_err(|_| CoreError::Internal("slot load state poisoned".to_owned()))?
+            .values()
+            .any(|slot| {
+                slot.tab_id == tab_id
+                    && slot.attempt_generation == attempt_generation
+                    && slot.phase == "loading"
+            }))
+    }
+
+    /// A Workspace tab is Degraded while any slot load, Web surface, or Role
+    /// surface it owns still reports failure. Every recovery path asks here, so
+    /// one surface recovering cannot hide another that is still down.
+    fn workspace_tab_still_reports_failure(
+        &self,
+        runtime: &crate::model::BrowserRuntimeSnapshot,
+        tab_id: &str,
+        attempt_generation: &str,
+    ) -> CoreResult<bool> {
+        let slot_failed = self
+            .workspace_slot_loads
+            .lock()
+            .map_err(|_| CoreError::Internal("slot load state poisoned".to_owned()))?
+            .values()
+            .any(|slot| {
+                slot.tab_id == tab_id
+                    && slot.attempt_generation == attempt_generation
+                    && slot.phase == "failed"
+            });
+        let web_failed = self
+            .workspace_web_failures
+            .lock()
+            .map_err(|_| {
+                CoreError::Internal("workspace web failure state poisoned".to_owned())
+            })?
+            .get(tab_id)
+            .is_some_and(|(attempt, surfaces)| {
+                attempt == attempt_generation && !surfaces.is_empty()
+            });
+        let issues = self
+            .browser_runtime_issues
+            .read()
+            .map_err(|_| CoreError::Internal("role issues poisoned".to_owned()))?;
+        let role_failed = runtime
+            .roles
+            .iter()
+            .any(|role| role.owner.tab_id == tab_id && issues.contains_key(&role.role_id));
+        Ok(slot_failed || web_failed || role_failed)
+    }
+
     fn report_workspace_slot_load(
         &self,
         mut record: crate::model::WorkspaceSlotLoadRecord,
@@ -121,6 +178,18 @@ impl AppCore {
                 .remove(&record.surface_id);
             self.macro_runtime
                 .allow_role_after_launch(&record.surface_id);
+        } else if record.phase == "ready" {
+            if let Some((attempt, surfaces)) = self
+                .workspace_web_failures
+                .lock()
+                .map_err(|_| {
+                    CoreError::Internal("workspace web failure state poisoned".to_owned())
+                })?
+                .get_mut(&record.tab_id)
+                && *attempt == record.attempt_generation
+            {
+                surfaces.remove(&record.surface_id);
+            }
         } else if record.owner_generation > 0 && record.phase == "failed" {
             self.browser_runtime_issues
                 .write()
@@ -133,31 +202,24 @@ impl AppCore {
         let snapshot = self.browser_runtime.snapshot()?;
         if let Some(activation) = snapshot.tab_activations.get(&record.tab_id) {
             use crate::model::RuntimeTabActivationPhaseRecord as Phase;
-            if matches!(activation.phase, Phase::Ready | Phase::Degraded) {
-                let loads = self
-                    .workspace_slot_loads
-                    .lock()
-                    .map_err(|_| CoreError::Internal("slot load state poisoned".to_owned()))?;
-                let failed = loads
-                    .values()
-                    .any(|slot| slot.tab_id == record.tab_id && slot.phase == "failed");
-                let pending = loads
-                    .values()
-                    .any(|slot| slot.tab_id == record.tab_id && slot.phase == "loading");
-                drop(loads);
-                if !pending {
-                    self.apply_runtime_intent(crate::RuntimeIntent::SetTabActivationPhase {
-                        activation_attempt_id: activation.attempt_id.clone(),
-                        operation_id: format!("slot-load:{}:{}", record.load_id, record.revision),
-                        phase: if failed {
-                            Phase::Degraded
-                        } else {
-                            Phase::Ready
-                        },
-                        tab_id: crate::RuntimeTabId::new(record.tab_id.clone())
-                            .map_err(CoreError::InvalidInput)?,
-                    })?;
-                }
+            if matches!(activation.phase, Phase::Ready | Phase::Degraded)
+                && !self.workspace_slot_load_is_pending(&record.tab_id, &record.attempt_generation)?
+            {
+                self.apply_runtime_intent(crate::RuntimeIntent::SetTabActivationPhase {
+                    activation_attempt_id: activation.attempt_id.clone(),
+                    operation_id: format!("slot-load:{}:{}", record.load_id, record.revision),
+                    phase: if self.workspace_tab_still_reports_failure(
+                        &snapshot.browser_runtime,
+                        &record.tab_id,
+                        &record.attempt_generation,
+                    )? {
+                        Phase::Degraded
+                    } else {
+                        Phase::Ready
+                    },
+                    tab_id: crate::RuntimeTabId::new(record.tab_id.clone())
+                        .map_err(CoreError::InvalidInput)?,
+                })?;
             }
         }
         Ok(Some(record))

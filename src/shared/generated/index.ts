@@ -205,6 +205,7 @@ export type { GlobalWebProfilePathsRecord } from "./GlobalWebProfilePathsRecord"
 export type { GlobalWebProfileClearReceiptRecord } from "./GlobalWebProfileClearReceiptRecord";
 export type { RuntimeWindowPersistenceReceiptRecord } from "./RuntimeWindowPersistenceReceiptRecord";
 export type { RuntimeWindowPersistenceBatchReceiptRecord } from "./RuntimeWindowPersistenceBatchReceiptRecord";
+export type { RuntimeTopologySnapshotRecord } from "./RuntimeTopologySnapshotRecord";
 export type { RuntimeWindowTabSnapshotRecord } from "./RuntimeWindowTabSnapshotRecord";
 export type { PerformanceTargetStatus } from "./PerformanceTargetStatus";
 export type { WebGlCommandBatchingStatus } from "./WebGlCommandBatchingStatus";
@@ -254,6 +255,7 @@ export type { MacroExecutionMode } from "./MacroExecutionMode";
 export type { MacroStartRequest } from "./MacroStartRequest";
 export type { MacroStepDefinition } from "./MacroStepDefinition";
 export type { MacroStepInputRecord } from "./MacroStepInputRecord";
+export type { MacroToolButtonPositionRecord } from "./MacroToolButtonPositionRecord";
 export type { MacroTrigger } from "./MacroTrigger";
 export type { MacroUpdateInputRecord } from "./MacroUpdateInputRecord";
 export type { MacroUpdateRequest } from "./MacroUpdateRequest";

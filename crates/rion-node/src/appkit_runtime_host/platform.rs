@@ -101,6 +101,22 @@ pub(super) fn remove_projected_tab(
 }
 
 #[cfg(target_os = "macos")]
+pub(super) fn update_tab_metadata(controller: NonNull<c_void>, metadata_json: &CStr) -> Result<()> {
+    // SAFETY: the exact controller and JSON remain live through this
+    // synchronous main-thread call.
+    unsafe { rion_appkit::runtime_tabs_update_metadata(controller, metadata_json) }
+        .map_err(native_controller_error)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn update_tab_metadata(
+    _controller: NonNull<c_void>,
+    _metadata_json: &CStr,
+) -> Result<()> {
+    Err(appkit_platform_unavailable())
+}
+
+#[cfg(target_os = "macos")]
 pub(super) fn commit_projected_tabs(
     controller: NonNull<c_void>,
     order_json: &CStr,

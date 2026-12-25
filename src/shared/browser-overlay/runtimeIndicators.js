@@ -24,8 +24,7 @@
     ["z-index", "2147483647"]
   ];
   let host;
-  let stack;
-  let resizeIndicator;
+  let root;
   let zoomIndicator;
   let zoomTimer;
 
@@ -36,44 +35,30 @@
       for (const [property, value] of hostStyleEntries) {
         host.style.setProperty(property, value, "important");
       }
-      const root = host.attachShadow({ mode: "open" });
+      root = host.attachShadow({ mode: "open" });
       const style = document.createElement("style");
       style.textContent = indicatorCss;
-      stack = document.createElement("div");
-      stack.className = "stack";
-      root.append(style, stack);
+      root.append(style);
     }
     if (!host.isConnected) {
       (document.body || document.documentElement)?.append(host);
     }
-    return stack;
+    return root;
   }
 
-  function ensureIndicator(kind) {
-    const current = kind === "resize" ? resizeIndicator : zoomIndicator;
-    if (current?.isConnected) return current;
-    const element = document.createElement("div");
-    element.className = "indicator";
-    element.dataset.kind = kind;
-    element.setAttribute("role", "status");
-    element.setAttribute("aria-live", "polite");
-    ensureHost()?.append(element);
-    if (kind === "resize") resizeIndicator = element;
-    else zoomIndicator = element;
-    return element;
-  }
-
-  function showWorkspaceResizeIndicator(payload) {
-    if (payload?.type === "hide") {
-      resizeIndicator?.remove();
-      resizeIndicator = undefined;
-      return;
-    }
-    ensureIndicator("resize").textContent = String(payload?.label || "");
+  function ensureZoomIndicator() {
+    if (zoomIndicator?.isConnected) return zoomIndicator;
+    zoomIndicator = document.createElement("div");
+    zoomIndicator.className = "indicator";
+    zoomIndicator.dataset.kind = "zoom";
+    zoomIndicator.setAttribute("role", "status");
+    zoomIndicator.setAttribute("aria-live", "polite");
+    ensureHost().append(zoomIndicator);
+    return zoomIndicator;
   }
 
   function showZoomIndicator(label) {
-    const element = ensureIndicator("zoom");
+    const element = ensureZoomIndicator();
     element.textContent = String(label || "");
     clearTimeout(zoomTimer);
     // event-topology: presentation
@@ -85,6 +70,5 @@
 
   const controller = Object.freeze({ version });
   globalThis.__rionStudioRuntimeIndicators = controller;
-  globalThis.__rionStudioWorkspaceResizeIndicator = showWorkspaceResizeIndicator;
   globalThis.__rionStudioZoomIndicator = showZoomIndicator;
 })();

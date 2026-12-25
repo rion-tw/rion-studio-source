@@ -61,6 +61,8 @@ interface GlobalWebSessionRecord {
   readonly pathKey: string;
   readonly surfaces: Map<string, ChromiumGlobalWebSurfaceLease>;
   releasePromise: Promise<boolean> | null;
+  /** The last lease whose native flush is pending. */
+  releasing: ChromiumGlobalWebSurfaceLease | null;
 }
 
 function registryError(code: string, message: string): never {
@@ -187,7 +189,10 @@ export class ChromiumGlobalWebSessionRegistry {
       );
     }
     const record = this.#ensureRecord(profile);
-    if (record.releasePromise) {
+    // A new surface joins the session while the last one flushes, so ownership
+    // is retained instead of failing a launch that overlaps a close.
+    if (record.releasePromise && (
+      !record.releasing || record.releasing.surfaceId === surfaceId)) {
       registryError(
         "ELECTRON_GLOBAL_WEB_SESSION_RELEASING",
         "The global Web session is awaiting its exact native storage flush."
@@ -227,7 +232,11 @@ export class ChromiumGlobalWebSessionRegistry {
         message: "The global Web surface-session lease is no longer current."
       }));
     }
-    if (record.releasePromise) return record.releasePromise;
+    if (record.releasePromise) {
+      if (record.releasing === lease) return record.releasePromise;
+      const release = () => this.releaseSurface(lease);
+      return record.releasePromise.then(release, release);
+    }
     if (record.surfaces.size > 1) {
       record.surfaces.delete(lease.surfaceId);
       this.#retiredSurfaceLeases.add(lease);
@@ -388,7 +397,8 @@ export class ChromiumGlobalWebSessionRegistry {
       ownershipLease,
       pathKey,
       surfaces: new Map(),
-      releasePromise: null
+      releasePromise: null,
+      releasing: null
     };
     this.#record = record;
     return record;
@@ -398,13 +408,21 @@ export class ChromiumGlobalWebSessionRegistry {
     record: GlobalWebSessionRecord,
     lease: ChromiumGlobalWebSurfaceLease
   ): Promise<boolean> {
+    record.releasing = lease;
     record.releasePromise = this.#flush(record).then(() => {
-      this.#releaseOwnership(record);
+      const joined = [...record.surfaces.values()].some((surface) => surface !== lease);
+      if (!joined) this.#releaseOwnership(record);
       record.surfaces.delete(lease.surfaceId);
       this.#retiredSurfaceLeases.add(lease);
+      if (joined) {
+        record.releasePromise = null;
+        record.releasing = null;
+        return false;
+      }
       if (this.#record === record) this.#record = null;
       return true;
     }).catch((error: unknown) => {
+      record.releasing = null;
       record.releasePromise = null;
       throw error;
     });

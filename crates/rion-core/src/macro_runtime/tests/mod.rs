@@ -17,3 +17,5 @@ include!("behavior_14_held_key_endurance.rs");
 include!("behavior_15_cancellation_handoff.rs");
 include!("behavior_16_call_chain_regressions.rs");
 include!("behavior_17_reload_replaced_recovery.rs");
+include!("behavior_18_input_sequence_admission.rs");
+include!("behavior_19_status_lifecycle.rs");

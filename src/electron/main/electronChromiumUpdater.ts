@@ -262,16 +262,15 @@ export class ElectronChromiumUpdater {
     try {
       await this.#input.drainShellAndCore();
     } catch {
-      try {
-        await this.#binding.failUpdateInstallAfterDrainInternal(
-          attempt.attemptId,
-          "UPDATE_INSTALL_DRAIN_FAILED"
-        ).catch((error: unknown) => {
-          throw this.#nativeCommandError(error);
-        });
-      } finally {
-        await this.#input.restartAfterFailedDrain("drain");
-      }
+      // The failed drain is already terminating this process on another lane, so
+      // the restart must be scheduled before the first asynchronous native call.
+      await this.#input.restartAfterFailedDrain("drain");
+      await this.#binding.failUpdateInstallAfterDrainInternal(
+        attempt.attemptId,
+        "UPDATE_INSTALL_DRAIN_FAILED"
+      ).catch((error: unknown) => {
+        throw this.#nativeCommandError(error);
+      });
       throw new RionBridgeError({
         code: "UPDATE_INSTALL_DRAIN_FAILED",
         message: "The shell or Core drain did not reach a successful terminal receipt."

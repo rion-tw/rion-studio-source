@@ -41,7 +41,7 @@ fn prepare_downloaded(
     let base = root.join("extensions");
     std::fs::create_dir_all(&base)?;
     let directory = tempfile::Builder::new()
-        .prefix("staging-")
+        .prefix(&rion_platform::claim_staging_prefix(&base, "staging-"))
         .tempdir_in(base)?;
     let (manifest, sha256, metadata) = package::unpack(bytes, id, directory.path(), cancelled)?;
     let mut permissions: Vec<String> = [
@@ -101,7 +101,18 @@ pub(crate) fn managed_package_directory(
     directory: &str,
 ) -> Result<std::path::PathBuf> {
     let managed_root = std::fs::canonicalize(user_data_dir.join("extensions"))?;
-    let directory = std::fs::canonicalize(directory)?;
+    let directory = std::path::Path::new(directory);
+    let directory = match std::fs::canonicalize(directory) {
+        // An already deleted package still has a provable place, so an
+        // interrupted removal can finish.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let (Some(parent), Some(name)) = (directory.parent(), directory.file_name()) else {
+                return Err(error.into());
+            };
+            std::fs::canonicalize(parent)?.join(name)
+        }
+        canonical => canonical?,
+    };
     if directory.parent() != Some(managed_root.as_path()) {
         return Err(ExtensionPackageError::PackageInvalid);
     }

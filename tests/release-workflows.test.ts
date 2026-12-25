@@ -100,7 +100,7 @@ describe("desktop shell migration workflows", () => {
     expect(rendererAssets).toContain("pnpm install --frozen-lockfile");
     expect(rendererAssets).toContain("pnpm run build:renderer");
     expect(rendererAssets).toContain(
-      "name: renderer-assets-${{ github.run_id }}-${{ github.run_attempt }}"
+      "name: renderer-assets-${{ github.run_id }}\n"
     );
     expect(rendererAssets).toContain("path: out/renderer");
     expect(rendererAssets).not.toContain("needs:");
@@ -109,7 +109,7 @@ describe("desktop shell migration workflows", () => {
     expect(platformChecks).toContain("pnpm run test:rust");
     expect(platformChecks).toContain("actions/download-artifact@");
     expect(platformChecks).toContain(
-      "name: renderer-assets-${{ github.run_id }}-${{ github.run_attempt }}"
+      "name: renderer-assets-${{ github.run_id }}\n"
     );
     expect(platformChecks).not.toContain("pnpm run build:renderer");
     expect(platformChecks).toContain(
@@ -805,9 +805,8 @@ describe("desktop shell migration workflows", () => {
       .toHaveLength(2);
     expect(workflow).toContain("if: always()");
     expect(workflow).not.toContain("continue-on-error: true");
-    expect(runner).toContain(
-      "if (blocked || (result.code !== 0 && !forcedTermination))"
-    );
+    // tests/desktop-e2e-phase-outcome.test.ts covers the verdict itself.
+    expect(runner).toContain("if (outcome.failure) throw outcome.failure;");
     expect(runner).not.toContain("clean-shutdown.json");
     expect(wdio).toContain("connectionRetryCount: 0");
   });

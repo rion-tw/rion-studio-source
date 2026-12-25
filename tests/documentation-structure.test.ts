@@ -55,6 +55,21 @@ describe("documentation structure", () => {
     expect(failures.join("\n")).toContain("missing active document docs/unlisted.md");
   });
 
+  it("rejects a documented command or context file that names a deleted path", async () => {
+    const root = await documentationFixture();
+    await writeFile(resolve(root, "docs/guide.md"),
+      "# Guide\n\n```bash\npnpm exec vitest run tests/retired.test.ts \\\n  tests/also-retired.test.ts\n```\n");
+    await writeFile(resolve(root, ".agents/context/topic.md"),
+      "# Topic\n\nSee `scripts/retired.mjs` and [the guide](../../docs/retired.md).\n");
+    const failures = await validateDocumentation(root);
+    expect(failures).toEqual(expect.arrayContaining([
+      "docs/guide.md: missing repository reference tests/retired.test.ts",
+      "docs/guide.md: missing repository reference tests/also-retired.test.ts",
+      ".agents/context/topic.md: missing repository reference scripts/retired.mjs",
+      ".agents/context/topic.md: broken link ../../docs/retired.md"
+    ]));
+  });
+
   it("rejects non-English active engineering documentation", async () => {
     const root = await documentationFixture();
     await writeFile(resolve(root, "docs/guide.md"), "# Guide\n\n中文內容\n");

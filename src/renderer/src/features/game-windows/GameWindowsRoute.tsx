@@ -31,34 +31,29 @@ import { Button } from "../../components/ui/button";
 import {
   ContextMenu,
   ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuRadioGroup,
-  ContextMenuRadioItem,
-  ContextMenuSub,
-  ContextMenuSubContent,
-  ContextMenuSubTrigger,
   ContextMenuTrigger
 } from "../../components/ui/context-menu";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger
 } from "../../components/ui/dropdown-menu";
 import { PageFrame, PageHeader, Surface } from "../../components/ui/patterns";
 import { useBusyIds } from "../../hooks/useBusyIds";
 import { useListSelection } from "../../hooks/useListSelection";
+import { handleSystemRuntimeReceipt } from "../../app/systemRuntimeReceipt";
 import type { Translator } from "../../i18n";
 import { cn } from "../../lib/utils";
+import { contextMenuParts, dropdownMenuParts, MenuActionItems, type MenuParts } from "./menuParts";
 import { RenameGameWindowDialog } from "./RenameGameWindowDialog";
 
 const windowBusyKey = (windowId: string): string => `window:${windowId}`;
 const newWindowBusyKey = "window:new";
+
+// Windows reports a failed hide in the receipt instead of rejecting the call.
+async function hideGameWindow(windowId: string): Promise<void> {
+  handleSystemRuntimeReceipt(await window.rionStudio.hideGameWindow(windowId));
+}
 
 type GameWindowListSortKey = "name" | "status" | "display" | "mode" | "active" | "tabs";
 type GameWindowListSortDirection = "asc" | "desc";
@@ -189,10 +184,9 @@ export default function GameWindowsRoute({
   // Stopping only acts on an open runtime window; Electron reports a window that
   // is not open as already stopped, so only open windows with tabs count.
   const selectedStoppableWindows = selectedLiveWindows.filter((gameWindow) => gameWindow.tabs.length > 0);
-  const isSelectionBusy = selectedGameWindows.some((gameWindow) =>
-    busyIds.has(windowBusyKey(gameWindow.id))
-      || stateByWindowId.get(gameWindow.id)?.kind === "restoring"
-  );
+  const isWindowBusy = (windowId: string): boolean =>
+    busyIds.has(windowBusyKey(windowId)) || stateByWindowId.get(windowId)?.kind === "restoring";
+  const isSelectionBusy = selectedGameWindows.some((gameWindow) => isWindowBusy(gameWindow.id));
   const primaryDisplay = displays.find((display) => display.isPrimary) ?? displays[0];
 
   async function run(ids: Iterable<string>, action: () => Promise<unknown>): Promise<boolean> {
@@ -218,9 +212,12 @@ export default function GameWindowsRoute({
   ): Promise<boolean> => run(
     windows.map((gameWindow) => windowBusyKey(gameWindow.id)),
     async () => {
+      // One window that fails must not leave the rest of the selection untouched.
+      const errors: unknown[] = [];
       for (const gameWindow of windows) {
-        await action(gameWindow);
+        await action(gameWindow).catch((error: unknown) => errors.push(error));
       }
+      if (errors.length > 0) throw errors[0];
     }
   );
 
@@ -290,6 +287,65 @@ export default function GameWindowsRoute({
     }
   }
 
+  function renderMenuItems(gameWindow: GameWindow, parts: MenuParts): JSX.Element {
+    const isBusy = isWindowBusy(gameWindow.id);
+    const isLive = liveWindowById.has(gameWindow.id);
+    return (
+      <>
+        <parts.Sub>
+          <parts.SubTrigger disabled={isBusy}>
+            <Monitor aria-hidden="true" className="shrink-0" size={14} />
+            {t("gameWindows.targetDisplay")}
+          </parts.SubTrigger>
+          <parts.SubContent>
+            <parts.RadioGroup
+              value={displayById.has(gameWindow.targetDisplay.id) ? String(gameWindow.targetDisplay.id) : ""}
+              onValueChange={(value) => changeDisplay(gameWindow, value)}
+            >
+              {displays.map((candidate) => (
+                <parts.RadioItem key={candidate.id} value={String(candidate.id)}>
+                  {candidate.label}{candidate.isPrimary ? ` · ${t("gameWindows.primaryDisplay")}` : ""}
+                </parts.RadioItem>
+              ))}
+            </parts.RadioGroup>
+          </parts.SubContent>
+        </parts.Sub>
+        <MenuActionItems
+          parts={parts}
+          actions={[
+            {
+              Icon: Pencil,
+              id: "rename",
+              isDisabled: isBusy,
+              label: t("gameWindows.rename"),
+              onSelect: () => setRenameTarget(gameWindow)
+            },
+            {
+              id: "hide",
+              isDisabled: isBusy || !isLive,
+              label: t("gameWindows.hide"),
+              onSelect: () => void runWindow(gameWindow.id, () => hideGameWindow(gameWindow.id))
+            },
+            {
+              id: "stopAll",
+              isDisabled: isBusy || !isLive || gameWindow.tabs.length === 0,
+              label: t("gameWindows.stopAll"),
+              onSelect: () => void runWindow(gameWindow.id, () => window.rionStudio.stopGameWindow(gameWindow.id))
+            },
+            {
+              Icon: Trash2,
+              id: "delete",
+              isDestructive: true,
+              isDisabled: isBusy,
+              label: t("gameWindows.delete"),
+              onSelect: () => void remove(gameWindow)
+            }
+          ]}
+        />
+      </>
+    );
+  }
+
   return (
     <PageFrame containerRef={pageRef} {...selection.collectionProps}>
       <PageHeader
@@ -333,7 +389,7 @@ export default function GameWindowsRoute({
                 variant="ghost"
                 onClick={() => void runWindows(
                   selectedLiveWindows,
-                  (gameWindow) => window.rionStudio.hideGameWindow(gameWindow.id)
+                  (gameWindow) => hideGameWindow(gameWindow.id)
                 )}
               >
                 <EyeOff size={14} />
@@ -428,10 +484,8 @@ export default function GameWindowsRoute({
                 <tbody className="divide-y divide-border/45 text-body">
                   {sortedGameWindows.map((gameWindow) => {
                     const state = stateByWindowId.get(gameWindow.id)!;
-                    const windowIsBusy = busyIds.has(windowBusyKey(gameWindow.id)) || state.kind === "restoring";
-                    const liveWindow = liveWindowById.get(gameWindow.id);
+                    const windowIsBusy = isWindowBusy(gameWindow.id);
                     const activeTab = gameWindow.tabs.find((tab) => tab.id === gameWindow.activeTabId);
-                    const display = displayById.get(gameWindow.targetDisplay.id);
                     const displayLabel = getGameWindowDisplayLabel(gameWindow, displayById, t);
                     const presentation = presentationByWindowId.get(gameWindow.id)!;
                     return (
@@ -502,44 +556,7 @@ export default function GameWindowsRoute({
                                 </Button>
                               </DropdownMenuTrigger>
                               <DropdownMenuContent align="end">
-                                <DropdownMenuSub>
-                                  <DropdownMenuSubTrigger disabled={windowIsBusy}>
-                                    <Monitor aria-hidden="true" className="shrink-0" size={14} />
-                                    {t("gameWindows.targetDisplay")}
-                                  </DropdownMenuSubTrigger>
-                                  <DropdownMenuSubContent>
-                                    <DropdownMenuRadioGroup
-                                      value={display ? String(display.id) : ""}
-                                      onValueChange={(value) => changeDisplay(gameWindow, value)}
-                                    >
-                                      {displays.map((candidate) => (
-                                        <DropdownMenuRadioItem key={candidate.id} value={String(candidate.id)}>
-                                          {candidate.label}{candidate.isPrimary ? ` · ${t("gameWindows.primaryDisplay")}` : ""}
-                                        </DropdownMenuRadioItem>
-                                      ))}
-                                    </DropdownMenuRadioGroup>
-                                  </DropdownMenuSubContent>
-                                </DropdownMenuSub>
-                                <DropdownMenuItem disabled={windowIsBusy} onSelect={() => setRenameTarget(gameWindow)}>
-                                  <Pencil className="mr-2" size={14} />
-                                  {t("gameWindows.rename")}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  disabled={windowIsBusy || !liveWindow}
-                                  onSelect={() => void runWindow(gameWindow.id, () => window.rionStudio.hideGameWindow(gameWindow.id))}
-                                >
-                                  {t("gameWindows.hide")}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  disabled={windowIsBusy || !liveWindow || gameWindow.tabs.length === 0}
-                                  onSelect={() => void runWindow(gameWindow.id, () => window.rionStudio.stopGameWindow(gameWindow.id))}
-                                >
-                                  {t("gameWindows.stopAll")}
-                                </DropdownMenuItem>
-                                <DropdownMenuItem className="text-destructive" disabled={windowIsBusy} onSelect={() => void remove(gameWindow)}>
-                                  <Trash2 className="mr-2" size={14} />
-                                  {t("gameWindows.delete")}
-                                </DropdownMenuItem>
+                                {renderMenuItems(gameWindow, dropdownMenuParts)}
                               </DropdownMenuContent>
                             </DropdownMenu>
                           </div>
@@ -547,44 +564,7 @@ export default function GameWindowsRoute({
                           </tr>
                         </ContextMenuTrigger>
                         <ContextMenuContent className="min-w-44">
-                          <ContextMenuSub>
-                            <ContextMenuSubTrigger disabled={windowIsBusy}>
-                              <Monitor aria-hidden="true" className="shrink-0" size={14} />
-                              {t("gameWindows.targetDisplay")}
-                            </ContextMenuSubTrigger>
-                            <ContextMenuSubContent>
-                              <ContextMenuRadioGroup
-                                value={display ? String(display.id) : ""}
-                                onValueChange={(value) => changeDisplay(gameWindow, value)}
-                              >
-                                {displays.map((candidate) => (
-                                  <ContextMenuRadioItem key={candidate.id} value={String(candidate.id)}>
-                                    {candidate.label}{candidate.isPrimary ? ` · ${t("gameWindows.primaryDisplay")}` : ""}
-                                  </ContextMenuRadioItem>
-                                ))}
-                              </ContextMenuRadioGroup>
-                            </ContextMenuSubContent>
-                          </ContextMenuSub>
-                          <ContextMenuItem className="gap-2" disabled={windowIsBusy} onSelect={() => setRenameTarget(gameWindow)}>
-                            <Pencil size={14} />
-                            {t("gameWindows.rename")}
-                          </ContextMenuItem>
-                          <ContextMenuItem
-                            disabled={windowIsBusy || !liveWindow}
-                            onSelect={() => void runWindow(gameWindow.id, () => window.rionStudio.hideGameWindow(gameWindow.id))}
-                          >
-                            {t("gameWindows.hide")}
-                          </ContextMenuItem>
-                          <ContextMenuItem
-                            disabled={windowIsBusy || !liveWindow || gameWindow.tabs.length === 0}
-                            onSelect={() => void runWindow(gameWindow.id, () => window.rionStudio.stopGameWindow(gameWindow.id))}
-                          >
-                            {t("gameWindows.stopAll")}
-                          </ContextMenuItem>
-                          <ContextMenuItem className="gap-2 text-destructive" disabled={windowIsBusy} onSelect={() => void remove(gameWindow)}>
-                            <Trash2 size={14} />
-                            {t("gameWindows.delete")}
-                          </ContextMenuItem>
+                          {renderMenuItems(gameWindow, contextMenuParts)}
                         </ContextMenuContent>
                       </ContextMenu>
                     );

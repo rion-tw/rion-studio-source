@@ -20,6 +20,7 @@ import {
   submitEditor,
   waitForRoute
 } from "../support/ui";
+import { exerciseMacroToolButtonDrag } from "./chromium-macro-tool-button-drag";
 
 // [journey:CHROMIUM-MACOS-APPKIT-MACRO-NATIVE-EFFECT-018]
 // [journey:CHROMIUM-WINDOWS-MACRO-NATIVE-EFFECT-018]
@@ -323,5 +324,6 @@ describe("Chromium Macro native-effect exact replacement", () => {
     const macro = await createNativeEffectMacro(role);
     await ensureRoleAvailableThroughVisibleUi(role);
     await startObserveAndStopThroughVisibleUi(macro, role);
+    await exerciseMacroToolButtonDrag(role);
   });
 });

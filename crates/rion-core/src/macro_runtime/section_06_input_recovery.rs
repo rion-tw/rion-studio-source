@@ -291,13 +291,16 @@ impl MacroRuntime {
         Ok(removed)
     }
 
-    fn cancel_input_restarts_for_macros(&self, macro_ids: &HashSet<String>) -> CoreResult<bool> {
+    fn cancel_input_restarts(
+        &self,
+        cancels: impl Fn(&MacroRestartIntent) -> bool,
+    ) -> CoreResult<bool> {
         let mut inner = self
             .shared
             .inner
             .lock()
             .map_err(|_| CoreError::Internal("macro runtime lock poisoned".to_owned()))?;
-        let changed = cancel_recovery_intents_for_macros(&mut inner, macro_ids);
+        let changed = cancel_recovery_intents(&mut inner, cancels);
         drop(inner);
         if changed {
             self.emit_statuses();
@@ -493,28 +496,58 @@ fn install_recovering_statuses(
     }
 }
 
-fn cancel_recovery_intents_for_macros(inner: &mut Inner, macro_ids: &HashSet<String>) -> bool {
-    let mut changed = false;
-    let mut affected_recoveries = HashSet::new();
+/// Drops the restart intents a user stop or Macro mutation cancels, without
+/// ending the recovery of the Roles themselves.
+fn cancel_recovery_intents(
+    inner: &mut Inner,
+    cancels: impl Fn(&MacroRestartIntent) -> bool,
+) -> bool {
+    let mut cancelled = HashMap::<u64, Vec<String>>::new();
     for (recovery_id, recovery) in &mut inner.input_recoveries {
-        let before = recovery.intents.len();
-        recovery
-            .intents
-            .retain(|intent| !macro_ids.contains(&intent.macro_id));
-        if recovery.intents.len() != before {
-            changed = true;
-            affected_recoveries.insert(recovery_id.clone());
-        }
-    }
-    if changed {
-        inner.statuses.retain(|key, status| {
-            !affected_recoveries
-                .iter()
-                .any(|recovery_id| key.starts_with(&recovery_status_prefix(recovery_id)))
-                || !macro_ids.contains(&status.macro_id)
+        recovery.intents.retain(|intent| {
+            let cancel = cancels(intent);
+            if cancel {
+                cancelled
+                    .entry(intent.sequence)
+                    .or_default()
+                    .push(recovery_id.clone());
+            }
+            !cancel
         });
     }
-    changed
+    for (sequence, recovery_ids) in &cancelled {
+        for recovery_id in recovery_ids {
+            let prefix = format!("{}{sequence}|", recovery_status_prefix(recovery_id));
+            inner.statuses.retain(|key, _| !key.starts_with(&prefix));
+        }
+    }
+    // A member that already resumed only waited for the group it just left.
+    for recovery_id in cancelled
+        .values()
+        .filter(|recovery_ids| recovery_ids.len() > 1)
+        .flatten()
+    {
+        if !recovery_awaits_group_member(inner, recovery_id) {
+            release_resumed_recovery(inner, recovery_id);
+        }
+    }
+    !cancelled.is_empty()
+}
+
+/// Whether a member that has not resumed yet still shares a restart intent.
+fn recovery_awaits_group_member(inner: &Inner, recovery_id: &str) -> bool {
+    let Some(recovery) = inner.input_recoveries.get(recovery_id) else {
+        return false;
+    };
+    inner.input_recoveries.values().any(|member| {
+        inner.quiesced_role_ids.contains(&member.role_id)
+            && member.intents.iter().any(|intent| {
+                recovery
+                    .intents
+                    .iter()
+                    .any(|candidate| candidate.sequence == intent.sequence)
+            })
+    })
 }
 
 fn cancel_recovery_for_role(inner: &mut Inner, role_id: &str) -> bool {
@@ -549,22 +582,35 @@ fn release_resumed_recovery_siblings(inner: &mut Inner, ended: &MacroInputRecove
         .input_recoveries
         .iter()
         .filter(|(_, recovery)| {
-            !inner.quiesced_role_ids.contains(&recovery.role_id)
-                && recovery
-                    .intents
-                    .iter()
-                    .any(|intent| sequences.contains(&intent.sequence))
+            recovery
+                .intents
+                .iter()
+                .any(|intent| sequences.contains(&intent.sequence))
         })
-        .map(|(recovery_id, recovery)| (recovery_id.clone(), recovery.role_id.clone()))
+        .map(|(recovery_id, _)| recovery_id.clone())
         .collect::<Vec<_>>();
-    for (recovery_id, role_id) in siblings {
-        inner.input_recoveries.remove(&recovery_id);
-        if inner.input_recovery_by_role.get(&role_id) == Some(&recovery_id) {
-            inner.input_recovery_by_role.remove(&role_id);
-            inner.recovering_role_ids.remove(&role_id);
-        }
-        remove_recovery_statuses(inner, &recovery_id);
+    for recovery_id in siblings {
+        release_resumed_recovery(inner, &recovery_id);
     }
+}
+
+/// Ends a recovery whose Role already accepts input again. A Role that is
+/// still quiesced finishes through its own completion instead.
+fn release_resumed_recovery(inner: &mut Inner, recovery_id: &str) {
+    let Some(role_id) = inner
+        .input_recoveries
+        .get(recovery_id)
+        .map(|recovery| recovery.role_id.clone())
+        .filter(|role_id| !inner.quiesced_role_ids.contains(role_id))
+    else {
+        return;
+    };
+    inner.input_recoveries.remove(recovery_id);
+    if inner.input_recovery_by_role.get(&role_id).map(String::as_str) == Some(recovery_id) {
+        inner.input_recovery_by_role.remove(&role_id);
+        inner.recovering_role_ids.remove(&role_id);
+    }
+    remove_recovery_statuses(inner, recovery_id);
 }
 
 fn remove_recovery_statuses(inner: &mut Inner, recovery_id: &str) {

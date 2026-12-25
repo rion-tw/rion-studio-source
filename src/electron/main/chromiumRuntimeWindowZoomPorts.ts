@@ -14,9 +14,16 @@ export interface ChromiumRuntimePopupZoomTransaction {
   rollback: () => void;
 }
 
+export interface ChromiumRuntimePopupZoomOwner {
+  readonly ownerKind: "role" | "globalWeb";
+  readonly ownerId: string;
+  readonly nativeGeneration: number;
+}
+
 /** Typed port owned by the controlled popup lifecycle coordinator. */
 export interface ChromiumRuntimePopupZoomPort {
   prepareWindowZoomTransaction: (
     input: ChromiumRuntimePopupZoomInput
   ) => Promise<ChromiumRuntimePopupZoomTransaction>;
+  followOwnerZoom?: (owner: ChromiumRuntimePopupZoomOwner) => void;
 }

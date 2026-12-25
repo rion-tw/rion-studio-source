@@ -378,15 +378,14 @@ fn multi_role_key_sequence_fences_transfer_for_every_target_role() {
         .map(|action| action.role_id.as_str())
         .collect::<HashSet<_>>() == HashSet::from(["r1", "r2"]));
 
-    let sequence_locks = input_sequence_role_locks(
-        &runtime.shared,
-        &["r1".to_owned(), "r2".to_owned()],
-    )
-    .unwrap();
-    assert!(sequence_locks.iter().all(|lock| matches!(
-        lock.try_lock(),
-        Err(std::sync::TryLockError::WouldBlock)
-    )));
+    assert!(["r1", "r2"].iter().all(|role_id| {
+        keyed_lock(&runtime.shared.input_sequence_role_locks, role_id)
+            .unwrap()
+            .state
+            .lock()
+            .unwrap()
+            .occupied
+    }));
 
     for hold in holds {
         runtime.dispatch_results(success_results(hold)).unwrap();

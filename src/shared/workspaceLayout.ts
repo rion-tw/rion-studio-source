@@ -137,7 +137,3 @@ export function createDefaultWorkspaceSlots(template: WorkspaceLayoutTemplate): 
     rect
   }));
 }
-
-export function isWorkspaceLayoutTemplate(value: unknown): value is WorkspaceLayoutTemplate {
-  return typeof value === "string" && workspaceLayoutTemplates.includes(value as WorkspaceLayoutTemplate);
-}

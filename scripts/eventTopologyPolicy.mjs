@@ -13,16 +13,20 @@ const requiredExceptionFields = [
 ];
 const timerSourceExtensions = new Set([".js", ".ts", ".tsx"]);
 const timerSourcePrefixes = [
+  "src/electron/core/",
+  "src/electron/ipc/",
   "src/electron/main/",
+  "src/electron/preload/",
   "src/renderer/src/",
   "src/shared/browser-overlay/"
 ];
 const productSourcePrefixes = [
+  "crates/rion-appkit/",
   "crates/rion-core/src/",
+  "crates/rion-node/src/",
   "crates/rion-platform/src/",
-  "src/electron/main/",
-  "src/renderer/src/",
-  "src/shared/browser-overlay/"
+  "crates/rion-updater/src/",
+  ...timerSourcePrefixes
 ];
 const classificationPattern = /event-topology:\s*(presentation|coalesce)\b/u;
 const exceptionPattern = /event-topology-exception:\s*([a-z0-9]+(?:-[a-z0-9]+)*)\b/u;

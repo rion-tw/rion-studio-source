@@ -34,6 +34,7 @@ impl MacroRuntime {
                 last_presentation_status_emit: Mutex::new(None),
                 macro_run_locks: Mutex::new(HashMap::new()),
                 shutting_down: AtomicBool::new(false),
+                status_emission: Mutex::new(()),
                 input_sequence_role_locks: Mutex::new(HashMap::new()),
                 role_transfer_changed: Condvar::new(),
                 waiter,
@@ -244,21 +245,14 @@ impl MacroRuntime {
         let _run = run_lock
             .lock()
             .map_err(|_| CoreError::Internal("macro run lock poisoned".to_owned()))?;
-        self.stop_macro_run_chain(macro_id)
-    }
-
-    fn stop_macro_run_chain(&self, macro_id: &str) -> CoreResult<()> {
         self.stop_macro_scoped(macro_id, None)
     }
 
     fn stop_macro_scoped(&self, macro_id: &str, source: Option<&str>) -> CoreResult<()> {
-        if source.is_none() { self.cancel_input_restarts_for_macros(&HashSet::from([macro_id.to_owned()]))?; }
-        else {
-            let mut inner = self.shared.inner.lock().map_err(|_| CoreError::Internal("macro runtime lock poisoned".to_owned()))?;
-            for recovery in inner.input_recoveries.values_mut() {
-                recovery.intents.retain(|intent| intent.macro_id != macro_id || intent.source_role_id.as_deref() != source);
-            }
-        }
+        self.cancel_input_restarts(|intent| {
+            intent.macro_id == macro_id
+                && (source.is_none() || intent.source_role_id.as_deref() == source)
+        })?;
         let controls = self.controls_matching(|control| {
             control
                 .macro_ids
@@ -282,7 +276,9 @@ impl MacroRuntime {
     }
 
     pub fn stop_role(&self, role_id: &str) -> CoreResult<()> {
-        self.stop_role_matching(role_id, None)
+        self.cancel_input_recovery_for_role(role_id)?;
+        let controls = self.controls_matching(|control| control.role_ids.contains(role_id))?;
+        cancel_and_wait_all(&controls)
     }
 
     /// Fences new work for a role and requests cancellation without waiting for
@@ -423,19 +419,17 @@ impl MacroRuntime {
         &self,
         role_id: &str,
     ) -> CoreResult<RoleOwnershipTransferAdmission> {
-        let input_sequence_locks = input_sequence_role_locks(
+        let input_sequence_guard = acquire_input_sequence(
             &self.shared,
-            &[role_id.to_owned()],
+            role_id,
+            &new_invocation_control(
+                format!("role-transfer:{role_id}"),
+                format!("role-transfer:{role_id}"),
+                HashSet::from([role_id.to_owned()]),
+            ),
+            RoleInputSequenceAccess::OwnershipTransfer,
         )
         .map_err(CoreError::Internal)?;
-        let input_sequence_guards = input_sequence_locks
-            .iter()
-            .map(|lock| {
-                lock.lock().map_err(|_| {
-                    CoreError::Internal("macro input sequence lock poisoned".to_owned())
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
         let role_locks = action_role_locks(&self.shared, &[role_id.to_owned()])
             .map_err(CoreError::Internal)?;
         let role_guards = role_locks
@@ -457,7 +451,7 @@ impl MacroRuntime {
         if inner.held_keys.values().any(|held| held.role_id == role_id) {
             drop(inner);
             drop(role_guards);
-            drop(input_sequence_guards);
+            drop(input_sequence_guard);
             self.request_stop_role(role_id)?;
             let input_epoch = self
                 .shared
@@ -481,7 +475,7 @@ impl MacroRuntime {
         let input_epoch = *epoch;
         drop(inner);
         drop(role_guards);
-        drop(input_sequence_guards);
+        drop(input_sequence_guard);
         self.shared.role_transfer_changed.notify_all();
         Ok(RoleOwnershipTransferAdmission {
             input_epoch,
@@ -731,22 +725,11 @@ impl MacroRuntime {
     }
 
     pub fn statuses(&self) -> CoreResult<Vec<MacroRunStatus>> {
-        let mut statuses = self
-            .shared
+        self.shared
             .inner
             .lock()
-            .map_err(|_| CoreError::Internal("macro runtime lock poisoned".to_owned()))?
-            .statuses
-            .values()
-            .cloned()
-            .collect::<Vec<_>>();
-        statuses.sort_by(|left, right| {
-            left.started_at
-                .cmp(&right.started_at)
-                .then_with(|| left.role_id.cmp(&right.role_id))
-                .then_with(|| left.macro_id.cmp(&right.macro_id))
-        });
-        Ok(statuses)
+            .map(|inner| sorted_statuses(&inner))
+            .map_err(|_| CoreError::Internal("macro runtime lock poisoned".to_owned()))
     }
 
     pub fn acquire_mutation(
@@ -796,16 +779,6 @@ impl MacroRuntime {
                     message: "Another macro mutation is already in progress.".to_owned(),
                 });
             }
-            let active = inner.statuses.values().any(|status| {
-                macro_ids.contains(&status.macro_id)
-                    && matches!(status.state.as_str(), "running" | "stopping" | "recovering")
-            });
-            if active && !stop_active {
-                return Err(CoreError::Domain {
-                    code: "MACRO_MUTATION_BUSY",
-                    message: "Stop affected macros before importing.".to_owned(),
-                });
-            }
             let controls = inner
                 .invocations
                 .values()
@@ -822,8 +795,24 @@ impl MacroRuntime {
                 })
                 .cloned()
                 .collect::<Vec<_>>();
+            // An invocation publishes its statuses only after its focus phase.
+            if !stop_active
+                && (!controls.is_empty()
+                    || inner.statuses.values().any(|status| {
+                        macro_ids.contains(&status.macro_id)
+                            && matches!(
+                                status.state.as_str(),
+                                "running" | "stopping" | "recovering"
+                            )
+                    }))
+            {
+                return Err(CoreError::Domain {
+                    code: "MACRO_MUTATION_BUSY",
+                    message: "Stop affected macros before importing.".to_owned(),
+                });
+            }
             if stop_active {
-                cancel_recovery_intents_for_macros(&mut inner, &macro_ids);
+                cancel_recovery_intents(&mut inner, |intent| macro_ids.contains(&intent.macro_id));
             }
             inner.mutating_macro_ids.extend(macro_ids.iter().cloned());
             inner
@@ -1278,15 +1267,7 @@ impl MacroRuntime {
             .name(format!("rion-macro-{invocation_number}"))
             .spawn(move || {
                 let result = wait_for_invocation_ready(&control_for_run).and_then(|_| {
-                    execute_macro(
-                        &shared,
-                        &context,
-                        &macro_id,
-                        &roles,
-                        &mut Vec::new(),
-                        true,
-                        false,
-                    )
+                    execute_macro(&shared, &context, &macro_id, &roles, Vec::new(), false)
                 });
                 finish_invocation(&shared, &context.control, result);
             })

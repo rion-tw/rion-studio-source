@@ -62,7 +62,10 @@ export default function RoleSessionRecoveryDialog({ roleId, t, onClose }: {
     catch (reason) { if (alive.current) setError(errorCode(reason)); }
   }
   return <dialog ref={dialog} aria-labelledby={titleId} className="confirmation-dialog m-auto w-[min(560px,calc(100vw-2rem))] max-w-none border-0 bg-transparent p-0 text-foreground"
-    onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}>
+    onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
+    // Chromium closes the dialog on a second Escape even though `cancel` was
+    // prevented; a running recovery must keep its progress and Cancel reachable.
+    onClose={() => { if (busy) dialog.current?.showModal(); else onClose(); }}>
     <Surface variant="modal" radius="lg" className="grid max-h-[calc(100vh-2rem)] gap-4 overflow-y-auto p-5">
       <h2 id={titleId} className="text-title font-semibold">{t("recovery.title")}</h2>
       <p className="text-body text-muted-foreground">{t(record?.phase === "freshReady" ? "recovery.upgradeDescription" : "recovery.description")}</p>

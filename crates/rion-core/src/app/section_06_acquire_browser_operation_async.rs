@@ -156,6 +156,31 @@ impl AppCore {
         Ok(())
     }
 
+    /// Linearized like [`Self::app_snapshot`], without reading saved state.
+    pub fn runtime_topology_snapshot(
+        &self,
+    ) -> CoreResult<crate::model::RuntimeTopologySnapshotRecord> {
+        let _state_guard = self.state_mutation_guard()?;
+        let _authority_guard = self
+            .runtime_authority_barrier
+            .read()
+            .map_err(|_| CoreError::Internal("runtime authority barrier poisoned".to_owned()))?;
+        let runtime_snapshot = self.browser_runtime.snapshot()?;
+        let ownership_tab_by_id = runtime_snapshot
+            .browser_runtime
+            .tabs
+            .iter()
+            .map(|tab| (tab.id.as_str(), tab))
+            .collect::<std::collections::HashMap<_, _>>();
+        Ok(crate::model::RuntimeTopologySnapshotRecord {
+            runtime_revision: runtime_snapshot.revision,
+            logical_windows: sorted_logical_windows(
+                &runtime_snapshot.windows,
+                &ownership_tab_by_id,
+            ),
+        })
+    }
+
     pub fn app_snapshot(&self) -> CoreResult<crate::model::CoreAppSnapshotRecord> {
         let _state_guard = self.state_mutation_guard()?;
         let _authority_guard = self
@@ -167,10 +192,10 @@ impl AppCore {
         })?;
         let state_snapshot = self.read_typed_snapshot()?;
         let runtime_snapshot = self.browser_runtime.snapshot()?;
-        let role_statuses = self.decorate_browser_statuses_from_snapshot(
+        let role_statuses = self.decorate_browser_statuses_from(
             embedded_role_statuses(runtime_snapshot.browser_runtime.roles.clone()),
-            &state_snapshot,
-            &runtime_snapshot.browser_runtime,
+            &state_snapshot.roles,
+            &state_snapshot.macros,
         )?;
         let ownership_tab_by_id = runtime_snapshot
             .browser_runtime
@@ -178,12 +203,8 @@ impl AppCore {
             .iter()
             .map(|tab| (tab.id.as_str(), tab))
             .collect::<std::collections::HashMap<_, _>>();
-        let mut logical_windows = runtime_snapshot
-            .windows
-            .values()
-            .map(|window| runtime_window_tab_snapshot(window, &ownership_tab_by_id))
-            .collect::<Vec<_>>();
-        logical_windows.sort_by(|left, right| left.window_id.cmp(&right.window_id));
+        let logical_windows =
+            sorted_logical_windows(&runtime_snapshot.windows, &ownership_tab_by_id);
         let owner_by_role = runtime_snapshot
             .browser_runtime
             .roles
@@ -244,19 +265,6 @@ impl AppCore {
                     hidden: tab.hidden,
                 });
                 if tab.tab_type == "workspace" {
-                    let state = if slots.iter().any(|slot| slot.state == "stopping") {
-                        "stopping"
-                    } else if slots.iter().all(|slot| slot.state == "running") {
-                        "running"
-                    } else if slots.iter().any(|slot| slot.state == "launching")
-                        && slots
-                            .iter()
-                            .all(|slot| matches!(slot.state.as_str(), "launching" | "running"))
-                    {
-                        "launching"
-                    } else {
-                        "partial"
-                    };
                     projected_workspaces.push(crate::model::BrowserRuntimeWorkspaceRecord {
                         workspace_id: tab.source_id.clone(),
                         name: tab.name.clone(),
@@ -268,7 +276,7 @@ impl AppCore {
                             .iter()
                             .map(|slot| slot.role_id.clone())
                             .collect(),
-                        state: state.to_owned(),
+                        state: crate::browser_runtime::workspace_state(&slots).to_owned(),
                     });
                 }
             }
@@ -320,10 +328,8 @@ impl AppCore {
     }
 
     pub fn browser_statuses(&self) -> CoreResult<Vec<crate::model::BrowserRoleStatusRecord>> {
-        let runtime_snapshot = self.browser_runtime.snapshot()?.browser_runtime;
-        let statuses = embedded_role_statuses(runtime_snapshot.roles.clone());
-        let state_snapshot = self.read_typed_snapshot()?;
-        self.decorate_browser_statuses_from_snapshot(statuses, &state_snapshot, &runtime_snapshot)
+        let roles = self.browser_runtime.snapshot()?.browser_runtime.roles;
+        self.decorate_browser_statuses(embedded_role_statuses(roles))
     }
 
     fn macro_active_role_ids(&self) -> CoreResult<Vec<String>> {
@@ -403,105 +409,51 @@ impl AppCore {
         &self,
         statuses: Vec<crate::model::BrowserRoleStatusRecord>,
     ) -> CoreResult<Vec<crate::model::BrowserRoleStatusRecord>> {
-        let state_snapshot = self.read_typed_snapshot()?;
-        let runtime_snapshot = self.browser_runtime.snapshot()?.browser_runtime;
-        self.decorate_browser_statuses_from_snapshot(statuses, &state_snapshot, &runtime_snapshot)
+        if statuses.is_empty() {
+            return Ok(statuses);
+        }
+        let roles = self.read_typed_state_collection::<StateRoleRecord>("roles")?;
+        let macros = self.read_typed_state_collection::<StateMacroRecord>("macros")?;
+        self.decorate_browser_statuses_from(statuses, &roles, &macros)
     }
 
-    fn decorate_browser_statuses_from_snapshot(
+    fn decorate_browser_statuses_from(
         &self,
         mut statuses: Vec<crate::model::BrowserRoleStatusRecord>,
-        state_snapshot: &CoreStateSnapshotRecord,
-        runtime_snapshot: &crate::model::BrowserRuntimeSnapshot,
+        roles: &[StateRoleRecord],
+        macros: &[StateMacroRecord],
     ) -> CoreResult<Vec<crate::model::BrowserRoleStatusRecord>> {
         if statuses.is_empty() {
             return Ok(statuses);
         }
-        let roles = state_snapshot
-            .roles
-            .iter()
-            .cloned()
-            .map(|role| (role.id.clone(), role))
-            .collect::<std::collections::HashMap<_, _>>();
-        let games = state_snapshot
-            .games
-            .iter()
-            .cloned()
-            .map(|game| (game.id.clone(), game))
-            .collect::<std::collections::HashMap<_, _>>();
-        let workspaces = &state_snapshot.launch_workspaces;
-        let workspace_by_tab = runtime_snapshot
-            .tabs
-            .iter()
-            .filter(|tab| tab.tab_type == "workspace")
-            .map(|tab| (tab.id.clone(), tab.source_id.clone()))
-            .collect::<std::collections::HashMap<_, _>>();
-        let active_workspace_by_role = runtime_snapshot
-            .roles
-            .iter()
-            .filter_map(|role| {
-                workspace_by_tab
-                    .get(&role.owner.tab_id)
-                    .cloned()
-                    .map(|workspace_id| (role.role_id.clone(), workspace_id))
-            })
-            .collect::<std::collections::HashMap<_, _>>();
-        let settings = state_snapshot
-            .game_browser_settings
-            .clone()
-            .ok_or_else(|| {
-                CoreError::StateDatabase("game browser settings are missing".to_owned())
-            })?;
         let ready_roles = self
             .browser_runtime_ready_roles
             .read()
             .map_err(|_| CoreError::Internal("browser runtime readiness lock poisoned".to_owned()))?
             .clone();
+        // Runtime issues belong to the exact Role surface: a
+        // failed sibling surface must not degrade another Role that
+        // still has its own ready authoritative owner.
+        let known_role_ids = roles
+            .iter()
+            .map(|role| role.id.as_str())
+            .collect::<std::collections::HashSet<_>>();
+        let browser_runtime = self.browser_runtime_registration()?;
+        let (_, engine, host_kind) = self.expected_browser_runtime_identity();
+        let journals = self.with_runtime(|runtime| runtime.state.operation_journals())?;
         for status in &mut statuses {
-            let Some(role) = roles.get(&status.role_id) else {
+            if !known_role_ids.contains(status.role_id.as_str()) {
                 continue;
-            };
-            let Some(game) = games.get(&role.game_id) else {
-                continue;
-            };
-            let browser_runtime = self.browser_runtime_registration()?;
-            let resolution = self.resolve_role_browser_engine(role, game, &settings)?;
-            status.resolved_engine = Some(resolution.resolved_engine);
-            status.host_kind = Some(resolution.host_kind);
-            status.issue_reason = resolution.issue_reason;
+            }
+            status.resolved_engine = Some(engine);
+            status.host_kind = Some(host_kind);
+            status.issue_reason = self.role_browser_runtime_issue(
+                &status.role_id,
+                &browser_runtime,
+                macros,
+                &journals,
+            )?;
             status.capability_snapshot = Some(browser_runtime.capabilities.clone());
-        }
-        for workspace in workspaces {
-            let active_role_ids = active_workspace_by_role
-                .iter()
-                .filter_map(|(role_id, workspace_id)| {
-                    (workspace_id == &workspace.id).then_some(role_id.as_str())
-                })
-                .collect::<std::collections::HashSet<_>>();
-            if active_role_ids.is_empty() {
-                continue;
-            }
-            let workspace_roles = active_role_ids
-                .iter()
-                .filter_map(|role_id| roles.get(*role_id).cloned())
-                .collect::<Vec<_>>();
-            let resolution =
-                self.resolve_workspace_browser_engine(&workspace_roles, &games, &settings)?;
-            let capability_snapshot = Some(self.browser_runtime_registration()?.capabilities);
-            for status in &mut statuses {
-                if status.runtime_mode != "embedded"
-                    || !active_role_ids.contains(status.role_id.as_str())
-                {
-                    continue;
-                }
-                status.resolved_engine = Some(resolution.resolved_engine);
-                status.host_kind = Some(resolution.host_kind);
-                // Runtime issues belong to the exact Role surface. The
-                // workspace resolution selects the shared engine/host, but a
-                // failed sibling surface must not degrade another Role that
-                // still has its own ready authoritative owner.
-                status.capability_snapshot = capability_snapshot.clone();
-            }
         }
         let restart_required_roles = self
             .macro_runtime
@@ -723,108 +675,82 @@ impl AppCore {
         }
     }
 
-    fn resolve_role_browser_engine(
+    /// Resolves the shared engine for the Roles one launch needs. The engine and
+    /// host are the registered runtime's; the first unready Role blocks them all.
+    fn resolve_launch_browser_engine(
         &self,
-        role: &StateRoleRecord,
-        game: &StateGameRecord,
-        settings: &GameBrowserSettingsRecord,
+        roles: &[StateRoleRecord],
     ) -> CoreResult<crate::model::BrowserEngineResolutionRecord> {
-        let browser_runtime = self.browser_runtime_registration()?;
-        let (runtime_available, runtime_failure_reason) =
-            self.browser_runtime_preflight(role, game, settings, &browser_runtime)?;
+        let runtime = self.browser_runtime_registration()?;
+        let macros = self.read_typed_state_collection::<StateMacroRecord>("macros")?;
+        let journals = self.with_runtime(|runtime| runtime.state.operation_journals())?;
+        let mut issue_reason = registered_browser_runtime_issue(&runtime);
+        for role in roles {
+            issue_reason = self.role_browser_runtime_issue(&role.id, &runtime, &macros, &journals)?;
+            if issue_reason.is_some() {
+                break;
+            }
+        }
         let (_, engine, host_kind) = self.expected_browser_runtime_identity();
         Ok(crate::engine_resolution::resolve_browser_engine(
             crate::engine_resolution::BrowserEngineResolutionInput {
                 engine,
                 host_kind,
-                runtime_available,
-                runtime_failure_reason,
+                runtime_available: issue_reason.is_none(),
+                runtime_failure_reason: issue_reason,
             },
         ))
     }
 
-    fn resolve_workspace_browser_engine(
+    /// The persisted inputs are the caller's, so a pass over many Roles reads
+    /// them once.
+    fn role_browser_runtime_issue(
         &self,
-        roles: &[StateRoleRecord],
-        games: &std::collections::HashMap<String, StateGameRecord>,
-        settings: &GameBrowserSettingsRecord,
-    ) -> CoreResult<crate::model::BrowserEngineResolutionRecord> {
-        let registration_issue = if roles.is_empty() {
-            let runtime = self.browser_runtime_registration()?;
-            (!runtime.available).then_some(
-                runtime
-                    .failure_reason
-                    .unwrap_or(crate::model::BrowserRuntimeFailureReason::RuntimeCreationFailed),
-            )
-        } else {
-            None
-        };
-        let resolutions = roles
-            .iter()
-            .map(|role| {
-                let game = games.get(&role.game_id).ok_or_else(|| CoreError::Domain {
-                    code: "GAME_NOT_FOUND",
-                    message: "Game not found.".to_owned(),
-                })?;
-                self.resolve_role_browser_engine(role, game, settings)
-            })
-            .collect::<CoreResult<Vec<_>>>()?;
-        let (_, engine, host_kind) = self.expected_browser_runtime_identity();
-        Ok(crate::model::BrowserEngineResolutionRecord {
-            resolved_engine: engine,
-            host_kind,
-            issue_reason: registration_issue.or_else(|| {
-                resolutions
-                    .iter()
-                    .find_map(|resolution| resolution.issue_reason)
-            }),
-        })
-    }
-
-    fn browser_runtime_preflight(
-        &self,
-        role: &StateRoleRecord,
-        _game: &StateGameRecord,
-        _settings: &GameBrowserSettingsRecord,
+        role_id: &str,
         runtime: &BrowserRuntimeRegistrationRecord,
-    ) -> CoreResult<(bool, Option<crate::model::BrowserRuntimeFailureReason>)> {
+        macros: &[StateMacroRecord],
+        journals: &[OperationJournalRecord],
+    ) -> CoreResult<Option<crate::model::BrowserRuntimeFailureReason>> {
         if let Some(reason) = self
             .browser_runtime_issues
             .read()
             .map_err(|_| CoreError::Internal("browser runtime issue lock poisoned".to_owned()))?
-            .get(&role.id)
+            .get(role_id)
             .copied()
         {
-            return Ok((false, Some(reason)));
+            return Ok(Some(reason));
         }
-        if !runtime.available {
-            return Ok((false, runtime.failure_reason));
+        if let Some(reason) = registered_browser_runtime_issue(runtime) {
+            return Ok(Some(reason));
         }
         if self.runtime_contract_version >= CHROMIUM_RUNTIME_MIN_CONTRACT_VERSION
-            && !self.role_session_launch_evidence_ready(&role.id)?
+            && !self.role_session_launch_evidence_ready_in(role_id, journals)?
         {
-            return Ok((
-                false,
-                Some(crate::model::BrowserRuntimeFailureReason::SessionMigrationRequired),
+            return Ok(Some(
+                crate::model::BrowserRuntimeFailureReason::SessionMigrationRequired,
             ));
         }
-        let role_uses_macros = self
-            .read_typed_state_collection::<StateMacroRecord>("macros")?
-            .into_iter()
-            .any(|macro_record| {
-                macro_record.enabled && (macro_record.role_ids.iter().any(|id| id == &role.id) ||
-                    (macro_record.execution_mode == Some(crate::model::MacroExecutionMode::SourceRole) && crate::domain::macro_shortcut_source_contains(&macro_record.shortcut_source_scope, &macro_record.role_ids, &role.id)))
-            });
-        if role_uses_macros
-            && (!system_capability_verified(runtime.capabilities.trusted_input)
-                || !system_capability_available(runtime.capabilities.frame_evaluation))
-        {
-            return Ok((
-                false,
-                Some(crate::model::BrowserRuntimeFailureReason::MacroInputUnavailable),
+        let macro_input_ready = system_capability_verified(runtime.capabilities.trusted_input)
+            && system_capability_available(runtime.capabilities.frame_evaluation);
+        let role_uses_macros = || {
+            macros.iter().any(|macro_record| {
+                macro_record.enabled
+                    && (macro_record.role_ids.iter().any(|id| id == role_id)
+                        || (macro_record.execution_mode
+                            == Some(crate::model::MacroExecutionMode::SourceRole)
+                            && crate::domain::macro_shortcut_source_contains(
+                                &macro_record.shortcut_source_scope,
+                                &macro_record.role_ids,
+                                role_id,
+                            )))
+            })
+        };
+        if !macro_input_ready && role_uses_macros() {
+            return Ok(Some(
+                crate::model::BrowserRuntimeFailureReason::MacroInputUnavailable,
             ));
         }
-        Ok((true, None))
+        Ok(None)
     }
 
     fn reset_browser_launch_retry_state(&self, roles: &[StateRoleRecord]) -> CoreResult<()> {
@@ -1030,7 +956,6 @@ impl AppCore {
                         launch_attempt_id,
                         handle,
                         lease_id,
-                        presentation_intent,
                         role,
                         tab_id,
                         target,
@@ -1053,7 +978,6 @@ impl AppCore {
                             role,
                             tab_id,
                             persistence_window_id,
-                            presentation_intent,
                             launch,
                         );
                         let lease_completion =
@@ -1248,9 +1172,8 @@ impl AppCore {
             "gameBrowserSettings",
             "game browser settings are missing",
         )?;
-        let game = self.state_game(&role.game_id)?;
         self.reset_browser_launch_retry_state(std::slice::from_ref(&role))?;
-        let resolution = self.resolve_role_browser_engine(&role, &game, &settings)?;
+        let resolution = self.resolve_launch_browser_engine(std::slice::from_ref(&role))?;
         require_browser_runtime_resolution(&resolution)?;
         let resolved_engine = resolution.resolved_engine;
 
@@ -1355,26 +1278,12 @@ impl AppCore {
             presentation_intent,
             resolved_engine,
         })?;
-        if let Err(error) = self.commit_embedded_runtime_snapshot_without_native_effect(
-            &std::collections::HashSet::new(),
-        ) {
-            let _ = self.operation_actor.cancel(&handle.operation_id);
-            let _ = self.invoke_browser_runtime(BrowserRuntimeCommand::ReleaseRole {
-                role_id: role.id.clone(),
-                expected_tab_id: Some(tab_id.clone()),
-            });
-            let _ = self.invoke_browser_runtime(BrowserRuntimeCommand::RemoveTab {
-                tab_id: tab_id.clone(),
-            });
-            self.publish_embedded_runtime_snapshot_best_effort();
-            return Err(error);
-        }
+        self.emit_browser_statuses();
         Ok(EmbeddedRoleLaunchStart::Pending(Box::new(
             PendingEmbeddedRoleLaunch {
                 launch_attempt_id,
                 handle,
                 lease_id,
-                presentation_intent,
                 role,
                 tab_id,
                 target,
@@ -1391,7 +1300,6 @@ impl AppCore {
                         launch_attempt_id,
             handle,
             lease_id: _,
-            presentation_intent,
             role,
             tab_id,
             target: _,
@@ -1406,7 +1314,6 @@ impl AppCore {
             role,
             tab_id,
             window_id,
-            presentation_intent,
             launch,
         )
     }

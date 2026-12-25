@@ -163,18 +163,9 @@ RionRuntimeContentLayout RionRuntimeContentLayoutForRects(
 @property(nonatomic) BOOL active;
 @property(nonatomic) BOOL audible;
 @property(nonatomic) BOOL audioMuted;
-@property(nonatomic) BOOL automaticInputPaused;
-@property(nonatomic) BOOL automaticInputRestartRequired;
-@property(nonatomic, copy, nullable) NSString *iconDataURL;
 @property(nonatomic, copy) NSString *identifier;
 @property(nonatomic, copy) NSString *name;
 @property(nonatomic, copy) NSString *phase;
-@property(nonatomic, copy) NSString *failureBody;
-@property(nonatomic, copy) NSString *failureTitle;
-@property(nonatomic, copy) NSString *loadingAccessibilityLabel;
-@property(nonatomic, copy) NSString *retryLabel;
-@property(nonatomic, copy, nullable) NSDictionary<NSString *, id> *statusIdentity;
-@property(nonatomic, copy) NSString *tooltip;
 @property(nonatomic, copy) NSString *type;
 @property(nonatomic, copy, nullable) NSString *workspaceTemplate;
 
@@ -227,22 +218,11 @@ RionRuntimeContentLayout RionRuntimeContentLayoutForRects(
                        type:(NSString *)type
           workspaceTemplate:(nullable NSString *)workspaceTemplate
            windowIdentifier:(NSString *)windowIdentifier;
-- (void)reserveTabIdentifier:(NSString *)tabIdentifier
-                        name:(NSString *)name
-                        type:(NSString *)type
-           workspaceTemplate:(nullable NSString *)workspaceTemplate
-            windowIdentifier:(NSString *)windowIdentifier;
 - (void)removeTabIdentifier:(NSString *)tabIdentifier
          activeTabIdentifier:(nullable NSString *)activeTabIdentifier;
+- (void)commitTabIdentifiers:(NSArray<NSString *> *)tabIdentifiers;
 - (void)reorderTabIdentifiers:(NSArray<NSString *> *)tabIdentifiers;
-- (void)updateTabMetadata:(RionRuntimeTabModel *)tab
-       hideTabCloseButton:(BOOL)hideTabCloseButton
-                 addLabel:(NSString *)addLabel
-               closeLabel:(NSString *)closeLabel
-        audioPlayingLabel:(NSString *)audioPlayingLabel
-           audioMutedLabel:(NSString *)audioMutedLabel
-          scrollLeftLabel:(NSString *)scrollLeftLabel
-         scrollRightLabel:(NSString *)scrollRightLabel;
+- (BOOL)updateTabMetadata:(NSDictionary<NSString *, id> *)metadata;
 - (void)retireWorkspaceDividerGesture:(NSString *)gestureID;
 - (BOOL)applyWorkspaceDividerProjection:
     (NSDictionary<NSString *, id> *)projection;
@@ -250,26 +230,6 @@ RionRuntimeContentLayout RionRuntimeContentLayoutForRects(
     (NSDictionary<NSString *, id> *)projection;
 
 @end
-
-typedef struct {
-  bool active;
-  bool audible;
-  bool audioMuted;
-  bool automaticInputPaused;
-  bool automaticInputRestartRequired;
-  const char *identifier;
-  const char *name;
-  const char *phase;
-  const char *failureBody;
-  const char *failureTitle;
-  const char *loadingAccessibilityLabel;
-  const char *retryLabel;
-  const char * _Nullable statusIdentityJSON;
-  const char *tooltip;
-  const char *type;
-  const char * _Nullable iconDataURL;
-  const char * _Nullable workspaceTemplate;
-} RionRuntimeTabInput;
 
 typedef void (*RionRuntimeTabsCActionHandler)(
     void *context, const char *type, const char * _Nullable sessionIdentifier,
@@ -351,8 +311,6 @@ bool rion_runtime_tabs_accessibility_show_menu(
 bool rion_runtime_tabs_desktop_e2e_drag(
     void * _Nullable sourceController, const char *tabIdentifier,
     void * _Nullable targetController, const char *beforeTabIdentifier);
-bool rion_runtime_tabs_desktop_e2e_select_menu_item(
-    int action, unsigned long targetRank);
 int rion_runtime_tabs_desktop_e2e_status_presentation(
     void * _Nullable controller);
 bool rion_runtime_tabs_desktop_e2e_titlebar_geometry(
@@ -362,14 +320,9 @@ bool rion_runtime_tabs_desktop_e2e_fullscreen_toolbar_state(
     void * _Nullable controller,
     RionRuntimeTabsDesktopE2EFullscreenToolbarState *state);
 #endif
-void rion_runtime_tabs_hide_status(void * _Nullable controller);
 bool rion_runtime_tabs_ensure(
     void * _Nullable controller, const char *tabIdentifier,
     const char *name, const char *phase, const char *type,
-    const char * _Nullable workspaceTemplate, const char *windowIdentifier);
-void rion_runtime_tabs_reserve(
-    void * _Nullable controller, const char *tabIdentifier,
-    const char *name, const char *type,
     const char * _Nullable workspaceTemplate, const char *windowIdentifier);
 void rion_runtime_tabs_remove(
     void * _Nullable controller, const char *tabIdentifier,
@@ -388,12 +341,10 @@ bool rion_runtime_tabs_apply_workspace_divider_projection(
     void * _Nullable controller, const char *projectionJSON);
 bool rion_runtime_tabs_matches_workspace_divider_projection(
     void * _Nullable controller, const char *projectionJSON);
-void rion_runtime_tabs_update_metadata(
-    void * _Nullable controller, const RionRuntimeTabInput *tab,
-    bool alwaysHideTabCloseButton, const char *audioMutedLabel,
-    const char *audioPlayingLabel, const char *closeLabel,
-    const char *addLabel, const char *scrollLeftLabel,
-    const char *scrollRightLabel);
+// Applies one projection's localized strip labels and every tab's audio state.
+// Call it after the tabs are ensured and before their order is committed.
+bool rion_runtime_tabs_update_metadata(
+    void * _Nullable controller, const char *metadataJSON);
 RionRuntimeContentLayout rion_runtime_tabs_content_layout(
     void * _Nullable controller);
 bool rion_runtime_tabs_control_row_contains(
@@ -410,6 +361,8 @@ bool rion_runtime_tabs_macro_fallback_event_self_test(void);
 bool rion_runtime_tabs_overflow_layout_self_test(void);
 bool rion_runtime_tabs_shortcut_self_test(void);
 bool rion_runtime_tabs_modifier_focus_self_test(void);
+bool rion_runtime_tabs_workspace_divider_self_test(void);
+bool rion_runtime_tabs_metadata_self_test(void);
 
 #ifdef __cplusplus
 }

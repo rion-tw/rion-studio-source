@@ -38,6 +38,7 @@ import type {
   MacroActivationMode as RustMacroActivationMode,
   MacroBadgePositionRecord,
   MacroOverlaySettingsRecord,
+  MacroToolButtonPositionRecord,
   MacroRepeat as RustMacroRepeat,
   MacroSettingsRecord,
   MacroShortcutSourceScope as RustMacroShortcutSourceScope,
@@ -393,6 +394,8 @@ export type WorkspaceAppearanceSettings = WorkspaceAppearanceSettingsRecord;
 export type MacroBadgeHorizontalAlign = "left" | "center" | "right";
 
 export type MacroBadgePositionSettings = MacroBadgePositionRecord;
+
+export type MacroToolButtonPosition = MacroToolButtonPositionRecord;
 
 export type MacroOverlaySettings = MacroOverlaySettingsRecord;
 

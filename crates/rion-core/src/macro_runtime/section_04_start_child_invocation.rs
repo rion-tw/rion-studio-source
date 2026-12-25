@@ -91,6 +91,11 @@ fn start_child_invocation(
         if inner.invocations.len() >= MAX_ACTIVE_INVOCATIONS {
             return Err("too many macro invocations are active".to_owned());
         }
+        // A failed earlier call leaves its terminal status visible. This call
+        // replaces it, or a looping caller would accumulate one per iteration.
+        inner.statuses.retain(|_, status| {
+            status.macro_id != macro_id || !roles.contains(&status.role_id)
+        });
         inner
             .invocations
             .insert(invocation_id.clone(), Arc::clone(&child));
@@ -141,7 +146,6 @@ fn start_child_invocation(
         emit_statuses(shared, true);
         let shared_for_run = Arc::clone(shared);
         let child_for_run = Arc::clone(&child);
-        let mut child_ancestry = ancestry;
         let child_macro_id = macro_id.to_owned();
         let child_context = ExecutionContext {
             source_role_id: parent_context.source_role_id.clone(),
@@ -159,8 +163,7 @@ fn start_child_invocation(
                     &child_context,
                     &child_macro_id,
                     &roles,
-                    &mut child_ancestry,
-                    true,
+                    ancestry,
                     single_iteration,
                 );
                 finish_invocation(&shared_for_run, &child_for_run, result);
@@ -222,53 +225,17 @@ fn remove_owned_child(owner: &Arc<InvocationControl>, child_id: &str) {
     }
 }
 
-fn input_sequence_role_lock(shared: &Arc<Shared>, role_id: &str) -> Result<Arc<Mutex<()>>, String> {
-    let mut locks = shared
-        .input_sequence_role_locks
-        .lock()
-        .map_err(|_| "macro input sequence registry lock poisoned".to_owned())?;
-    locks.retain(|_, lock| lock.strong_count() > 0);
-    if let Some(lock) = locks.get(role_id).and_then(Weak::upgrade) {
-        return Ok(lock);
-    }
-    let lock = Arc::new(Mutex::new(()));
-    locks.insert(role_id.to_owned(), Arc::downgrade(&lock));
-    Ok(lock)
-}
-
-fn input_sequence_role_locks(
-    shared: &Arc<Shared>,
-    role_ids: &[String],
-) -> Result<Vec<Arc<Mutex<()>>>, String> {
-    let mut ordered_role_ids = role_ids.to_vec();
-    ordered_role_ids.sort();
-    ordered_role_ids.dedup();
-    ordered_role_ids
-        .iter()
-        .map(|role_id| input_sequence_role_lock(shared, role_id))
-        .collect()
-}
-
 fn action_role_locks(
-    shared: &Arc<Shared>,
+    shared: &Shared,
     role_ids: &[String],
 ) -> Result<Vec<Arc<Mutex<()>>>, String> {
-    let mut locks = shared
-        .action_role_locks
-        .lock()
-        .map_err(|_| "macro role action registry lock poisoned".to_owned())?;
-    locks.retain(|_, lock| lock.strong_count() > 0);
-    Ok(role_ids
+    role_ids
         .iter()
         .map(|role_id| {
-            if let Some(lock) = locks.get(role_id).and_then(Weak::upgrade) {
-                return lock;
-            }
-            let lock = Arc::new(Mutex::new(()));
-            locks.insert(role_id.clone(), Arc::downgrade(&lock));
-            lock
+            keyed_lock(&shared.action_role_locks, role_id)
+                .ok_or_else(|| "macro role action registry lock poisoned".to_owned())
         })
-        .collect())
+        .collect()
 }
 
 fn perform_action(
@@ -278,21 +245,40 @@ fn perform_action(
     action: BrowserAction,
     allow_cancelled: bool,
 ) -> Result<(), String> {
-    perform_actions(shared, context, vec![(role_id, action)], allow_cancelled)
+    perform_actions_with_control(
+        shared,
+        &context.control,
+        vec![(role_id, action)],
+        allow_cancelled,
+        None,
+    )
+    .map(|_| ())
+    .map_err(|failure| failure.message)
 }
 
-fn perform_actions(
+/// Dispatches one phase of a synthetic key. Releases are cleanup and therefore
+/// still dispatch for a cancelled invocation.
+fn perform_key_phase(
     shared: &Arc<Shared>,
     context: &ExecutionContext,
-    mut actions: Vec<(&str, BrowserAction)>,
-    allow_cancelled: bool,
+    key: &HeldKey,
+    phase: &str,
 ) -> Result<(), String> {
-    if !allow_cancelled {
-        actions.retain(|(role_id, _)| !is_role_cancelled(&context.control, role_id));
-    }
-    perform_actions_with_control(shared, &context.control, actions, allow_cancelled, None)
-        .map(|_| ())
-        .map_err(|failure| failure.message)
+    perform_action(
+        shared,
+        context,
+        &key.role_id,
+        BrowserAction::Key {
+            phase: phase.to_owned(),
+            key: key.code.clone(),
+            code: Some(key.code.clone()),
+            modifiers: key.modifiers.clone(),
+            exact_modifier_codes: None,
+            modifier_ownership: "synthetic".to_owned(),
+            owner_id: key.owner_id.clone(),
+        },
+        phase == "release",
+    )
 }
 
 struct ExactBrowserActionSurface {
@@ -618,115 +604,32 @@ fn release_held_keys(
     held_keys: &mut Vec<HeldKey>,
 ) {
     while let Some(held) = held_keys.pop() {
-        let registered = shared
-            .inner
-            .lock()
-            .ok()
-            .and_then(|mut inner| inner.held_keys.remove(&held.owner_id))
-            .is_some();
-        if !registered {
+        if !unregister_held_key(shared, &held.owner_id) {
             continue;
         }
-        let Ok(input_sequence) = input_sequence_role_lock(shared, &held.role_id) else {
-            continue;
-        };
-        let Ok(_input_sequence_guard) = input_sequence.lock() else {
-            continue;
-        };
-        let suppress_overlay_shortcut =
-            should_suppress_overlay_shortcut(context, &held.role_id, &held.code, &held.modifiers);
-        let _ = perform_action(
+        let Ok(_sequence) = acquire_input_sequence(
             shared,
-            context,
             &held.role_id,
-            BrowserAction::Key {
-                phase: "release".to_owned(),
-                key: held.code.clone(),
-                code: Some(held.code),
-                modifiers: held.modifiers,
-                exact_modifier_codes: None,
-                modifier_ownership: "synthetic".to_owned(),
-                owner_id: held.owner_id,
-                suppress_overlay_shortcut,
-            },
-            true,
-        );
+            &context.control,
+            RoleInputSequenceAccess::HeldKeys,
+        ) else {
+            continue;
+        };
+        let _ = perform_key_phase(shared, context, &held, "release");
     }
 }
 
-fn should_suppress_overlay_shortcut(
-    context: &ExecutionContext,
-    role_id: &str,
-    code: &str,
-    modifiers: &[String],
-) -> bool {
-    should_suppress_overlay_shortcut_for_macros(&context.macros, role_id, code, modifiers)
+fn register_held_key(shared: &Shared, held: &HeldKey) {
+    if let Ok(mut inner) = shared.inner.lock() {
+        inner.held_keys.insert(held.owner_id.clone(), held.clone());
+    }
 }
 
-fn should_suppress_overlay_shortcut_for_macros(
-    macros: &HashMap<String, MacroDefinition>,
-    role_id: &str,
-    code: &str,
-    modifiers: &[String],
-) -> bool {
-    let ctrl = modifiers.iter().any(|modifier| modifier == "ctrl");
-    let alt = modifiers.iter().any(|modifier| modifier == "alt");
-    let shift = modifiers.iter().any(|modifier| modifier == "shift");
-    let meta = modifiers.iter().any(|modifier| modifier == "meta");
-    let primary = modifiers.iter().any(|modifier| modifier == "primary");
-    macros.values().any(|definition| {
-        if !definition.enabled || !definition.role_ids.iter().any(|id| id == role_id) {
-            return false;
-        }
-        let Some(crate::model::MacroTrigger::Keyboard {
-            code: trigger_code,
-            ctrl: trigger_ctrl,
-            alt: trigger_alt,
-            shift: trigger_shift,
-            meta: trigger_meta,
-        }) = &definition.trigger else {
-            return false;
-        };
-        if trigger_code != code || *trigger_alt != alt || *trigger_shift != shift {
-            return false;
-        }
-        if primary {
-            (*trigger_ctrl == ctrl && *trigger_meta) || (*trigger_ctrl && *trigger_meta == meta)
-        } else {
-            *trigger_ctrl == ctrl && *trigger_meta == meta
-        }
-    })
-}
-
-fn register_held_key(
-    shared: &Arc<Shared>,
-    context: &ExecutionContext,
-    held: HeldKey,
-) -> Result<bool, String> {
-    let mut inner = shared
+fn unregister_held_key(shared: &Shared, owner_id: &str) -> bool {
+    shared
         .inner
         .lock()
-        .map_err(|_| "macro runtime lock poisoned".to_owned())?;
-    if is_role_cancelled(&context.control, &held.role_id) {
-        return Ok(false);
-    }
-    inner.held_keys.insert(held.owner_id.clone(), held);
-    Ok(true)
-}
-
-fn active_execution_roles(context: &ExecutionContext, roles: &[String]) -> Vec<String> {
-    roles
-        .iter()
-        .filter(|role_id| !is_role_cancelled(&context.control, role_id))
-        .cloned()
-        .collect()
-}
-
-fn is_role_cancelled(control: &InvocationControl, role_id: &str) -> bool {
-    control
-        .cancelled_role_ids
-        .lock()
-        .is_ok_and(|role_ids| role_ids.contains(role_id))
+        .is_ok_and(|mut inner| inner.held_keys.remove(owner_id).is_some())
 }
 
 fn wait_for_first_iteration(
@@ -761,7 +664,7 @@ fn wait_for_first_iteration(
             .wait(completed_roles)
             .map_err(|_| "macro first-iteration barrier lock poisoned".to_owned())?;
     }
-    check_role_cancelled(context, role_id)
+    check_cancelled(context)
 }
 
 fn wait_cancelable_for_role(
@@ -769,14 +672,14 @@ fn wait_cancelable_for_role(
     role_id: &str,
     duration_ms: u32,
 ) -> Result<(), String> {
-    check_role_cancelled(context, role_id)?;
+    check_cancelled(context)?;
     (context.waiter)(&context.control, role_id, duration_ms)?;
-    check_role_cancelled(context, role_id)
+    check_cancelled(context)
 }
 
 fn default_wait(
     control: &Arc<InvocationControl>,
-    role_id: &str,
+    _role_id: &str,
     duration_ms: u32,
 ) -> Result<(), String> {
     if duration_ms == 0 {
@@ -792,39 +695,32 @@ fn default_wait(
         .wake
         .1
         .wait_timeout_while(guard, Duration::from_millis(u64::from(duration_ms)), |_| {
-            !control.cancelled.load(Ordering::Acquire) && !is_role_cancelled(control, role_id)
+            !control.cancelled.load(Ordering::Acquire)
         })
         .map_err(|_| "macro wait lock poisoned".to_owned())?;
     Ok(())
 }
 
-fn wait_until_role_cancelled(context: &ExecutionContext, role_id: &str) -> Result<(), String> {
-    while check_role_cancelled(context, role_id).is_ok() {
-        let guard = context
+fn wait_until_cancelled(context: &ExecutionContext) -> Result<(), String> {
+    let guard = context
+        .control
+        .wake
+        .0
+        .lock()
+        .map_err(|_| "macro wait lock poisoned".to_owned())?;
+    drop(
+        context
             .control
             .wake
-            .0
-            .lock()
-            .map_err(|_| "macro wait lock poisoned".to_owned())?;
-        drop(
-            context
-                .control
-                .wake
-                .1
-                .wait_while(guard, |_| {
-                    !context.control.cancelled.load(Ordering::Acquire)
-                        && !is_role_cancelled(&context.control, role_id)
-                })
-                .map_err(|_| "macro wait lock poisoned".to_owned())?,
-        );
-    }
-    Err("macro run cancelled".to_owned())
+            .1
+            .wait_while(guard, |_| !context.control.cancelled.load(Ordering::Acquire))
+            .map_err(|_| "macro wait lock poisoned".to_owned())?,
+    );
+    check_cancelled(context)
 }
 
-fn check_role_cancelled(context: &ExecutionContext, role_id: &str) -> Result<(), String> {
-    if context.control.cancelled.load(Ordering::Acquire)
-        || is_role_cancelled(&context.control, role_id)
-    {
+fn check_cancelled(context: &ExecutionContext) -> Result<(), String> {
+    if context.control.cancelled.load(Ordering::Acquire) {
         Err("macro run cancelled".to_owned())
     } else {
         Ok(())
@@ -955,7 +851,6 @@ fn new_invocation_control(
         barriers: Mutex::new(HashMap::new()),
         cancelled: AtomicBool::new(false),
         cancellation_error: Mutex::new(None),
-        cancelled_role_ids: Mutex::new(HashSet::new()),
         children: (Mutex::new(ChildInvocations::default()), Condvar::new()),
         execution_finished: AtomicBool::new(false),
         failed_role_id: Mutex::new(None),

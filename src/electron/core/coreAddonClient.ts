@@ -287,7 +287,7 @@ export class CoreAddonClient {
   >();
   readonly #observer: CoreAddonClientObserver;
   readonly #runtimeOptions: CoreAddonClientRuntimeOptions;
-  #diagnosticSnapshot: { capturedAt: string; snapshot: CoreAppSnapshotRecord } | null = null;
+  #diagnosticSnapshot: { capturedAt: string; revision: number; json: string } | null = null;
   #eventBridgeStarted = false;
   #eventBridgeTerminal: "open" | "shutdown" | "failed" = "open";
   #eventBridgeFailure: CoreErrorPayload | null = null;
@@ -322,7 +322,9 @@ export class CoreAddonClient {
 
   /** Observational fallback only: never use this cache to authorize a mutation. */
   readDiagnosticSnapshot(): { capturedAt: string; snapshot: CoreAppSnapshotRecord } | null {
-    return this.#diagnosticSnapshot ? structuredClone(this.#diagnosticSnapshot) : null;
+    const cached = this.#diagnosticSnapshot;
+    return cached ? { capturedAt: cached.capturedAt,
+      snapshot: JSON.parse(cached.json) as CoreAppSnapshotRecord } : null;
   }
 
   invoke<Command extends CoreCommand>(
@@ -335,9 +337,10 @@ export class CoreAddonClient {
       .then((resultJson) => {
         const result = JSON.parse(resultJson) as CoreCommandResult<Command>;
         if (command.type === "appSnapshot") {
-          const snapshot = result as CoreAppSnapshotRecord;
-          if (!this.#diagnosticSnapshot || snapshot.revision >= this.#diagnosticSnapshot.snapshot.revision) {
-            this.#diagnosticSnapshot = { capturedAt: new Date().toISOString(), snapshot: structuredClone(snapshot) };
+          const { revision } = result as CoreAppSnapshotRecord;
+          if (!this.#diagnosticSnapshot || revision >= this.#diagnosticSnapshot.revision) {
+            // Launches and tab actions read this often; only diagnostics decode it.
+            this.#diagnosticSnapshot = { capturedAt: new Date().toISOString(), revision, json: resultJson };
           }
         }
         return result;

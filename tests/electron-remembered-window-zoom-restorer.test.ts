@@ -5,7 +5,7 @@ import type { CoreEvent } from "../src/shared/generated";
 
 function fixture() {
   let listener: (event: CoreEvent) => void = () => undefined;
-  const invoke = vi.fn(async (command: { type: string }) => command.type === "appSnapshot"
+  const invoke = vi.fn(async (command: { type: string }) => command.type === "runtimeTopologySnapshot"
     ? { logicalWindows: [{ windowId: "window-1", windowGeneration: 2, revision: 5, windowZoomFactor: 1 }] }
     : {});
   const core = {

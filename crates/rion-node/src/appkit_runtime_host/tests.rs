@@ -1,4 +1,5 @@
 use super::native_callback_json::valid_placement_diagnostics;
+use super::tab_metadata::AppKitRuntimeTabAudio;
 use super::*;
 
 #[test]
@@ -92,6 +93,8 @@ fn tab_projection_requires_bounded_unique_metadata_and_exact_active_identity() {
         phase: "ready".to_owned(),
         tab_type: "role".to_owned(),
         workspace_template: None,
+        audible: false,
+        audio_muted: false,
     };
     let validated = validate_tab_projection(vec![tab()], Some("tab-1")).unwrap();
     assert_eq!(validated.len(), 1);
@@ -123,6 +126,103 @@ fn tab_projection_requires_bounded_unique_metadata_and_exact_active_identity() {
         .is_err()
     );
     assert!(validate_tab_projection(Vec::new(), None).is_ok());
+}
+
+fn tab_strip_labels() -> AppKitRuntimeTabStripLabels {
+    AppKitRuntimeTabStripLabels {
+        close_tab: "停止並關閉分頁".to_owned(),
+        open_launcher: "開啟角色或工作區".to_owned(),
+        playing_audio: "正在播放聲音".to_owned(),
+        scroll_left: "向左捲動分頁".to_owned(),
+        scroll_right: "向右捲動分頁".to_owned(),
+        status_activating: "正在啟動分頁…".to_owned(),
+        status_degraded: "部分功能目前無法使用。".to_owned(),
+        status_failed: "無法啟動分頁。選取以重試。".to_owned(),
+        tab_muted: "分頁已靜音".to_owned(),
+    }
+}
+
+fn projected_role(audible: bool, audio_muted: bool) -> Vec<TabProjectionFingerprint> {
+    vec![TabProjectionFingerprint {
+        tab_id: "tab-1".to_owned(),
+        name: "Primary".to_owned(),
+        phase: "ready".to_owned(),
+        tab_type: "role".to_owned(),
+        workspace_template: None,
+        audible,
+        audio_muted,
+    }]
+}
+
+fn projected_state() -> NativeHostState {
+    NativeHostState {
+        projection_revision: 4,
+        projected_tab_ids: vec!["tab-1".to_owned()],
+        projected_tab_fingerprints: projected_role(false, false),
+        projected_tab_labels: Some(tab_strip_labels()),
+        projected_active_tab_id: Some("tab-1".to_owned()),
+        ..NativeHostState::new()
+    }
+}
+
+#[test]
+fn a_replayed_revision_conflicts_when_only_audio_or_a_label_changed() {
+    let labels = tab_strip_labels();
+    assert!(!NativeHostState::new().projects(&[], &labels, None));
+    let state = projected_state();
+    assert!(state.projects(&projected_role(false, false), &labels, Some("tab-1")));
+    assert!(!state.projects(&projected_role(false, true), &labels, Some("tab-1")));
+    assert!(!state.projects(&projected_role(true, false), &labels, Some("tab-1")));
+    assert!(!state.projects(&projected_role(false, false), &labels, None));
+    let relabeled = AppKitRuntimeTabStripLabels {
+        scroll_left: "Scroll tabs left".to_owned(),
+        ..tab_strip_labels()
+    };
+    assert!(!state.projects(&projected_role(false, false), &relabeled, Some("tab-1")));
+}
+
+#[test]
+fn tab_metadata_follows_only_the_verified_tabs_and_revision() {
+    let audio = |tab_id: &str| AppKitRuntimeTabAudio {
+        tab_id: tab_id.to_owned(),
+        audible: true,
+        audio_muted: true,
+    };
+    let mut state = projected_state();
+    assert_eq!(
+        state.with_tab_audio(5, &[audio("tab-1")]).unwrap(),
+        projected_role(true, true)
+    );
+    assert!(state.with_tab_audio(4, &[audio("tab-1")]).is_err());
+    assert!(state.with_tab_audio(5, &[]).is_err());
+    assert!(state.with_tab_audio(5, &[audio("tab-2")]).is_err());
+    assert!(
+        state
+            .with_tab_audio(5, &[audio("tab-1"), audio("tab-2")])
+            .is_err()
+    );
+    state.projection_poisoned = true;
+    assert!(state.with_tab_audio(5, &[audio("tab-1")]).is_err());
+}
+
+#[test]
+fn tab_metadata_carries_audio_and_requires_every_bounded_label() {
+    let json = tab_metadata_json(&projected_role(true, false), &tab_strip_labels()).unwrap();
+    let metadata: serde_json::Value = serde_json::from_slice(json.to_bytes()).unwrap();
+    assert_eq!(
+        metadata["tabs"],
+        serde_json::json!({ "tab-1": { "audible": true, "audioMuted": false } })
+    );
+    assert_eq!(metadata["labels"]["openLauncher"], "開啟角色或工作區");
+    assert_eq!(metadata["labels"].as_object().unwrap().len(), 9);
+
+    for tab_muted in [String::new(), "muted\0".to_owned(), "x".repeat(513)] {
+        let labels = AppKitRuntimeTabStripLabels {
+            tab_muted,
+            ..tab_strip_labels()
+        };
+        assert!(tab_metadata_json(&projected_role(false, false), &labels).is_err());
+    }
 }
 
 #[test]

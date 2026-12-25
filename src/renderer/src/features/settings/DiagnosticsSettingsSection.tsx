@@ -1,5 +1,5 @@
 import { Download, ExternalLink, RefreshCw, Trash2 } from "lucide-react";
-import { type JSX, useCallback, useEffect, useMemo, useState } from "react";
+import { type JSX, memo, useCallback, useEffect, useMemo, useState } from "react";
 
 import type {
   LogEntry,
@@ -9,6 +9,7 @@ import type {
 } from "../../../../shared/types";
 import { hasDiagnosticCollectionFailure } from "../../../../shared/diagnosticsCollection";
 import { CLEAR_LOGS_AFTER_DIAGNOSTICS_EXPORT_STORAGE_KEY } from "../../app/constants";
+import { LatestRequestGate } from "../../app/operationState";
 import { useConfirmation } from "../../components/confirmation";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -39,6 +40,8 @@ export function DiagnosticsSettingsSection({
     () => localStorage.getItem(CLEAR_LOGS_AFTER_DIAGNOSTICS_EXPORT_STORAGE_KEY) !== "false"
   );
   const [busy, setBusy] = useState(false);
+  const [logRequests] = useState(() => new LatestRequestGate());
+  const [reloadCount, setReloadCount] = useState(0);
   const [exportStatus, setExportStatus] = useState<"complete" | "partial" | null>(null);
   const query = useMemo(() => ({
     ...(search.trim() ? { search: search.trim() } : {}),
@@ -48,29 +51,33 @@ export function DiagnosticsSettingsSection({
   }), [level, search, source]);
 
   const refresh = useCallback(async () => {
+    const request = logRequests.begin();
     setBusy(true);
     try {
       const [nextStatus, page] = await Promise.all([
         window.rionStudio.getLogStatus(), window.rionStudio.queryLogs(query)
       ]);
+      if (!logRequests.isCurrent(request)) return;
       setStatus(nextStatus);
       setEntries(page.entries);
       setCursor(page.nextCursor);
     } catch (error) { onError(error); }
-    finally { setBusy(false); }
-  }, [onError, query]);
+    finally { if (logRequests.isCurrent(request)) setBusy(false); }
+  }, [logRequests, onError, query]);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => { void refresh(); }, [refresh, reloadCount]);
   useEffect(() => window.rionStudio.onLogEntryAdded((entry) => {
     if (!live) return;
     if (level !== ALL && entry.level !== level) return;
     if (source !== ALL && entry.source !== source) return;
     if (!matchesLogSearch(entry, search)) return;
-    setEntries((current) => [entry, ...current].slice(0, 500));
+    // A refresh can already have returned the entry this event announces.
+    setEntries((current) => current.some(({ id }) => id === entry.id) ? current : [entry, ...current].slice(0, 500));
   }), [level, live, search, source]);
   async function run(action: () => Promise<unknown>): Promise<void> {
     setBusy(true);
-    try { await action(); await refresh(); } catch (error) { onError(error); }
+    // The filters can change while the action runs, so reload through the effect that holds the current query.
+    try { await action(); setReloadCount((count) => count + 1); } catch (error) { onError(error); }
     finally { setBusy(false); }
   }
 
@@ -100,9 +107,11 @@ export function DiagnosticsSettingsSection({
 
   async function loadMore(): Promise<void> {
     if (!cursor) return;
+    const request = logRequests.begin();
     setBusy(true);
     try {
       const page = await window.rionStudio.queryLogs({ ...query, cursor });
+      if (!logRequests.isCurrent(request)) return;
       // Offset pages shift when new entries arrive, so a page can repeat rows already shown.
       setEntries((current) => {
         const shown = new Set(current.map((entry) => entry.id));
@@ -110,7 +119,7 @@ export function DiagnosticsSettingsSection({
       });
       setCursor(page.nextCursor);
     } catch (error) { onError(error); }
-    finally { setBusy(false); }
+    finally { if (logRequests.isCurrent(request)) setBusy(false); }
   }
 
   return (
@@ -195,7 +204,7 @@ export function DiagnosticsSettingsSection({
             </div>
           </div>
           <div className="max-h-[430px] overflow-auto bg-muted/35 font-mono text-caption">
-            {entries.length ? entries.map((entry) => <LogEntryRow key={entry.id} entry={entry} t={t} />) : <p className="p-6 text-center text-muted-foreground">{t("settings.logsEmpty")}</p>}
+            {entries.length ? entries.map((entry) => <LogEntryRow key={entry.id} entry={entry} />) : <p className="p-6 text-center text-muted-foreground">{t("settings.logsEmpty")}</p>}
           </div>
           {cursor ? <div className="border-t border-border/50 p-3 text-center"><Button variant="outline" disabled={busy} onClick={() => void loadMore()}>{t("settings.logsLoadMore")}</Button></div> : null}
         </Surface>
@@ -204,10 +213,11 @@ export function DiagnosticsSettingsSection({
   );
 }
 
-function LogEntryRow({ entry, t: _t }: { entry: LogEntry; t: Translator }): JSX.Element {
+// Live logging prepends entries to as many as 500 rows; only the new one needs to render.
+const LogEntryRow = memo(function LogEntryRow({ entry }: { entry: LogEntry }): JSX.Element {
   const source = entry.source;
   return <details className="border-b border-border/40 px-3 py-2 last:border-0"><summary className="cursor-pointer list-none"><span className="text-muted-foreground">{new Date(entry.timestamp).toLocaleTimeString()}</span> <span className={entry.level === "error" ? "text-destructive" : entry.level === "warn" ? "text-warning-foreground" : "text-foreground"}>[{entry.level.toUpperCase()}]</span> <span className="text-muted-foreground">[{source}]</span> {entry.message}</summary>{entry.context || entry.error ? <pre className="mt-2 overflow-x-auto whitespace-pre-wrap rounded-xs bg-muted/55 p-2 text-muted-foreground">{JSON.stringify({ context: entry.context, error: entry.error }, null, 2)}</pre> : null}</details>;
-}
+});
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;

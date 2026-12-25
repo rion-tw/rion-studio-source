@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import MacrosRoute from "../src/renderer/src/features/macros/MacrosRoute";
@@ -14,7 +15,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("macro action menu performance", () => {
+describe("macro action menu", () => {
   it("keeps the Studio run button enabled when the optional overlay is unavailable", () => {
     const onStartMacro = vi.fn();
     const onEditMacro = vi.fn();
@@ -66,19 +67,10 @@ describe("macro action menu performance", () => {
     expect(onEditMacro).toHaveBeenCalledWith(macro);
   });
 
-  it("coalesces captured scroll and resize positioning into one passive frame", () => {
-    let nextFrameId = 1;
-    const frames = new Map<number, FrameRequestCallback>();
-    const requestFrame = vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-      const frameId = nextFrameId++;
-      frames.set(frameId, callback);
-      return frameId;
-    });
-    const cancelFrame = vi.spyOn(window, "cancelAnimationFrame").mockImplementation((frameId) => {
-      frames.delete(frameId);
-    });
-    const addEventListener = vi.spyOn(window, "addEventListener");
-    const { unmount } = render(
+  it("opens the row menu from the keyboard and returns focus to its button", async () => {
+    const user = userEvent.setup();
+    const onEditMacro = vi.fn();
+    render(
       <MacrosRoute
         busyMacroIds={new Set()}
         busyRunKeys={new Set()}
@@ -95,7 +87,7 @@ describe("macro action menu performance", () => {
         onCopyMacro={vi.fn()}
         onDeleteMacro={vi.fn()}
         onDeleteMacros={vi.fn().mockResolvedValue(false)}
-        onEditMacro={vi.fn()}
+        onEditMacro={onEditMacro}
         onNewMacro={vi.fn()}
         onQueryChange={vi.fn()}
         onRoleFilterChange={vi.fn()}
@@ -105,54 +97,20 @@ describe("macro action menu performance", () => {
       />
     );
     const trigger = screen.getByRole("button", { name: "Macro actions" });
-    const readTriggerBounds = vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue(bounds());
 
-    fireEvent.click(trigger);
-    expect(requestFrame).toHaveBeenCalledOnce();
-    runFrame(frames, 1);
-    readTriggerBounds.mockClear();
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Edit" }));
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Duplicate" }));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
 
-    window.dispatchEvent(new Event("scroll"));
-    window.dispatchEvent(new Event("scroll"));
-    window.dispatchEvent(new Event("resize"));
-
-    expect(requestFrame).toHaveBeenCalledTimes(2);
-    expect(frames.size).toBe(1);
-    runFrame(frames, 2);
-    expect(readTriggerBounds).toHaveBeenCalledOnce();
-    expect(addEventListener.mock.calls).toContainEqual([
-      "scroll",
-      expect.any(Function),
-      { capture: true, passive: true }
-    ]);
-
-    window.dispatchEvent(new Event("scroll"));
-    expect(frames.has(3)).toBe(true);
-    unmount();
-    expect(cancelFrame).toHaveBeenCalledWith(3);
-    expect(frames.size).toBe(0);
+    await user.keyboard("{Enter}{Enter}");
+    expect(onEditMacro).toHaveBeenCalledExactlyOnceWith(macro);
   });
 });
-
-function runFrame(frames: Map<number, FrameRequestCallback>, frameId: number): void {
-  const callback = frames.get(frameId);
-  frames.delete(frameId);
-  act(() => callback?.(frameId * 16));
-}
-
-function bounds(): DOMRect {
-  return {
-    bottom: 48,
-    height: 28,
-    left: 100,
-    right: 128,
-    top: 20,
-    width: 28,
-    x: 100,
-    y: 20,
-    toJSON: () => ({})
-  };
-}
 
 const t: Translator = (key) => en[key];
 

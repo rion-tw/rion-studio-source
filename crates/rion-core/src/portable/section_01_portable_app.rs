@@ -12,14 +12,18 @@ use uuid::Uuid;
 
 use crate::{
     domain::{
-        is_reserved_macro_trigger, macro_shortcut_source_role_ids, normalize_game_browser_settings,
-        normalize_macro_settings, validate_game_browser_settings, validate_macro_settings,
+        BUILTIN_GAMES, BuiltinGameDefinition, MAX_IMAGE_DATA_URL_LENGTH, is_reserved_macro_trigger,
+        macro_shortcut_source_role_ids, normalize_color, normalize_game_browser_settings,
+        normalize_game_window as normalize_state_game_window, normalize_image,
+        normalize_macro_code, normalize_macro_modifiers, normalize_macro_percent,
+        normalize_macro_pixel, normalize_macro_settings, normalize_macro_trigger,
+        normalize_workspace_slots, normalize_workspace_template, validate_game_browser_settings,
+        validate_macro_settings,
     },
     error::{CoreError, CoreResult},
-    layout::normalize_rect_edges,
-    macro_graph::validate_macro_graph,
+    macro_graph::{validate_macro_graph, validate_macro_steps_graph},
     model::{
-        CoreStateSnapshotRecord, GameBrowserSettingsRecord, GameWindowTabRecord, LayoutRect,
+        CoreStateSnapshotRecord, GameBrowserSettingsRecord, GameWindowTabRecord,
         MacroActivationMode, MacroSettingsRecord, MacroShortcutSourceScope, MacroStepDefinition, MacroTrigger,
         PortableDataRecord, PortableDataSelectionRecord, PortableExportResultRecord,
         PortableGameRecord, PortableGameWindowRecord, PortableImportOperationsRecord,
@@ -28,7 +32,7 @@ use crate::{
         PortableMacroConflictRecord, PortableMacroConflictResolutionRecord, PortableMacroRecord,
         PortablePreferencesRecord, PortableRoleRecord, StateCollection, StateGameRecord,
         StateGameWindowRecord, StateLaunchWorkspaceRecord, StateMacroRecord,
-        StateNormalizedRectRecord, StateRoleRecord, StateWorkspaceSlotRecord,
+        StateRoleRecord, StateWorkspaceSlotRecord, WorkspaceSlotInputRecord,
     },
 };
 
@@ -39,30 +43,6 @@ const MAX_STEPS: usize = 100;
 const MAX_PENDING_IMPORTS: usize = 8;
 const PENDING_IMPORT_TTL: Duration = Duration::from_secs(15 * 60);
 const MAX_PORTABLE_BYTES: u64 = 128 * 1024 * 1024;
-
-struct BuiltinGame {
-    id: &'static str,
-    key: &'static str,
-    name: &'static str,
-    launch_url: &'static str,
-}
-
-const BUILTIN_GAMES: &[BuiltinGame] = &[
-    BuiltinGame {
-        id: "builtin-flyff-universe",
-        key: "flyff-universe",
-        name: "Flyff Universe",
-        launch_url: "https://universe.flyff.com/play",
-    },
-    BuiltinGame {
-        id: "builtin-feifei-infinite-universe",
-        key: "feifei-infinite-universe",
-        name: "飞飞：无限宇宙",
-        // Stored in `normalize_url` form: role launch URLs are compared after
-        // that normalization, which adds the root path's trailing slash.
-        launch_url: "https://ffcli.ruiwoo.cn/",
-    },
-];
 
 #[cfg(test)]
 pub fn normalize(raw: &str) -> CoreResult<Value> {
@@ -241,7 +221,7 @@ fn normalize_role(value: &Value) -> CoreResult<Value> {
         ),
     );
     copy_optional_image(source, &mut role, "coverImageDataUrl")?;
-    if let Some(color) = optional_string(source.get("coverImageDominantColor")) {
+    if let Some(color) = normalize_color(optional_string(source.get("coverImageDominantColor")))? {
         role.insert("coverImageDominantColor".to_owned(), json!(color));
     }
     Ok(Value::Object(role))
@@ -369,7 +349,7 @@ fn recover_games(mut games: Vec<Value>, roles: Vec<Value>) -> CoreResult<(Vec<Va
             id.clone()
         } else if let Some(builtin) = BUILTIN_GAMES
             .iter()
-            .find(|game| game.launch_url == launch_url)
+            .find(|game| game.default_launch_url == launch_url)
         {
             if !game_ids.contains(builtin.id) {
                 games.push(json!({
@@ -378,7 +358,7 @@ fn recover_games(mut games: Vec<Value>, roles: Vec<Value>) -> CoreResult<(Vec<Va
                     "source": "builtin",
                     "builtinKey": builtin.key,
                     "name": builtin.name,
-                    "defaultLaunchUrl": builtin.launch_url
+                    "defaultLaunchUrl": builtin.default_launch_url
                 }));
                 game_ids.insert(builtin.id.to_owned());
                 game_by_url.insert(launch_url.clone(), builtin.id.to_owned());
@@ -423,24 +403,8 @@ fn normalize_workspaces(object: &Map<String, Value>, schema: u64) -> CoreResult<
 fn normalize_workspace(value: &Value, schema: u64) -> CoreResult<Value> {
     let source = object(value, "workspace")?;
     let template = required_string(source, "template", "workspace")?;
-    if !matches!(
-        template.as_str(),
-        "single"
-            | "two_columns"
-            | "three_columns"
-            | "main_left_stack_right"
-            | "main_right_stack_left"
-            | "main_center_side_stacks"
-            | "three_top_two_bottom"
-            | "two_top_three_bottom"
-            | "quad"
-            | "four_columns"
-            | "six_grid"
-            | "eight_grid"
-            | "nine_grid"
-    ) {
-        return Err(invalid("portable workspace template is invalid"));
-    }
+    normalize_workspace_template(Some(&template))
+        .map_err(|_| invalid("portable workspace template is invalid"))?;
     let slots = source
         .get("slots")
         .and_then(Value::as_array)

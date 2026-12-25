@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
+use crate::verification::hex_lower;
+
 pub const UPDATE_PREFERENCES_FILE: &str = "app-update-preferences.json";
 pub const INSTALL_JOURNAL_FILE: &str = "app-update-install-journal.json";
 pub const INSTALL_TERMINAL_RECEIPT_DIRECTORY: &str = "app-update-terminal-receipts";
@@ -244,6 +246,9 @@ enum CreateNewFileOutcome {
 pub enum InstallJournalRecovery {
     None,
     Applied(InstallAttemptRecord),
+    /// The running build reached or passed the target without this attempt's
+    /// post-drain handoff, so the journal has nothing left to recover.
+    Superseded(InstallAttemptRecord),
     Failed(InstallAttemptRecord, &'static str),
     Corrupt(&'static str),
 }
@@ -332,8 +337,20 @@ pub fn reconcile_install_journal(path: &Path, current_version: &str) -> InstallJ
         return InstallJournalRecovery::Corrupt("UPDATE_INSTALL_JOURNAL_UNSUPPORTED");
     }
     let mut attempt = journal.attempt;
+    let reached = attempt.target_version == current_version;
+    let passed = Version::parse(current_version)
+        .ok()
+        .zip(Version::parse(&attempt.target_version).ok())
+        .is_some_and(|(running, target)| running > target);
+    if passed || (reached && !attempt.phase.has_started_draining()) {
+        // A manual install, or a crash between the bundle swap and the drain.
+        // Neither is a handoff the Applied receipt could attest to, and no
+        // retry of this attempt can make progress.
+        let _ = fs::remove_file(path);
+        return InstallJournalRecovery::Superseded(attempt);
+    }
     attempt.updated_at = Utc::now().to_rfc3339();
-    if attempt.target_version == current_version {
+    if reached {
         attempt.phase = InstallPhase::Applied;
         attempt.failure_code = None;
         return InstallJournalRecovery::Applied(attempt);
@@ -812,17 +829,6 @@ fn same_terminal_recovery(
         && existing.attempt.failure_code.is_none()
         && existing.attempt.updated_at == existing.reconciled_at
         && valid_attempt(&existing.attempt)
-}
-
-fn hex_lower(bytes: &[u8]) -> String {
-    bytes.iter().fold(
-        String::with_capacity(bytes.len() * 2),
-        |mut output, byte| {
-            use std::fmt::Write;
-            let _ = write!(output, "{byte:02x}");
-            output
-        },
-    )
 }
 
 pub(crate) fn staging_directory(user_data_dir: &Path) -> PathBuf {

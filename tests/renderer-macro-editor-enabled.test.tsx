@@ -612,6 +612,9 @@ it("records numpad keys as macro shortcuts but not as key steps", () => {
     fireEvent.keyDown(window, { code: "Numpad1", key: "1" });
     expect(keySelectors().at(-1)?.textContent).toBe(stepKeyBefore);
     expect(keySelectors().at(-1)?.textContent).not.toContain("Num 1");
+    // Like the shortcut recorder, an unsupported key leaves recording on.
+    fireEvent.keyDown(window, { code: "KeyG", key: "g" });
+    expect(keySelectors().at(-1)?.textContent).toContain("G");
   });
 
 it("states the real 24-hour maximum when a loop wait is out of range", () => {

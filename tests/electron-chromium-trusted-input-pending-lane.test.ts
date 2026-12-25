@@ -74,7 +74,7 @@ describe.each(["macos", "windows"] as const)("%s shared trusted-input pending ow
     const base = pending("active");
     const active: PendingChromiumTrustedInput = { ...base, request: { ...base.request,
       action: { type: "key", phase: "tap", key: "1", code: "Digit1", modifiers: [],
-        exactModifierCodes: [], modifierOwnership: "synthetic", ownerId: "run-owner", suppressOverlayShortcut: true },
+        exactModifierCodes: [], modifierOwnership: "synthetic", ownerId: "run-owner" },
       keyEffect: { code: "Digit1", phase: "keyUp", activeCodesBefore: ["Digit1"], activeCodes: [],
         autoRepeat: false, suppressShortcut: true }
     }, nativeInvoked: true, cdpInvoked: true, nativeComplete: true, nextDomIndex: 1, gameDeliveryRequired: true };

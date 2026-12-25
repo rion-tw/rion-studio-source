@@ -199,6 +199,7 @@ export interface RionStudioApi {
   getGraphicsStatus: (complete?: boolean) => Promise<import("./generated").GraphicsStatusRecord>;
   copyGraphicsReport: () => Promise<void>;
   restartApplication: () => Promise<void>;
+  onRuntimeWindowPreferencesChanged: (callback: (preferences: RuntimeWindowPreferences) => void) => () => void;
   onGraphicsSettingsChanged: (callback: (snapshot: import("./generated").GraphicsSettingsSnapshotRecord) => void) => () => void;
   onGraphicsStatusChanged: (callback: (status: import("./generated").GraphicsStatusRecord) => void) => () => void;
   getGameBrowserSettings: () => Promise<GameBrowserSettings>;

@@ -84,6 +84,20 @@ describe("sharded desktop E2E verification", () => {
       .toEqual({ commit: "c0ffee", count: 2, phases: shards.flat().length });
   });
 
+  it("uses the newest passing report when a complete rerun repeats a passed shard", () => {
+    const first = report(1, shards[0]!, { finishedAt: "2026-01-01T00:00:00.000Z" });
+    const rerun = report(1, shards[0]!, { finishedAt: "2026-01-01T01:00:00.000Z" });
+    const second = report(2, shards[1]!, { finishedAt: "2026-01-01T00:30:00.000Z" });
+    expect(verifyDesktopE2eShardReports({ manifest, profile, reports: [first, rerun, second] }))
+      .toEqual({ commit: "c0ffee", count: 2, phases: shards.flat().length });
+    // The newest one decides, in either download order.
+    rerun.phases[0]!.status = "FAIL";
+    for (const reports of [[first, rerun, second], [rerun, second, first]]) {
+      expect(() => verifyDesktopE2eShardReports({ manifest, profile, reports }))
+        .toThrow(/incomplete journey evidence/u);
+    }
+  });
+
   it("rejects missing shards, missing phases, failed journeys, and mixed commits", () => {
     expect(() => verifyDesktopE2eShardReports({ manifest, profile, reports: [report(1, shards[0]!)] }))
       .toThrow(/shard 2\/2 has no passing report/u);

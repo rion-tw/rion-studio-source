@@ -21,11 +21,20 @@ impl MacroRuntime {
         &self,
         dispatch: HeldKeyContinuityDispatch<'_>,
     ) -> CoreResult<HeldKeyContinuityDispatchResult> {
-        let input_sequence = input_sequence_role_lock(&self.shared, dispatch.role_id)
-            .map_err(CoreError::Internal)?;
-        let _input_sequence_guard = input_sequence
-            .lock()
-            .map_err(|_| CoreError::Internal("macro input sequence lock poisoned".to_owned()))?;
+        let control = new_invocation_control(
+            format!("held-continuity:{}", dispatch.operation_id),
+            format!("held-continuity:{}", dispatch.loss_revision),
+            HashSet::from([dispatch.role_id.to_owned()]),
+        );
+        // The caller holds the runtime authority barrier, so this must not wait
+        // for a timed key hold to elapse; the held key is what it reasserts.
+        let _input_sequence_guard = acquire_input_sequence(
+            &self.shared,
+            dispatch.role_id,
+            &control,
+            RoleInputSequenceAccess::HeldKeys,
+        )
+        .map_err(CoreError::Internal)?;
         let (input_epoch, mut held_keys) = {
             let mut inner = self
                 .shared
@@ -91,11 +100,6 @@ impl MacroRuntime {
                 status: "noHeldKeys",
             });
         }
-        let control = new_invocation_control(
-            format!("held-continuity:{}", dispatch.operation_id),
-            format!("held-continuity:{}", dispatch.loss_revision),
-            HashSet::from([dispatch.role_id.to_owned()]),
-        );
         let exact_surface = ExactBrowserActionSurface {
             role_id: dispatch.role_id.to_owned(),
             surface_generation: dispatch.surface_generation,

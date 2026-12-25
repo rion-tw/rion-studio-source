@@ -1,7 +1,7 @@
 import { admitRuntimeTabClose, type RuntimeTabCloseCorePort } from "./runtimeTabCloseAdmission";
 import type {
   AppKitRuntimeEventReceiptRecord,
-  CoreAppSnapshotRecord,
+  RuntimeTopologySnapshotRecord,
   RuntimeTabMoveResultRecord,
   RuntimeWindowPreferencesRecord,
   StateGameWindowRecord,
@@ -75,8 +75,8 @@ export interface ChromiumRuntimeActionBackendInput {
 }
 
 interface CoherentWindowFence {
-  readonly core: CoreAppSnapshotRecord;
-  readonly logical: CoreAppSnapshotRecord["logicalWindows"][number];
+  readonly core: RuntimeTopologySnapshotRecord;
+  readonly logical: RuntimeTopologySnapshotRecord["logicalWindows"][number];
   readonly native: ChromiumRuntimeExecutorSnapshot["windows"][number];
 }
 
@@ -355,7 +355,7 @@ implements ChromiumRuntimeActionBackend {
   async #coherentWindow(
     windowId: string, allowPendingRevision = false
   ): Promise<CoherentWindowFence> {
-    const core = await this.#input.core.invoke({ type: "appSnapshot" });
+    const core = await this.#input.core.invoke({ type: "runtimeTopologySnapshot" });
     const logical = core.logicalWindows.find((window) => window.windowId === windowId);
     const native = this.#input.readNativeSnapshot().windows.find(
       (window) => window.windowId === windowId
@@ -380,7 +380,7 @@ implements ChromiumRuntimeActionBackend {
   async #coherentTab(
     tabId: string, allowPendingRevision = false
   ): Promise<CoherentWindowFence> {
-    const core = await this.#input.core.invoke({ type: "appSnapshot" });
+    const core = await this.#input.core.invoke({ type: "runtimeTopologySnapshot" });
     const owners = core.logicalWindows.filter((window) =>
       window.tabs.some((tab) => tab.id === tabId)
     );
@@ -647,7 +647,7 @@ implements ChromiumRuntimeActionBackend {
     operationId: string,
     sourceWindowId: string
   ): Promise<void> {
-    const core = await this.#input.core.invoke({ type: "appSnapshot" });
+    const core = await this.#input.core.invoke({ type: "runtimeTopologySnapshot" });
     const logical = core.logicalWindows.find(
       (window) => window.windowId === sourceWindowId
     );
@@ -674,7 +674,7 @@ implements ChromiumRuntimeActionBackend {
       windowGeneration: logical.windowGeneration,
       topologyRevision: logical.revision
     });
-    const afterCore = await this.#input.core.invoke({ type: "appSnapshot" });
+    const afterCore = await this.#input.core.invoke({ type: "runtimeTopologySnapshot" });
     const afterNative = this.#input.readNativeSnapshot();
     if (
       afterCore.logicalWindows.some((window) => window.windowId === sourceWindowId) ||
@@ -751,7 +751,7 @@ implements ChromiumRuntimeActionBackend {
     windowId: string,
     deleteWindow: boolean
   ): Promise<SystemRuntimeOperationSummaryRecord> {
-    const core = await this.#input.core.invoke({ type: "appSnapshot" });
+    const core = await this.#input.core.invoke({ type: "runtimeTopologySnapshot" });
     const logical = core.logicalWindows.find((window) => window.windowId === windowId);
     if (!logical) {
       if (deleteWindow) await this.#input.core.invoke({ type: "gameWindowDelete", id: windowId });
@@ -765,7 +765,11 @@ implements ChromiumRuntimeActionBackend {
         windowId
       });
     }
-    const fence = await this.#coherentWindow(windowId);
+    // The same admission as #stopTab: a tab that is still loading keeps the
+    // native revision behind Core, and must not make its window unclosable.
+    const fence = await this.#coherentWindow(
+      windowId, this.#input.platform === "win32" && logical.tabs.length > 0
+    );
     if (this.#input.platform === "darwin") {
       const receipt = await this.#input.appKit!.events.closeWindow(
         this.#appKitObservations([windowId])

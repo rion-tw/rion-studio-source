@@ -84,18 +84,10 @@ mod platform {
         physical_keyboard_sequence: u64,
         physical_key_events:
             std::collections::VecDeque<crate::physical_key_evidence::PhysicalKeyEvidence>,
-        physical_held_codes: std::collections::HashSet<String>,
     }
 
     impl ShortcutOwner {
-        fn record_key(&mut self, vk: u32, scan: u32, flags: u32, released: bool) {
-            let code = crate::physical_key_evidence::windows_key_code(vk, scan, flags & 1 != 0);
-            let repeat = if released {
-                self.physical_held_codes.remove(&code);
-                false
-            } else {
-                !self.physical_held_codes.insert(code.clone())
-            };
+        fn record_key(&mut self, code: String, released: bool, repeat: bool) {
             self.physical_keyboard_sequence = self.physical_keyboard_sequence.saturating_add(1);
             self.physical_key_events
                 .push_back(crate::physical_key_evidence::PhysicalKeyEvidence {
@@ -118,6 +110,9 @@ mod platform {
         keyboard_hook: Option<HHOOK>,
         mouse_hook: Option<HHOOK>,
         hook_callbacks: u32,
+        // Key state is desktop-wide: Alt+Tab presses here and releases in
+        // another window, and Chromium's `repeat` follows that same state.
+        held_codes: std::collections::HashSet<String>,
         owners: HashMap<usize, ShortcutOwner>,
     }
 
@@ -182,6 +177,19 @@ mod platform {
             SHORTCUT_REGISTRY.with(|registry| {
                 let mut registry = registry.borrow_mut();
                 registry.hook_callbacks = registry.hook_callbacks.saturating_add(1);
+                let released = keyboard.flags.contains(LLKHF_UP)
+                    || (wparam.0 != WM_KEYDOWN as usize && wparam.0 != WM_SYSKEYDOWN as usize);
+                let code = crate::physical_key_evidence::windows_key_code(
+                    keyboard.vkCode,
+                    keyboard.scanCode,
+                    keyboard.flags.0 & 1 != 0,
+                );
+                let repeat = if released {
+                    registry.held_codes.remove(&code);
+                    false
+                } else {
+                    !registry.held_codes.insert(code.clone())
+                };
                 // SAFETY: this hook reads only the exact current foreground
                 // HWND and never enumerates or guesses Chromium HWNDs.
                 let foreground = unsafe { GetForegroundWindow() };
@@ -189,14 +197,7 @@ mod platform {
                     return;
                 };
                 owner.foreground_matches = owner.foreground_matches.saturating_add(1);
-                let released = keyboard.flags.contains(LLKHF_UP)
-                    || (wparam.0 != WM_KEYDOWN as usize && wparam.0 != WM_SYSKEYDOWN as usize);
-                owner.record_key(
-                    keyboard.vkCode,
-                    keyboard.scanCode,
-                    keyboard.flags.0,
-                    released,
-                );
+                owner.record_key(code, released, repeat);
                 owner.physical_input_sequence = owner.physical_input_sequence.saturating_add(1);
             });
         }));
@@ -387,7 +388,6 @@ mod platform {
                     physical_input_sequence: 0,
                     physical_keyboard_sequence: 0,
                     physical_key_events: std::collections::VecDeque::new(),
-                    physical_held_codes: std::collections::HashSet::new(),
                 },
             );
             Ok(ui_thread_id)

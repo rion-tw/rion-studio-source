@@ -34,7 +34,3 @@ export function readRequestedMacroRoleIds(search: string): string[] | undefined 
 
   return [...new Set(parameters.getAll("roleId").map((roleId) => roleId.trim()).filter(Boolean))];
 }
-
-export function readRequestedMacroRoleId(search: string): string | undefined {
-  return readRequestedMacroRoleIds(search)?.[0];
-}

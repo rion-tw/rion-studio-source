@@ -11,7 +11,12 @@ import {
 } from "./desktopE2eUserDataPaths.mjs";
 import { observeElectronPhaseShutdown } from "./desktopE2eElectronShutdown.mjs";
 import { resolveDesktopE2eFocusedPhases } from "./desktopE2eFocusedPhases.mjs";
+import { resolveDesktopE2ePhaseOutcome } from "./desktopE2ePhaseOutcome.mjs";
 import { focusedPhaseDependencies, phaseNamespaces } from "./desktopE2ePhaseTopology.mjs";
+import {
+  ownDesktopE2eProcessGroup,
+  releaseDesktopE2eProcessGroup
+} from "./desktopE2eProcessGroup.mjs";
 import { parseDesktopE2eShard, partitionDesktopE2ePhases } from "./desktopE2eShards.mjs";
 import { createMacosGameModeDevelopmentBundle } from
   "./electronMacosGameModeBundle.mjs";
@@ -147,6 +152,9 @@ async function run(command, args, options = {}) {
     env: { ...process.env, ...options.env },
     stdio: options.logPath ? ["ignore", "pipe", "pipe"] : "inherit"
   });
+  if (options.isolatedProcessGroup && child.pid) {
+    ownDesktopE2eProcessGroup(child.pid, () => fixture?.child.kill("SIGTERM"));
+  }
   let output = "";
   const stream = options.logPath ? createWriteStream(options.logPath) : undefined;
   for (const source of [child.stdout, child.stderr]) {
@@ -165,18 +173,7 @@ async function run(command, args, options = {}) {
     });
   });
   if (stream) await new Promise((resolveEnd) => stream.end(resolveEnd));
-  return { code, output, processGroupId: options.isolatedProcessGroup ? child.pid : undefined };
-}
-
-function cleanupPhaseProcessGroup(processGroupId) {
-  if (!processGroupId || process.platform !== "darwin") return;
-  // WebDriverIO can exit while its ChromeDriver children remain. The isolated
-  // group contains only this completed phase, including any orphaned drivers.
-  try {
-    process.kill(-processGroupId, "SIGKILL");
-  } catch (error) {
-    if (error?.code !== "ESRCH") throw error;
-  }
+  return { code, output };
 }
 
 async function captureMacosCrashReports(phaseDir, phaseStartedAt) {
@@ -1121,31 +1118,40 @@ try {
       },
       logPath: resolve(phaseDir, "runner.log")
     });
-    const forcedTermination = isExpectedDesktopE2eForcedTermination(phase)
-      ? await acceptedDesktopE2eForcedTermination(phaseDir)
-      : undefined;
-    const shutdown = await observeElectronPhaseShutdown({
-      driver: executionPlan.driver,
-      forcedTermination: Boolean(forcedTermination),
-      exitCode: result.code,
-      readFinalFlush: () => acceptedElectronFinalFlush(phaseDir, phase),
-      waitForProcessExit: (electronFinalFlush) => awaitElectronProcessExit(electronFinalFlush, phase)
-    });
-    const electronFinalFlush = shutdown.finalFlush;
-    const nativeRuntimeEvidence = executionPlan.driver === "electron"
-      && (result.code === 0 || Boolean(forcedTermination))
-      ? await validateChromiumJourneyRuntimeEvidence({
-        phase,
-        phaseDirectory: phaseDir,
-        platform: executionPlan.platform
-      }) ?? await validateChromiumRoleRuntimeEvidence(phase, phaseDir)
-      : undefined;
+    const expectsForcedTermination = isExpectedDesktopE2eForcedTermination(phase);
     const blocked = blockedReason(result.output);
-    const sqliteEvidence = await captureSqlite(
-      phase,
-      userDataDir,
-      result.code === 0 || Boolean(forcedTermination)
-    );
+    let forcedTermination;
+    let shutdown;
+    let nativeRuntimeEvidence;
+    let sqliteEvidence;
+    let evidenceError;
+    try {
+      forcedTermination = expectsForcedTermination
+        ? await acceptedDesktopE2eForcedTermination(phaseDir)
+        : undefined;
+      shutdown = await observeElectronPhaseShutdown({
+        driver: executionPlan.driver,
+        forcedTermination: Boolean(forcedTermination),
+        exitCode: result.code,
+        readFinalFlush: () => acceptedElectronFinalFlush(phaseDir, phase),
+        waitForProcessExit: (electronFinalFlush) => awaitElectronProcessExit(electronFinalFlush, phase)
+      });
+      nativeRuntimeEvidence = executionPlan.driver === "electron"
+        && (result.code === 0 || Boolean(forcedTermination))
+        ? await validateChromiumJourneyRuntimeEvidence({
+          phase,
+          phaseDirectory: phaseDir,
+          platform: executionPlan.platform
+        }) ?? await validateChromiumRoleRuntimeEvidence(phase, phaseDir)
+        : undefined;
+      sqliteEvidence = await captureSqlite(
+        phase,
+        userDataDir,
+        result.code === 0 || Boolean(forcedTermination)
+      );
+    } catch (error) {
+      evidenceError = error;
+    }
     if (result.code !== 0 && !forcedTermination) {
       try {
         await captureMacosCrashReports(phaseDir, phaseStartedAt);
@@ -1154,29 +1160,29 @@ try {
           `${String(error)}\n`);
       }
     }
-    const phaseStatus = blocked
-      ? "BLOCKED"
-      : forcedTermination
-        ? "EXPECTED_FORCE_TERMINATION"
-        : result.code === 0 ? "PASS" : "FAIL";
+    const outcome = resolveDesktopE2ePhaseOutcome({
+      blocked,
+      evidenceError,
+      exitCode: result.code,
+      expectsForcedTermination,
+      forcedTermination: Boolean(forcedTermination),
+      phase
+    });
     report.phases.push({
       blockedReason: blocked,
+      evidenceError: evidenceError ? String(evidenceError) : undefined,
       exitCode: result.code,
       expectedForcedTermination: forcedTermination ? true : undefined,
-      electronFinalFlush: electronFinalFlush ? true : undefined,
-      electronProcessExited: shutdown.processExited,
-      electronShutdownError: shutdown.shutdownError,
+      electronFinalFlush: shutdown?.finalFlush ? true : undefined,
+      electronProcessExited: shutdown?.processExited,
+      electronShutdownError: shutdown?.shutdownError,
       nativeRuntimeEvidence,
       phase,
       sqliteEvidence,
-      status: phaseStatus
+      status: outcome.status
     });
-    cleanupPhaseProcessGroup(result.processGroupId);
-    if (blocked || (result.code !== 0 && !forcedTermination)) {
-      throw new Error(
-        blocked ?? `Desktop E2E phase ${phase} failed (${result.code})`
-      );
-    }
+    releaseDesktopE2eProcessGroup();
+    if (outcome.failure) throw outcome.failure;
   }
   // A shard proves only its own phases; the CI journey job verifies the
   // complete profile across every shard's report.
@@ -1197,6 +1203,11 @@ try {
 } catch (error) {
   failure = error;
 } finally {
+  try {
+    releaseDesktopE2eProcessGroup();
+  } catch (error) {
+    failure ??= error;
+  }
   if (fixture) await fixture.close();
   if (macosGameModeBundle) {
     try {

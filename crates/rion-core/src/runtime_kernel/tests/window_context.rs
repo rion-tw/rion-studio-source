@@ -292,10 +292,11 @@ fn acknowledged_presentation_requires_exact_window_revision_generation_and_conte
         );
     }
     kernel
-        .apply(RuntimeIntent::EnsureWindow {
-            operation_id: "uninitialized-window".to_owned(),
-            window_id: "no-placement".to_owned(),
-        })
+        .apply(topology(
+            "uninitialized-window",
+            "no-placement",
+            vec![("no-placement", 1, Vec::new())],
+        ))
         .unwrap();
     let uninitialized = kernel.snapshot_window("no-placement").unwrap().unwrap();
     let result = kernel

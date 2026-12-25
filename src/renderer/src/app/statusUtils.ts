@@ -16,15 +16,6 @@ export function createRoleStats(
   };
 }
 
-export function mergeStatus(statuses: RoleStatus[], nextStatus: RoleStatus): RoleStatus[] {
-  const filtered = statuses.filter((status) => status.roleId !== nextStatus.roleId);
-  return [...filtered, nextStatus];
-}
-
-export function mergeStatuses(statuses: RoleStatus[], nextStatuses: RoleStatus[]): RoleStatus[] {
-  return nextStatuses.reduce((current, status) => mergeStatus(current, status), statuses);
-}
-
 export function shouldShowUpdateBadge(status: AppUpdateStatus | null): boolean {
   if (!status) {
     return false;

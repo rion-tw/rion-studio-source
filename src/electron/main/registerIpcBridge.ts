@@ -66,6 +66,7 @@ function canOwnShutdownDrain(
 ): boolean {
   return method === "quitApplication"
     || method === "confirmApplicationQuit"
+    || method === "restartApplication"
     || method === "installDownloadedUpdate"
     // An update check can download for many minutes and also publishes its
     // outcome as status events, so quitting never waits for that request.

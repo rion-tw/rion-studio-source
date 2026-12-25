@@ -6,28 +6,8 @@ impl AppCore {
         selection: crate::model::PortableDataSelectionRecord,
         resolutions: Vec<crate::model::PortableMacroConflictResolutionRecord>,
     ) -> CoreResult<Value> {
-    let runtime_snapshot = self
-        .browser_runtime
-        .invoke_browser_runtime(BrowserRuntimeCommand::Snapshot)?
-        .snapshot;
-    let running_role_ids = runtime_snapshot
-        .roles
-        .iter()
-        .filter(|role| role.runtime == "embedded")
-        .map(|role| role.role_id.clone())
-        .collect::<std::collections::HashSet<_>>();
-    let running_workspace_ids = runtime_snapshot
-        .workspaces
-        .iter()
-        .filter(|workspace| workspace.runtime == "embedded")
-        .map(|workspace| workspace_operation_key(&workspace.workspace_id))
-        .collect::<std::collections::HashSet<_>>();
-    if selection.game_windows && !running_role_ids.is_empty() {
-        return Err(CoreError::Domain {
-            code: "PORTABLE_IMPORT_GAME_WINDOWS_RUNNING",
-            message: "Stop all running roles before importing Game Windows.".to_owned(),
-        });
-    }
+    let imports_game_windows = selection.game_windows;
+    self.require_portable_import_idle(imports_game_windows, &[])?;
     let (before, prepared) = {
         let _guard = self.state_mutation_guard()?;
         let snapshot = self.read_typed_snapshot()?;
@@ -40,22 +20,12 @@ impl AppCore {
         (snapshot, prepared)
     };
     let operation_role_ids = portable_operation_role_ids(&before, &prepared.snapshot)?;
-    if operation_role_ids
-        .iter()
-        .any(|id| running_role_ids.contains(id) || running_workspace_ids.contains(id))
-    {
-        return Err(CoreError::Domain {
-            code: "PORTABLE_IMPORT_ROLES_RUNNING",
-            message:
-                "Stop affected roles before importing Games, Roles, or Workspaces."
-                    .to_owned(),
-        });
-    }
+    self.require_portable_import_idle(imports_game_windows, &operation_role_ids)?;
     let browser_lease = if operation_role_ids.is_empty() {
         None
     } else {
         Some(self.browser_operations.acquire(BrowserOperationRequest {
-            role_ids: operation_role_ids,
+            role_ids: operation_role_ids.clone(),
             kind: "recoverableMutation".to_owned(),
         })?)
     };
@@ -105,6 +75,9 @@ impl AppCore {
                     .to_owned(),
             });
         }
+        // A launch that already held one of these leases was not visible to the
+        // checks above; it is committed by the time this import owns them.
+        self.require_portable_import_idle(imports_game_windows, &operation_role_ids)?;
         let snapshot = serde_json::to_value(&prepared.snapshot)
             .map_err(|error| CoreError::Internal(error.to_string()))?;
         let (revision, changed) =
@@ -140,5 +113,46 @@ impl AppCore {
         }
     }
 
+    }
+
+    fn require_portable_import_idle(
+        &self,
+        imports_game_windows: bool,
+        operation_ids: &[String],
+    ) -> CoreResult<()> {
+        let snapshot = self
+            .browser_runtime
+            .invoke_browser_runtime(BrowserRuntimeCommand::Snapshot)?
+            .snapshot;
+        let running_role_ids = snapshot
+            .roles
+            .iter()
+            .filter(|role| role.runtime == "embedded")
+            .map(|role| role.role_id.clone())
+            .collect::<std::collections::HashSet<_>>();
+        if imports_game_windows && !running_role_ids.is_empty() {
+            return Err(CoreError::Domain {
+                code: "PORTABLE_IMPORT_GAME_WINDOWS_RUNNING",
+                message: "Stop all running roles before importing Game Windows.".to_owned(),
+            });
+        }
+        let running_workspace_ids = snapshot
+            .workspaces
+            .iter()
+            .filter(|workspace| workspace.runtime == "embedded")
+            .map(|workspace| workspace_operation_key(&workspace.workspace_id))
+            .collect::<std::collections::HashSet<_>>();
+        if operation_ids
+            .iter()
+            .any(|id| running_role_ids.contains(id) || running_workspace_ids.contains(id))
+        {
+            return Err(CoreError::Domain {
+                code: "PORTABLE_IMPORT_ROLES_RUNNING",
+                message:
+                    "Stop affected roles before importing Games, Roles, or Workspaces."
+                        .to_owned(),
+            });
+        }
+        Ok(())
     }
 }

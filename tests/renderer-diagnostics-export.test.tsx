@@ -102,6 +102,59 @@ describe("diagnostic export log cleanup", () => {
     expect(screen.getAllByText("message 7")).toHaveLength(1);
   });
 
+  it("keeps the newest search result when an older query answers last", async () => {
+    const entry = (id: string): LogEntry => ({
+      id, timestamp: "2026-08-02T00:00:00Z", level: "info", source: "main", event: "test", sessionId: "session", message: `message ${id}`
+    });
+    let resolveOlder = (_page: { entries: LogEntry[] }): void => undefined;
+    const queryLogs = vi.fn(async (query?: { search?: string }) => {
+      if (query?.search === "older") return new Promise<{ entries: LogEntry[] }>((resolve) => { resolveOlder = resolve; });
+      return { entries: query?.search === "newer" ? [entry("newer")] : [] };
+    });
+    const { getLogStatus } = renderDiagnostics({ queryLogs });
+    await waitForInitialLogRefresh(getLogStatus);
+    const search = screen.getByRole("textbox", { name: en["settings.logsSearch"] });
+    fireEvent.change(search, { target: { value: "older" } });
+    await waitFor(() => expect(queryLogs).toHaveBeenLastCalledWith(expect.objectContaining({ search: "older" })));
+    fireEvent.change(search, { target: { value: "newer" } });
+    await screen.findByText("message newer");
+
+    await act(async () => resolveOlder({ entries: [entry("older")] }));
+
+    expect(screen.getByText("message newer")).toBeTruthy();
+    expect(screen.queryByText("message older")).toBeNull();
+  });
+
+  it("reloads with the search typed while an export was running", async () => {
+    let finishExport = (_result: { filePath: string; logFileCount: number }): void => undefined;
+    const { getLogStatus, queryLogs } = renderDiagnostics({
+      exportDiagnostics: () => new Promise((resolve) => { finishExport = resolve; })
+    });
+    await waitForInitialLogRefresh(getLogStatus);
+    fireEvent.click(await screen.findByRole("button", { name: "Export diagnostics" }));
+    fireEvent.change(screen.getByRole("textbox", { name: en["settings.logsSearch"] }), { target: { value: "macro" } });
+    await waitFor(() => expect(queryLogs).toHaveBeenCalledTimes(2));
+
+    await act(async () => finishExport({ filePath: "/exports/diagnostics.zip", logFileCount: 1 }));
+
+    await waitFor(() => expect(queryLogs).toHaveBeenCalledTimes(3));
+    expect(queryLogs).toHaveBeenLastCalledWith(expect.objectContaining({ search: "macro" }));
+  });
+
+  it("does not repeat a live row that a refresh already returned", async () => {
+    const entry: LogEntry = {
+      id: "entry-1", timestamp: "2026-08-02T00:00:00Z", level: "info", source: "main", event: "test", sessionId: "session", message: "message once"
+    };
+    let publish = (_entry: LogEntry): void => undefined;
+    renderDiagnostics({
+      queryLogs: vi.fn(async () => ({ entries: [entry] })),
+      onLogEntryAdded: (listener: (value: LogEntry) => void) => { publish = listener; return () => undefined; }
+    });
+    await screen.findByText("message once");
+    act(() => publish({ ...entry }));
+    expect(screen.getAllByText("message once")).toHaveLength(1);
+  });
+
   it("filters live rows by whole search tokens like the queried log search", async () => {
     let publish: ((entry: LogEntry) => void) | undefined;
     const { getLogStatus, queryLogs } = renderDiagnostics({

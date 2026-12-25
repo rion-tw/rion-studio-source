@@ -1,11 +1,19 @@
 impl AppCore {
     fn fresh_session_evidence(&self, role: &str) -> CoreResult<Option<OperationJournalRecord>> {
+        let journals = self.with_runtime(|runtime| runtime.state.operation_journals())?;
+        self.fresh_session_evidence_in(role, &journals)
+    }
+
+    fn fresh_session_evidence_in(
+        &self,
+        role: &str,
+        journals: &[OperationJournalRecord],
+    ) -> CoreResult<Option<OperationJournalRecord>> {
         let current = self.role_session_migration(role.to_owned())?;
         let platform = match self.platform {
             rion_platform::Platform::Macos => "macos",
             rion_platform::Platform::Windows => "windows",
         };
-        let journals = self.with_runtime(|runtime| runtime.state.operation_journals())?;
         for journal in journals {
             if journal.kind != crate::session_recovery::fresh::KIND
                 || journal.phase != "ready"
@@ -39,7 +47,7 @@ impl AppCore {
                     "RECOVERY_FRESH_EVIDENCE_INVALID",
                 ));
             }
-            return Ok(Some(journal));
+            return Ok(Some(journal.clone()));
         }
         Ok(None)
     }

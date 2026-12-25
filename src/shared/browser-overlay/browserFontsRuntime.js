@@ -61,19 +61,15 @@
     globalThis,
     INJECTED_PAYLOAD_KEY
   );
-  const hasInjectedPayload = Boolean(
-    injectedDescriptor &&
-    Object.prototype.hasOwnProperty.call(injectedDescriptor, "value") &&
-    injectedDescriptor.configurable
-  );
-  const injectedPayload = hasInjectedPayload ? injectedDescriptor.value : undefined;
-  if (hasInjectedPayload) delete globalThis[INJECTED_PAYLOAD_KEY];
+  if (!injectedDescriptor?.configurable || !("value" in injectedDescriptor)) {
+    throw new Error("The browser-font runtime requires an injected payload.");
+  }
+  const injectedPayload = injectedDescriptor.value;
+  delete globalThis[INJECTED_PAYLOAD_KEY];
 
   const previous = globalThis[RUNTIME_KEY];
   if (previous?.version === VERSION && typeof previous.refresh === "function") {
-    return hasInjectedPayload
-      ? previous.refresh(injectedPayload)
-      : previous.refresh();
+    return previous.refresh(injectedPayload);
   }
 
   const state = {
@@ -85,9 +81,7 @@
     failedFaceCount: 0,
     faces: [],
     loadedCatalogIds: new Set(),
-    refreshSequence: 0,
-    sourceMode: hasInjectedPayload ? "injected" : "tauri",
-    version: VERSION
+    refreshSequence: 0
   };
   const canvasContexts = new WeakMap();
   const canvasQualityRecords = new WeakMap();
@@ -212,11 +206,25 @@
     return state.canvasFontsActive || canvasContexts.has(context);
   }
 
-  function synchronizeCanvasContext(
-    context,
-    fontDescriptor,
-    nativeFont = fontDescriptor.get.call(context)
-  ) {
+  // Serializing the native font is most of the cost of a custom-font draw. All
+  // native font writes go through these hooks except a Canvas reset, and a reset
+  // also drops the applied text quality: while that is in place, the recorded
+  // font is exact.
+  function nativeCanvasFont(context, fontDescriptor, qualityHooks) {
+    const record = canvasContexts.get(context);
+    return record && canvasQualityKept(context, qualityHooks)
+      ? record.effectiveFont
+      : fontDescriptor.get.call(context);
+  }
+
+  // Undefined when no text quality is applied, false once a reset dropped it.
+  function canvasQualityKept(context, hooks) {
+    if (!canvasQualityRecords.get(context)?.applied) return undefined;
+    const hook = hooks.find((candidate) => candidate.supported);
+    return hook && hook.descriptor.get.call(context) === hook.quality.desired;
+  }
+
+  function synchronizeCanvasContext(context, nativeFont) {
     let record = canvasContexts.get(context);
     if (!record) {
       record = {
@@ -239,12 +247,7 @@
     return record;
   }
 
-  function applyCanvasFont(
-    context,
-    fontDescriptor,
-    record,
-    nativeFont = fontDescriptor.get.call(context)
-  ) {
+  function applyCanvasFont(context, fontDescriptor, record, nativeFont) {
     if (record.revision === state.canvasRevision && nativeFont === record.effectiveFont) {
       return record;
     }
@@ -273,13 +276,13 @@
     }
   }
 
-  function prepareCanvasContext(context, fontDescriptor) {
+  function prepareCanvasContext(context, fontDescriptor, qualityHooks) {
     try {
-      const nativeFont = fontDescriptor.get.call(context);
+      const nativeFont = nativeCanvasFont(context, fontDescriptor, qualityHooks);
       const record = applyCanvasFont(
         context,
         fontDescriptor,
-        synchronizeCanvasContext(context, fontDescriptor, nativeFont),
+        synchronizeCanvasContext(context, nativeFont),
         nativeFont
       );
       releaseInactiveCanvasContext(context, record);
@@ -304,6 +307,15 @@
     return hooks;
   }
 
+  // Saved frames share `values` with the record, so it is replaced, never written.
+  function nativeCanvasQuality(context, hooks) {
+    const values = {};
+    for (const hook of hooks) {
+      if (hook.supported) values[hook.quality.name] = hook.descriptor.get.call(context);
+    }
+    return values;
+  }
+
   // Text quality stays applied in native Canvas state instead of being set and
   // restored around every draw: each native textRendering/fontKerning change
   // rebuilds the context font and discards its shaping cache, which made
@@ -313,20 +325,12 @@
   // native state is the page's value again.
   function synchronizeCanvasQuality(context, hooks) {
     const record = canvasQualityRecords.get(context);
-    if (!record?.applied) return record;
-    for (const hook of hooks) {
-      if (!hook.supported || hook.descriptor.get.call(context) === hook.quality.desired) {
-        continue;
-      }
-      for (const current of hooks) {
-        if (current.supported) {
-          record.values[current.quality.name] = current.descriptor.get.call(context);
-        }
-      }
-      record.applied = false;
-      record.savedQuality = [];
-      break;
-    }
+    if (canvasQualityKept(context, hooks) !== false) return record;
+    record.values = nativeCanvasQuality(context, hooks);
+    record.applied = false;
+    record.savedQuality = [];
+    const font = canvasContexts.get(context);
+    if (font) font.savedFonts = [];
     return record;
   }
 
@@ -351,10 +355,10 @@
         record = { applied: false, savedQuality: [], values: {} };
         canvasQualityRecords.set(context, record);
       }
+      record.values = nativeCanvasQuality(context, hooks);
       for (const hook of hooks) {
         if (!hook.supported) continue;
-        const pageValue = hook.descriptor.get.call(context);
-        record.values[hook.quality.name] = pageValue;
+        const pageValue = record.values[hook.quality.name];
         if (pageValue === hook.quality.desired) continue;
         hook.descriptor.set.call(context, hook.quality.desired);
         if (hook.descriptor.get.call(context) !== hook.quality.desired) {
@@ -368,20 +372,9 @@
     }
   }
 
-  function canvasQualityFrame(context, hooks) {
-    if (hooks.length === 0 || !canvasQualityRecords.has(context)) return undefined;
+  function restoreCanvasQuality(context, hooks, record) {
+    if (!record) return;
     try {
-      const record = synchronizeCanvasQuality(context, hooks);
-      return { record, values: record.applied ? { ...record.values } : null };
-    } catch {
-      return undefined;
-    }
-  }
-
-  function restoreCanvasQuality(context, hooks, frame) {
-    if (!frame) return;
-    try {
-      const { record } = frame;
       if (record.savedQuality.length > 0) {
         const values = record.savedQuality.pop();
         if (values) {
@@ -390,8 +383,10 @@
         } else {
           record.applied = false;
         }
+      } else if (canvasQualityKept(context, hooks) === false) {
+        // This frame was saved before the text quality was applied.
+        record.applied = false;
       }
-      synchronizeCanvasQuality(context, hooks);
     } catch {
       // Native restore already completed; optional typography stays native.
     }
@@ -441,7 +436,9 @@
         get() {
           if (!canvasFontTracked(this)) return fontDescriptor.get.call(this);
           try {
-            return synchronizeCanvasContext(this, fontDescriptor).originalFont;
+            return synchronizeCanvasContext(
+              this, nativeCanvasFont(this, fontDescriptor, qualityHooks)
+            ).originalFont;
           } catch {
             return fontDescriptor.get.call(this);
           }
@@ -453,7 +450,9 @@
           }
           let record;
           try {
-            record = synchronizeCanvasContext(this, fontDescriptor);
+            record = synchronizeCanvasContext(
+              this, nativeCanvasFont(this, fontDescriptor, qualityHooks)
+            );
             // synchronizeCanvasContext proves native state equals the
             // effective font whenever the record keeps its revision.
             if (
@@ -501,7 +500,9 @@
               if (record?.applied && hook.supported) {
                 // Canvas enum attributes ignore unknown values.
                 const next = String(value);
-                if (hook.quality.values.has(next)) record.values[name] = next;
+                if (hook.quality.values.has(next)) {
+                  record.values = { ...record.values, [name]: next };
+                }
                 return;
               }
             } catch {
@@ -519,7 +520,7 @@
         Object.defineProperty(prototype, name, {
           ...descriptor,
           value(...args) {
-            if (canvasFontTracked(this)) prepareCanvasContext(this, fontDescriptor);
+            if (canvasFontTracked(this)) prepareCanvasContext(this, fontDescriptor, qualityHooks);
             prepareCanvasQualityIfTracked(this);
             return nativeMethod.apply(this, args);
           }
@@ -533,17 +534,18 @@
         ...saveDescriptor,
         value(...args) {
           const record = canvasFontTracked(this)
-            ? prepareCanvasContext(this, fontDescriptor)
+            ? prepareCanvasContext(this, fontDescriptor, qualityHooks)
             : undefined;
           // Apply before the native frame is saved, so the matching restore
           // keeps native state applied for save/draw/restore render loops.
           prepareCanvasQualityIfTracked(this);
-          const qualityFrame = canvasQualityFrame(this, qualityHooks);
+          const quality = canvasQualityRecords.get(this);
           const result = nativeSave.apply(this, args);
           if (record && canvasContexts.get(this) === record) {
-            record.savedFonts.push(record.originalFont);
+            const { effectiveFont, originalFont, revision } = record;
+            record.savedFonts.push({ effectiveFont, originalFont, revision });
           }
-          qualityFrame?.record.savedQuality.push(qualityFrame.values);
+          quality?.savedQuality.push(quality.applied ? quality.values : null);
           return result;
         }
       });
@@ -555,12 +557,19 @@
         ...restoreDescriptor,
         value(...args) {
           const fontTracked = canvasFontTracked(this);
-          const qualityFrame = canvasQualityFrame(this, qualityHooks);
-          if (!fontTracked && !qualityFrame) return nativeRestore.apply(this, args);
+          let quality;
+          try {
+            quality = synchronizeCanvasQuality(this, qualityHooks);
+          } catch {
+            // Let the native method report invalid receivers or state.
+          }
+          if (!fontTracked && !quality) return nativeRestore.apply(this, args);
           let record;
           if (fontTracked) {
             try {
-              record = synchronizeCanvasContext(this, fontDescriptor);
+              record = synchronizeCanvasContext(
+                this, nativeCanvasFont(this, fontDescriptor, qualityHooks)
+              );
             } catch {
               // Let the native method report invalid receivers or state.
             }
@@ -568,19 +577,25 @@
           const result = nativeRestore.apply(this, args);
           if (record?.savedFonts.length) {
             try {
-              record.originalFont = record.savedFonts.pop();
-              record.requestedFont = record.originalFont;
-              record.effectiveFont = fontDescriptor.get.call(this);
-              record.revision = -1;
+              const saved = record.savedFonts.pop();
+              record.originalFont = saved.originalFont;
+              record.requestedFont = saved.originalFont;
+              // The native frame was saved with this font applied.
+              const kept = canvasQualityKept(this, qualityHooks);
+              record.effectiveFont = kept
+                ? saved.effectiveFont
+                : fontDescriptor.get.call(this);
+              record.revision = kept ? saved.revision : -1;
               applyCanvasFont(this, fontDescriptor, record, record.effectiveFont);
               releaseInactiveCanvasContext(this, record);
             } catch {
               // Native restore already completed; the next draw resynchronizes.
             }
           } else if (fontTracked) {
-            prepareCanvasContext(this, fontDescriptor);
+            // This frame was saved before the font was tracked, so its font is unknown.
+            prepareCanvasContext(this, fontDescriptor, []);
           }
-          restoreCanvasQuality(this, qualityHooks, qualityFrame);
+          restoreCanvasQuality(this, qualityHooks, quality);
           return result;
         }
       });
@@ -868,26 +883,13 @@
     return applicationEvidence(sequence, settings);
   }
 
-  async function refresh(payloadOverride) {
-    const hasPayloadOverride = arguments.length > 0;
+  async function refresh(payload) {
     const sequence = ++state.refreshSequence;
     try {
-      let payload = payloadOverride;
-      if (!hasPayloadOverride) {
-        if (state.sourceMode !== "tauri") {
-          throw new Error("The injected browser-font runtime requires an exact payload.");
-        }
-        const internals = globalThis.__TAURI_INTERNALS__;
-        if (!internals || typeof internals.invoke !== "function") return undefined;
-        payload = await internals.invoke("rion_browser_font_payload");
-      } else {
-        state.sourceMode = "injected";
-      }
       return await installPayload(payload, sequence);
     } catch (error) {
       if (sequence === state.refreshSequence) removeAppliedFonts();
-      if (hasPayloadOverride || state.sourceMode === "injected") throw error;
-      return undefined;
+      throw error;
     }
   }
 
@@ -902,5 +904,5 @@
     writable: false
   });
   installCanvasHooks();
-  return hasInjectedPayload ? refresh(injectedPayload) : refresh();
+  return refresh(injectedPayload);
 })();

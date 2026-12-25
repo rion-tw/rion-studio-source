@@ -34,26 +34,6 @@ export interface ElectronCoreCommandPort {
 }
 
 const CORE_API_UNHANDLED = Symbol("CORE_API_UNHANDLED");
-const RUNTIME_ACTION_METHODS = new Set<RionApiDispatchMethod>([
-  "updateGameWindow",
-  "showGameWindow",
-  "hideGameWindow",
-  "stopGameWindow",
-  "deleteGameWindow",
-  "showGameWindowTab",
-  "moveGameWindowTab",
-  "moveGameWindowTabToNewWindow",
-  "reorderGameWindowTab",
-  "setGameWindowTabMuted",
-  "setGameWindowTabHidden",
-  "stopGameWindowTab",
-  "restoreSavedGameWindows",
-  "discardSavedGameWindows",
-  "updateRuntimeWindowPreferences",
-  "consumePendingQuickAccessRequest",
-  "presentQuickAccessRequest",
-  "resolveQuickAccessRequest"
-]);
 
 function typedArgs<Method extends RionApiDispatchMethod>(
   args: unknown
@@ -103,12 +83,13 @@ async function invokeCoreBackedMethod<Method extends RionApiDispatchMethod>(
   systemFonts: ((identity: RendererIdentity) => Promise<string[]>) | undefined,
   onOverlayLanguageChanged: ((language: AppLanguage) => void) | undefined
 ): Promise<unknown | typeof CORE_API_UNHANDLED> {
-  if (!runtimeActions && RUNTIME_ACTION_METHODS.has(method)) {
+  const requireActions = (): ElectronChromiumRuntimeActionPort => {
+    if (runtimeActions) return runtimeActions;
     throw new RionBridgeError({
       code: "ELECTRON_CHROMIUM_RUNTIME_ACTIONS_UNAVAILABLE",
       message: "The privileged Core-owned runtime action lane is not initialized."
     });
-  }
+  };
   switch (method) {
     case "sessionMigrationRecovery":
       return core.invoke({ type: "roleSessionRecovery", command: args[0] as RionApiArgs<"sessionMigrationRecovery">[0] });
@@ -125,87 +106,70 @@ async function invokeCoreBackedMethod<Method extends RionApiDispatchMethod>(
       return core.invoke({ type: "gameWindowCreate", input });
     }
     case "updateGameWindow": {
-      if (!runtimeActions) return CORE_API_UNHANDLED;
       const [windowId, input] = typedArgs<"updateGameWindow">(args);
-      return runtimeActions.updateGameWindow(identity, windowId, input);
+      return requireActions().updateGameWindow(identity, windowId, input);
     }
     case "reorderGameWindows": {
       const [input] = typedArgs<"reorderGameWindows">(args);
       return core.invoke({ type: "gameWindowReorder", orderedIds: input.orderedIds });
     }
     case "showGameWindow": {
-      if (!runtimeActions) return CORE_API_UNHANDLED;
       const [windowId] = typedArgs<"showGameWindow">(args);
-      return runtimeActions.showGameWindow(identity, windowId);
+      return requireActions().showGameWindow(identity, windowId);
     }
     case "hideGameWindow": {
-      if (!runtimeActions) return CORE_API_UNHANDLED;
       const [windowId] = typedArgs<"hideGameWindow">(args);
-      return runtimeActions.hideGameWindow(identity, windowId);
+      return requireActions().hideGameWindow(identity, windowId);
     }
     case "stopGameWindow": {
-      if (!runtimeActions) return CORE_API_UNHANDLED;
       const [windowId] = typedArgs<"stopGameWindow">(args);
-      return runtimeActions.stopGameWindow(identity, windowId);
+      return requireActions().stopGameWindow(identity, windowId);
     }
     case "deleteGameWindow": {
-      if (!runtimeActions) return CORE_API_UNHANDLED;
       const [windowId] = typedArgs<"deleteGameWindow">(args);
-      return runtimeActions.deleteGameWindow(identity, windowId);
+      return requireActions().deleteGameWindow(identity, windowId);
     }
     case "showGameWindowTab": {
-      if (!runtimeActions) return CORE_API_UNHANDLED;
       const [tabId] = typedArgs<"showGameWindowTab">(args);
-      return runtimeActions.showGameWindowTab(identity, tabId);
+      return requireActions().showGameWindowTab(identity, tabId);
     }
     case "moveGameWindowTab": {
-      if (!runtimeActions) return CORE_API_UNHANDLED;
       const [tabId, windowId] = typedArgs<"moveGameWindowTab">(args);
-      return runtimeActions.moveGameWindowTab(identity, tabId, windowId);
+      return requireActions().moveGameWindowTab(identity, tabId, windowId);
     }
     case "moveGameWindowTabToNewWindow": {
-      if (!runtimeActions) return CORE_API_UNHANDLED;
       const [tabId] = typedArgs<"moveGameWindowTabToNewWindow">(args);
-      return runtimeActions.moveGameWindowTabToNewWindow(identity, tabId);
+      return requireActions().moveGameWindowTabToNewWindow(identity, tabId);
     }
     case "reorderGameWindowTab": {
-      if (!runtimeActions) return CORE_API_UNHANDLED;
       const [tabId, beforeTabId] = typedArgs<"reorderGameWindowTab">(args);
-      return runtimeActions.reorderGameWindowTab(identity, tabId, beforeTabId);
+      return requireActions().reorderGameWindowTab(identity, tabId, beforeTabId);
     }
     case "setGameWindowTabMuted": {
       const [tabId, muted] = typedArgs<"setGameWindowTabMuted">(args);
-      return runtimeActions
-        ? runtimeActions.setGameWindowTabMuted(identity, tabId, muted)
-        : core.invoke({ type: "browserTabAudioMute", tabId, muted });
+      return requireActions().setGameWindowTabMuted(identity, tabId, muted);
     }
     case "setGameWindowTabHidden": {
-      if (!runtimeActions) return CORE_API_UNHANDLED;
       const [tabId, hidden] = typedArgs<"setGameWindowTabHidden">(args);
-      return runtimeActions.setGameWindowTabHidden(identity, tabId, hidden);
+      return requireActions().setGameWindowTabHidden(identity, tabId, hidden);
     }
     case "stopGameWindowTab": {
-      if (!runtimeActions) return CORE_API_UNHANDLED;
       const [tabId] = typedArgs<"stopGameWindowTab">(args);
-      return runtimeActions.stopGameWindowTab(identity, tabId);
+      return requireActions().stopGameWindowTab(identity, tabId);
     }
     case "restoreSavedGameWindows": {
-      if (!runtimeActions) return CORE_API_UNHANDLED;
       const [input] = typedArgs<"restoreSavedGameWindows">(args);
-      return runtimeActions.restoreSavedGameWindows(identity, input);
+      return requireActions().restoreSavedGameWindows(identity, input);
     }
     case "discardSavedGameWindows": {
-      if (!runtimeActions) return CORE_API_UNHANDLED;
       const [input] = typedArgs<"discardSavedGameWindows">(args);
-      return runtimeActions.discardSavedGameWindows(identity, input);
+      return requireActions().discardSavedGameWindows(identity, input);
     }
     case "getRuntimeWindowPreferences":
       return core.invoke({ type: "runtimeWindowPreferencesGet" });
     case "updateRuntimeWindowPreferences": {
       const [preferences] = typedArgs<"updateRuntimeWindowPreferences">(args);
-      return runtimeActions
-        ? runtimeActions.updateRuntimeWindowPreferences(identity, preferences)
-        : core.invoke({ type: "runtimeWindowPreferencesReplace", preferences });
+      return requireActions().updateRuntimeWindowPreferences(identity, preferences);
     }
     case "setQuickAccessPinned": {
       const [item, pinned] = typedArgs<"setQuickAccessPinned">(args);
@@ -218,18 +182,14 @@ async function invokeCoreBackedMethod<Method extends RionApiDispatchMethod>(
     case "clearQuickAccessRecent":
       return core.invoke({ type: "quickAccessRecentClear" });
     case "consumePendingQuickAccessRequest":
-      return runtimeActions
-        ? runtimeActions.consumePendingQuickAccessRequest(identity)
-        : CORE_API_UNHANDLED;
+      return requireActions().consumePendingQuickAccessRequest(identity);
     case "presentQuickAccessRequest": {
-      if (!runtimeActions) return CORE_API_UNHANDLED;
       const [requestId] = typedArgs<"presentQuickAccessRequest">(args);
-      return runtimeActions.presentQuickAccessRequest(identity, requestId);
+      return requireActions().presentQuickAccessRequest(identity, requestId);
     }
     case "resolveQuickAccessRequest": {
-      if (!runtimeActions) return CORE_API_UNHANDLED;
       const [requestId, resolution] = typedArgs<"resolveQuickAccessRequest">(args);
-      return runtimeActions.resolveQuickAccessRequest(
+      return requireActions().resolveQuickAccessRequest(
         identity,
         requestId,
         resolution

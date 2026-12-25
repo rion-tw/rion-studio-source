@@ -1,6 +1,6 @@
 import type {
   AppKitRuntimeEventReceiptRecord,
-  CoreAppSnapshotRecord,
+  RuntimeTopologySnapshotRecord,
   DisplayTopologySnapshotRecord,
   RuntimeTabMoveResultRecord,
   RuntimeWindowProvisionReceiptRecord,
@@ -23,7 +23,7 @@ export interface ChromiumNewWindowTargetResolverPort {
   resolve: (input: Readonly<{
     operationId: string;
     tabId: string;
-    sourceWindow: CoreAppSnapshotRecord["logicalWindows"][number];
+    sourceWindow: RuntimeTopologySnapshotRecord["logicalWindows"][number];
     sourceNative: ChromiumRuntimeExecutorSnapshot["windows"][number];
   }>) => Promise<RuntimeWindowProvisionTargetRecord>;
 }
@@ -41,7 +41,7 @@ export interface ChromiumNewWindowMoveControllerInput {
 }
 
 interface ExactWindow {
-  readonly logical: CoreAppSnapshotRecord["logicalWindows"][number];
+  readonly logical: RuntimeTopologySnapshotRecord["logicalWindows"][number];
   readonly native: ChromiumRuntimeExecutorSnapshot["windows"][number];
 }
 
@@ -576,7 +576,7 @@ implements ChromiumNewWindowMovePort {
     // Its return is the raw browser-slot snapshot, not Kernel window topology.
     // Read the authoritative logical owner without comparing a fresh native
     // revision: a later placement projection may legitimately still be in flight.
-    const shown = await this.#input.core.invoke({ type: "appSnapshot" });
+    const shown = await this.#input.core.invoke({ type: "runtimeTopologySnapshot" });
     const windows = shown.logicalWindows.filter(window => window.windowId === windowId);
     const owners = shown.logicalWindows.filter(window => window.tabs.some(tab => tab.id === tabId));
     const tabs = windows[0]?.tabs ?? [];
@@ -607,7 +607,7 @@ implements ChromiumNewWindowMovePort {
       windowGeneration: exact.logical.windowGeneration,
       topologyRevision: exact.logical.revision
     });
-    const core = await this.#input.core.invoke({ type: "appSnapshot" });
+    const core = await this.#input.core.invoke({ type: "runtimeTopologySnapshot" });
     const native = this.#input.readNativeSnapshot();
     if (
       core.logicalWindows.some((window) => window.windowId === windowId) ||
@@ -665,7 +665,7 @@ implements ChromiumNewWindowMovePort {
   }
 
   async #exactTabOwner(tabId: string): Promise<ExactWindow> {
-    const core = await this.#input.core.invoke({ type: "appSnapshot" });
+    const core = await this.#input.core.invoke({ type: "runtimeTopologySnapshot" });
     const owners = core.logicalWindows.filter((window) =>
       window.tabs.some((tab) => tab.id === tabId)
     );
@@ -680,13 +680,13 @@ implements ChromiumNewWindowMovePort {
 
   async #exactWindow(windowId: string): Promise<ExactWindow> {
     return this.#exactWindowFromSnapshot(
-      await this.#input.core.invoke({ type: "appSnapshot" }),
+      await this.#input.core.invoke({ type: "runtimeTopologySnapshot" }),
       windowId
     );
   }
 
   async #maybeExactWindow(windowId: string): Promise<ExactWindow | undefined> {
-    const core = await this.#input.core.invoke({ type: "appSnapshot" });
+    const core = await this.#input.core.invoke({ type: "runtimeTopologySnapshot" });
     const logical = core.logicalWindows.find(
       (window) => window.windowId === windowId
     );
@@ -704,7 +704,7 @@ implements ChromiumNewWindowMovePort {
   }
 
   #exactWindowFromSnapshot(
-    core: CoreAppSnapshotRecord,
+    core: RuntimeTopologySnapshotRecord,
     windowId: string
   ): ExactWindow {
     const logical = core.logicalWindows.find((window) => window.windowId === windowId);

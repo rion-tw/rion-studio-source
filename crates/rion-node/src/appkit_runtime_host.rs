@@ -24,6 +24,7 @@ use napi_derive::napi;
 mod desktop_e2e_types;
 mod errors;
 mod platform;
+mod tab_metadata;
 mod trusted_input;
 mod validation;
 #[cfg(feature = "desktop-e2e")]
@@ -47,8 +48,9 @@ use platform::{
     ensure_projected_tab, focus_native_window, phases_match, prepare_fullscreen,
     projection_matches, read_content_layout, read_native_view_tree, remove_projected_tab,
     resolve_native_window, set_fullscreen_policy, set_reveal_locked, set_tab_close_buttons_hidden,
-    set_window_name, workspace_divider_projection_matches,
+    set_window_name, update_tab_metadata, workspace_divider_projection_matches,
 };
+use tab_metadata::{AppKitRuntimeTabStripLabels, tab_metadata_json};
 use trusted_input::{NativeInputSurface, PendingInputSurfaceCapture};
 use validation::{decode_native_view_handle, parse_native_address, validate_identifier};
 
@@ -83,6 +85,8 @@ pub struct AppKitRuntimeTabProjection {
     pub phase: String,
     pub tab_type: String,
     pub workspace_template: Option<String>,
+    pub audible: bool,
+    pub audio_muted: bool,
 }
 
 #[napi(object)]
@@ -181,6 +185,8 @@ struct TabProjectionFingerprint {
     phase: String,
     tab_type: String,
     workspace_template: Option<String>,
+    audible: bool,
+    audio_muted: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -321,6 +327,7 @@ struct NativeHostState {
     projection_revision: u64,
     projected_tab_ids: Vec<String>,
     projected_tab_fingerprints: Vec<TabProjectionFingerprint>,
+    projected_tab_labels: Option<AppKitRuntimeTabStripLabels>,
     projected_active_tab_id: Option<String>,
     projection_poisoned: bool,
     failed_projected_tab_ids: Vec<String>,
@@ -330,6 +337,35 @@ struct NativeHostState {
     next_input_capture_sequence: u64,
     pending_input_capture: Option<PendingInputSurfaceCapture>,
     input_surfaces: HashMap<String, NativeInputSurface>,
+}
+
+impl NativeHostState {
+    fn new() -> Self {
+        Self {
+            projection_revision: 0,
+            projected_tab_ids: Vec::new(),
+            projected_tab_fingerprints: Vec::new(),
+            projected_tab_labels: None,
+            projected_active_tab_id: None,
+            projection_poisoned: false,
+            failed_projected_tab_ids: Vec::new(),
+            workspace_divider_projection_revision: 0,
+            workspace_divider_projection: WorkspaceDividerProjectionFingerprint {
+                background: "material".to_owned(),
+                content_bounds: WorkspaceDividerBoundsFingerprint {
+                    x: 0,
+                    y: 0,
+                    width: 1,
+                    height: 1,
+                },
+                dividers: Vec::new(),
+            },
+            workspace_divider_projection_poisoned: false,
+            next_input_capture_sequence: 0,
+            pending_input_capture: None,
+            input_surfaces: HashMap::new(),
+        }
+    }
 }
 
 #[napi]
@@ -474,6 +510,7 @@ impl NativeAppKitRuntimeHost {
         expected: AppKitRuntimeHostIdentity,
         projection_revision: String,
         tabs: Vec<AppKitRuntimeTabProjection>,
+        labels: AppKitRuntimeTabStripLabels,
         active_tab_id: Option<String>,
     ) -> Result<AppKitRuntimeTabProjectionReceipt> {
         self.with_controller_resource(&expected, |lease| {
@@ -489,6 +526,7 @@ impl NativeAppKitRuntimeHost {
                 .map(|tab| tab.fingerprint.clone())
                 .collect::<Vec<_>>();
             let phases_json = tab_phases_json(&tabs)?;
+            let metadata_json = tab_metadata_json(&tab_fingerprints, &labels)?;
             let order_json = CString::new(serde_json::to_vec(&tab_ids).map_err(|_| {
                 adapter_error(
                     Status::InvalidArg,
@@ -524,9 +562,7 @@ impl NativeAppKitRuntimeHost {
             self.require_exact_native_window()?;
             if revision < state.projection_revision
                 || (revision == state.projection_revision
-                    && (state.projected_tab_ids != tab_ids
-                        || state.projected_tab_fingerprints != tab_fingerprints
-                        || state.projected_active_tab_id != active_tab_id))
+                    && !state.projects(&tab_fingerprints, &labels, active_tab_id.as_deref()))
             {
                 return Err(adapter_error(
                     Status::InvalidArg,
@@ -561,6 +597,7 @@ impl NativeAppKitRuntimeHost {
                 })?;
                 remove_projected_tab(controller, &stale_tab_id, active_tab_id_c.as_deref())?;
             }
+            update_tab_metadata(controller, &metadata_json)?;
             if !commit_projected_tabs(controller, &order_json, active_tab_id_c.as_deref())?
                 || !phases_match(controller, &phases_json)?
             {
@@ -571,6 +608,7 @@ impl NativeAppKitRuntimeHost {
             state
                 .projected_tab_fingerprints
                 .clone_from(&tab_fingerprints);
+            state.projected_tab_labels = Some(labels);
             state.projected_active_tab_id.clone_from(&active_tab_id);
             state.projection_poisoned = false;
             state.failed_projected_tab_ids.clear();
@@ -601,6 +639,8 @@ impl NativeAppKitRuntimeHost {
                         phase: tab.phase.clone(),
                         tab_type: tab.tab_type.clone(),
                         workspace_template: tab.workspace_template.clone(),
+                        audible: tab.audible,
+                        audio_muted: tab.audio_muted,
                     })
                     .collect(),
                 active_tab_id.as_deref(),
@@ -648,6 +688,10 @@ impl NativeAppKitRuntimeHost {
                 let failed_tab_id = CString::new(failed_tab_id.as_str())
                     .map_err(|_| malformed_projection_error())?;
                 remove_projected_tab(controller, &failed_tab_id, active_tab_id_c.as_deref())?;
+            }
+            if let Some(labels) = &state.projected_tab_labels {
+                let metadata_json = tab_metadata_json(&state.projected_tab_fingerprints, labels)?;
+                update_tab_metadata(controller, &metadata_json)?;
             }
             if !commit_projected_tabs(controller, &order_json, active_tab_id_c.as_deref())?
                 || !phases_match(controller, &phases_json)?
@@ -1065,29 +1109,7 @@ pub fn attach_appkit_runtime_host(
         native_view: native_view.as_ptr() as usize,
         native_window: native_window.as_ptr() as usize,
         lifecycle: ControllerLifecycle::new(ControllerResource::new(controller, context)),
-        state: Mutex::new(NativeHostState {
-            projection_revision: 0,
-            projected_tab_ids: Vec::new(),
-            projected_tab_fingerprints: Vec::new(),
-            projected_active_tab_id: None,
-            projection_poisoned: false,
-            failed_projected_tab_ids: Vec::new(),
-            workspace_divider_projection_revision: 0,
-            workspace_divider_projection: WorkspaceDividerProjectionFingerprint {
-                background: "material".to_owned(),
-                content_bounds: WorkspaceDividerBoundsFingerprint {
-                    x: 0,
-                    y: 0,
-                    width: 1,
-                    height: 1,
-                },
-                dividers: Vec::new(),
-            },
-            workspace_divider_projection_poisoned: false,
-            next_input_capture_sequence: 0,
-            pending_input_capture: None,
-            input_surfaces: HashMap::new(),
-        }),
+        state: Mutex::new(NativeHostState::new()),
     })
 }
 
@@ -1171,6 +1193,8 @@ fn validate_tab_projection(
                 phase: tab.phase,
                 tab_type: tab.tab_type,
                 workspace_template: tab.workspace_template,
+                audible: tab.audible,
+                audio_muted: tab.audio_muted,
             },
             tab_id: tab.tab_id,
             #[cfg(target_os = "macos")]

@@ -242,10 +242,19 @@ impl AppCore {
             }
         };
         if !deferred_cleanup {
-            crate::role_browser_data::discard_quarantine(&self.user_data_dir, &operation_id)?;
-            self.with_runtime(|runtime| runtime.state.delete_operation_journal(operation_id))?;
+            self.discard_committed_role_delete(&operation_id);
         }
         Ok(value)
+    }
+
+    /// The metadata commit already decided this deletion. A quarantine that
+    /// cannot be removed yet keeps its committed journal for the next startup.
+    fn discard_committed_role_delete(&self, operation_id: &str) {
+        if crate::role_browser_data::discard_quarantine(&self.user_data_dir, operation_id).is_ok() {
+            let _ = self.with_runtime(|runtime| {
+                runtime.state.delete_operation_journal(operation_id.to_owned())
+            });
+        }
     }
 
     fn delete_roles_saga_under_active_lease(&self, ids: Vec<String>) -> CoreResult<Value> {
@@ -315,13 +324,9 @@ impl AppCore {
                 }
             };
             for (_, operation_id, deferred_cleanup) in &journals {
-                if *deferred_cleanup {
-                    continue;
+                if !*deferred_cleanup {
+                    self.discard_committed_role_delete(operation_id);
                 }
-                crate::role_browser_data::discard_quarantine(&self.user_data_dir, operation_id)?;
-                self.with_runtime(|runtime| {
-                    runtime.state.delete_operation_journal(operation_id.clone())
-                })?;
             }
             Ok(value)
         })()
@@ -672,7 +677,7 @@ impl AppCore {
     }
 
     async fn handle_overlay_request(
-        &self,
+        self: &Arc<Self>,
         role_id: &str,
         request_json: &str,
         language: Option<String>,
@@ -705,6 +710,17 @@ impl AppCore {
                     Duration::from_secs(10),
                 )
                 .await?;
+            }
+            MacroOverlayRequestRecord::MoveToolButton { position } => {
+                let core = Arc::clone(self);
+                tokio::task::spawn_blocking(move || {
+                    core.patch_game_browser_settings(GameBrowserSettingsPatchRecord {
+                        macro_tool_button_position: Some(position),
+                        ..Default::default()
+                    })
+                })
+                .await
+                .map_err(|error| CoreError::Internal(error.to_string()))??;
             }
             MacroOverlayRequestRecord::CopyCoordinate { coordinate } => {
                 self.request_core_effect(
@@ -809,7 +825,7 @@ impl AppCore {
         language: Option<String>,
         start_summary: Option<MacroOverlayStartSummaryRecord>,
     ) -> CoreResult<MacroOverlayViewModelRecord> {
-        let (macros, macro_badge_position, macro_overlay) =
+        let (macros, settings) =
             self.with_runtime(|runtime| runtime.state.overlay_configuration())?;
         let shortcut_macro_ids = crate::overlay::shortcut_macro_ids(&macros, role_id);
         let macros = crate::overlay::available_macros(&macros, role_id);
@@ -842,8 +858,9 @@ impl AppCore {
         Ok(MacroOverlayViewModelRecord {
             detached: false,
             language,
-            macro_badge_position,
-            macro_overlay,
+            macro_badge_position: settings.macro_badge_position,
+            macro_tool_button_position: settings.macro_tool_button_position,
+            macro_overlay: settings.macro_overlay,
             macros,
             shortcut_macro_ids,
             shortcut_statuses,

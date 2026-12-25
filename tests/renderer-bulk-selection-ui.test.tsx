@@ -144,7 +144,6 @@ describe("bulk selection UI", () => {
         games={[]}
         gameWindows={[]}
         isReordering={false}
-        language="en"
         roleStats={{ total: 2, running: 0, stopped: 2 }}
         roles={[item, otherItem]}
         runtime={emptyRuntime}

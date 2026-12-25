@@ -1,10 +1,11 @@
 import type { CoreEffectRequest } from "../../shared/generated";
 import type { ChromiumRuntimeEffectExecutorInput } from "./chromiumRuntimeEffectPorts";
 import type { ChromiumRuntimeTabRecord, ChromiumRuntimeRoleRecord, ChromiumRuntimeWebSurfaceRecord } from "./chromiumRuntimeAppKitProjection";
+import type { ChromiumRuntimeTabAudio } from "./chromiumRuntimeTabAudio";
 import { requireIdentifier, runtimeError } from "./chromiumRuntimeEffectExecutorSupport";
 
 export function setChromiumRuntimeTabAudioMuted(
-    input: { ports: ChromiumRuntimeEffectExecutorInput; tabs: Map<string, ChromiumRuntimeTabRecord>;
+    input: { audio: ChromiumRuntimeTabAudio; ports: ChromiumRuntimeEffectExecutorInput; tabs: Map<string, ChromiumRuntimeTabRecord>;
       roles: Map<string, ChromiumRuntimeRoleRecord>; webSurfaces: Map<string, ChromiumRuntimeWebSurfaceRecord> },
     effect: CoreEffectRequest,
     action: Extract<CoreEffectRequest["action"], { type: "embeddedSetTabAudioMuted" }>
@@ -61,14 +62,15 @@ export function setChromiumRuntimeTabAudioMuted(
         "Core supplied an empty or duplicate tab audio surface set."
       );
     }
+    // Core names every owned slot. One that has no surface yet, or whose load
+    // failed, takes the committed tab state when its next surface is created.
     const nativeRoles = [...input.roles.values()]
       .filter((role) => role.tabId === action.tabId)
       .sort((left, right) => left.roleId.localeCompare(right.roleId));
-    const identitiesMatch = nativeRoles.length === expectedRoles.length &&
-      nativeRoles.every((role, index) =>
-        role.roleId === expectedRoles[index]?.roleId &&
-        role.ownerGeneration === expectedRoles[index]?.ownerGeneration
-      );
+    const identitiesMatch = nativeRoles.every((role) =>
+      expectedRoles.some((expected) => role.roleId === expected.roleId &&
+        role.ownerGeneration === expected.ownerGeneration)
+    );
     if (!identitiesMatch) {
       throw runtimeError(
         "ELECTRON_CHROMIUM_AUDIO_STALE",
@@ -78,12 +80,10 @@ export function setChromiumRuntimeTabAudioMuted(
     const nativeWebSurfaces = [...input.webSurfaces.values()]
       .filter((surface) => surface.tabId === action.tabId)
       .sort((left, right) => left.surfaceId.localeCompare(right.surfaceId));
-    const webIdentitiesMatch =
-      nativeWebSurfaces.length === expectedWebSurfaces.length &&
-      nativeWebSurfaces.every((surface, index) =>
-        surface.surfaceId === expectedWebSurfaces[index]?.surfaceId &&
-        surface.slotId === expectedWebSurfaces[index]?.slotId
-      );
+    const webIdentitiesMatch = nativeWebSurfaces.every((surface) =>
+      expectedWebSurfaces.some((expected) => surface.surfaceId === expected.surfaceId &&
+        surface.slotId === expected.slotId)
+    );
     if (!webIdentitiesMatch) {
       throw runtimeError(
         "ELECTRON_CHROMIUM_AUDIO_STALE",
@@ -147,6 +147,7 @@ export function setChromiumRuntimeTabAudioMuted(
       );
     }
     tab.audioMuted = action.muted;
+    input.audio.changed(tab);
     return Object.freeze({
       tabId: action.tabId,
       windowId: action.windowId,

@@ -52,6 +52,7 @@ export function useListSelection({ orderedIds, scrollContainerRef }: UseListSele
   const marqueeRef = useRef<MarqueeState | null>(null);
   const autoScrollFrameRef = useRef<number | null>(null);
   const suppressClickUntilRef = useRef(0);
+  const cancelledPointerIdRef = useRef<number | null>(null);
 
   orderedIdsRef.current = orderedIds;
 
@@ -186,6 +187,8 @@ export function useListSelection({ orderedIds, scrollContainerRef }: UseListSele
     }
     if (cancelled && state.hasStarted) {
       commitSelection(state.baseSelection);
+      // The button can still be down; its release must not clear what was restored.
+      cancelledPointerIdRef.current = state.pointerId;
     } else if (state.hasStarted) {
       if (state.needsSelectionUpdate) {
         updateMarqueeSelection(state);
@@ -235,6 +238,7 @@ export function useListSelection({ orderedIds, scrollContainerRef }: UseListSele
   }, [scrollContainerRef, stopAutoScroll, updateMarqueeSelection]);
 
   const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLElement>): void => {
+    cancelledPointerIdRef.current = null;
     if (
       event.button !== 0 ||
       event.isPrimary === false ||
@@ -295,6 +299,11 @@ export function useListSelection({ orderedIds, scrollContainerRef }: UseListSele
   }, [runAutoScroll]);
 
   const handlePointerUp = useCallback((event: ReactPointerEvent<HTMLElement>): void => {
+    if (cancelledPointerIdRef.current === event.pointerId) {
+      cancelledPointerIdRef.current = null;
+      suppressClickUntilRef.current = Date.now() + 250;
+      return;
+    }
     const state = marqueeRef.current;
     if (!state || state.pointerId !== event.pointerId) {
       return;

@@ -28,8 +28,8 @@ use crate::model::{
     GameBrowserSettingsRecord, GameCreateInputRecord, GameUpdateInputRecord,
     GameWindowCreateInputRecord, GameWindowDisplayRemapRecord,
     GameWindowRuntimeSnapshotCommitInputRecord, GameWindowSaveRuntimeInputRecord,
-    GameWindowUpdateInputRecord, LogLevel, MacroBadgePositionRecord, MacroCreateInputRecord,
-    MacroDefinition, MacroOverlaySettingsRecord, MacroRuntimeSettings, MacroSettingsRecord,
+    GameWindowUpdateInputRecord, LogLevel, MacroCreateInputRecord,
+    MacroDefinition, MacroRuntimeSettings, MacroSettingsRecord,
     MacroUpdateInputRecord, QuickAccessItemRefRecord, QuickAccessPreferencesRecord,
     RoleCreateInputRecord, RoleGameAssignmentRecord, RoleUpdateInputRecord,
     RuntimeWindowPreferencesRecord, StateCollection, StateGameRecord, StateGameWindowRecord,
@@ -72,15 +72,7 @@ enum Request {
     DomainMutation(Box<StateMutation>, Sender<CoreResult<Value>>),
     Metadata(Sender<CoreResult<Value>>),
     MacroConfiguration(Sender<CoreResult<(Vec<MacroDefinition>, MacroRuntimeSettings)>>),
-    OverlayConfiguration(
-        Sender<
-            CoreResult<(
-                Vec<MacroDefinition>,
-                MacroBadgePositionRecord,
-                MacroOverlaySettingsRecord,
-            )>,
-        >,
-    ),
+    OverlayConfiguration(Sender<CoreResult<(Vec<MacroDefinition>, GameBrowserSettingsRecord)>>),
     RecoverPortableImport(PathBuf, Sender<CoreResult<bool>>),
     OperationJournals(Sender<CoreResult<Vec<OperationJournalRecord>>>),
     OperationJournalPut(OperationJournalRecord, Sender<CoreResult<()>>),
@@ -477,11 +469,7 @@ impl StateDatabaseWorker {
 
     pub fn overlay_configuration(
         &self,
-    ) -> CoreResult<(
-        Vec<MacroDefinition>,
-        MacroBadgePositionRecord,
-        MacroOverlaySettingsRecord,
-    )> {
+    ) -> CoreResult<(Vec<MacroDefinition>, GameBrowserSettingsRecord)> {
         request(&self.sender, Request::OverlayConfiguration)
     }
 

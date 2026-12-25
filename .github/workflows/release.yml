@@ -99,7 +99,12 @@ jobs:
                 status="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" --jq '.status')"
                 conclusion="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" --jq '.conclusion // empty')"
                 if [[ "${status}" == completed ]]; then
-                  test "${conclusion}" = success
+                  # errexit is off inside a command substitution, so a bare
+                  # test would be ignored and a failed preflight accepted.
+                  if [[ "${conclusion}" != success ]]; then
+                    echo "Electron release preflight ${run_id} concluded ${conclusion:-without a result}." >&2
+                    return 1
+                  fi
                   printf '%s\n' "${run_id}"
                   return 0
                 fi

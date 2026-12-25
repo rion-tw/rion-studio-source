@@ -37,6 +37,9 @@ describe.each(["macos", "windows"] as const)("%s shared Chromium projection", (p
       setVisible: () => { calls.push("visible"); }
     };
     applyChromiumSurfaceProjection(port, "web", 2, current, current);
+    // Chromium reads 1.75 back through its zoom level.
+    applyChromiumSurfaceProjection(port, "web", 2,
+      { ...current, zoomFactor: 1.75 }, { ...current, zoomFactor: 1.7499999999999998 });
     expect(calls).toEqual([]);
     applyChromiumSurfaceProjection(port, "web", 2, {
       bounds: { ...current.bounds, width: 400 }, visible: true, zoomFactor: 2

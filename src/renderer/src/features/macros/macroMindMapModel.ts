@@ -137,6 +137,8 @@ const estimatedNodeSizeByKind: Record<MacroMindMapNodeKind, { height: number; wi
 };
 const estimatedMacroCallNodeSize = { height: 220, width: 276 };
 
+let lastLayout: { positions: MacroMindMapNode["position"][]; structureKey: string } | undefined;
+
 export function buildMacroMindMap({
   expandedOccurrenceIds,
   form,
@@ -172,13 +174,17 @@ export function buildMacroMindMap({
     visitedMacroIds: new Set(form.id ? [form.id] : [])
   });
 
-  const layoutedNodes = layoutNodes(nodes, edges);
   const structureKey = [
-    ...layoutedNodes.map((node) => (
-      `${node.id}:${node.width}x${node.height}@${node.position.x},${node.position.y}`
-    )),
+    ...nodes.map((node) => `${node.id}:${node.width}x${node.height}`),
     ...edges.map((edge) => edge.id)
   ].join("|");
+  // The layout is most of the cost of a rebuild, and typing a name or changing a
+  // key or a shortcut leaves the structure it depends on unchanged.
+  if (lastLayout?.structureKey !== structureKey) {
+    lastLayout = { positions: layoutNodes(nodes, edges), structureKey };
+  }
+  const { positions } = lastLayout;
+  const layoutedNodes = nodes.map((node, index) => ({ ...node, position: positions[index] }));
 
   return {
     bounds: getNodeBounds(layoutedNodes),
@@ -480,7 +486,7 @@ function createEdge(
   return { id, kind, label, source, target };
 }
 
-function layoutNodes(nodes: MacroMindMapNode[], edges: MacroMindMapEdge[]): MacroMindMapNode[] {
+function layoutNodes(nodes: MacroMindMapNode[], edges: MacroMindMapEdge[]): MacroMindMapNode["position"][] {
   const graph = new dagre.graphlib.Graph().setDefaultEdgeLabel(() => ({}));
   graph.setGraph({
     edgesep: 16,
@@ -499,13 +505,7 @@ function layoutNodes(nodes: MacroMindMapNode[], edges: MacroMindMapEdge[]): Macr
 
   return nodes.map((node) => {
     const layout = graph.node(node.id) as { x: number; y: number };
-    return {
-      ...node,
-      position: {
-        x: layout.x - node.width / 2,
-        y: layout.y - node.height / 2
-      }
-    };
+    return { x: layout.x - node.width / 2, y: layout.y - node.height / 2 };
   });
 }
 

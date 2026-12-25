@@ -105,16 +105,6 @@ impl AppCore {
                         code: "ROLE_TARGET_INVALID",
                         message: "The role selected for replacement is invalid.".to_owned(),
                     })?;
-                if self
-                    .browser_statuses()?
-                    .iter()
-                    .any(|status| status.role_id == role.id)
-                {
-                    return Err(CoreError::Domain {
-                        code: "ROLE_BROWSER_DATA_IN_USE",
-                        message: "Stop the role before replacing its session.".to_owned(),
-                    });
-                }
                 (role.name.clone(), Some(role), true)
             }
         };
@@ -138,6 +128,21 @@ impl AppCore {
             })
             .await?;
         let operation_guard = BrowserOperationGuard::new(&self.browser_operations, lease.id);
+        // Checked under the lease: a launch that held it first is running now.
+        if replace_existing
+            && self
+                .browser_runtime
+                .snapshot()?
+                .browser_runtime
+                .roles
+                .iter()
+                .any(|role| role.role_id == role_id)
+        {
+            return Err(CoreError::Domain {
+                code: "ROLE_BROWSER_DATA_IN_USE",
+                message: "Stop the role before replacing its session.".to_owned(),
+            });
+        }
         let paths = self.resolve_role_paths(&role_id)?;
         let auth_probe = chrome_import_auth_probe(game);
         if !v23_chromium && replace_existing && let Some(probe) = auth_probe {
@@ -650,7 +655,8 @@ impl AppCore {
             })?;
         }
         if let Some(created_role_id) = created_role_id {
-            self.delete_role_saga(created_role_id)?;
+            // The import item still owns this Role's operation lease.
+            self.delete_role_saga_under_active_lease(created_role_id)?;
         }
         self.with_runtime(|runtime| {
             runtime

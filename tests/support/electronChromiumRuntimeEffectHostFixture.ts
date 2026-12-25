@@ -14,6 +14,9 @@ export class FakeChromiumRuntimeEffectHost implements ChromiumRuntimeHostPort {
   readonly id: number;
   readonly logicalWindowId: string;
   readonly appKitIdentity;
+  readonly refreshAppKitTabAudio: Mock<NonNullable<
+    ChromiumRuntimeHostPort["refreshAppKitTabAudio"]
+  >> = vi.fn();
   readonly initializeAppKitTab: Mock<NonNullable<
     ChromiumRuntimeHostPort["initializeAppKitTab"]
   >> = vi.fn();

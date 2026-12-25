@@ -206,7 +206,7 @@ class BackendHarness {
     this.#restoreExactWindow();
   });
   readonly showSavedWindow = vi.fn(async (windowId: string) => {
-    const snapshot = await this.invoke({ type: "appSnapshot" }) as
+    const snapshot = await this.invoke({ type: "runtimeTopologySnapshot" }) as
       CoreAppSnapshotRecord;
     if (!snapshot.logicalWindows.some((window) => window.windowId === windowId)) {
       const dormant = snapshot.state.gameWindows.find(
@@ -232,7 +232,7 @@ class BackendHarness {
   readonly invoke = async (command: CoreCommand): Promise<unknown> => {
     this.commands.push(structuredClone(command));
     switch (command.type) {
-      case "appSnapshot":
+      case "runtimeTopologySnapshot":
         this.snapshot.state.gameWindows = [structuredClone(this.saved)];
         return structuredClone(this.snapshot);
       case "gameWindowGet":
@@ -336,7 +336,10 @@ class BackendHarness {
         }
         return operationSummary(command.operationId);
       case "embeddedTabStop":
+      case "browserWindowStop":
         return undefined;
+      case "browserWindowCloseAdmit":
+        return structuredClone(command.request);
       case "embeddedWindowsShow":
         return structuredClone(this.snapshot.browserRuntime);
       default:
@@ -467,6 +470,21 @@ describe("Core-owned Chromium runtime action backend", () => {
       type: "embeddedTabStop",
       request: expect.objectContaining({
         tabId: TAB_ID, sourceWindowId: WINDOW_ID, sourceWindowGeneration: 3
+      })
+    }));
+  });
+
+  it("closes a Windows game window whose tab is still loading", async () => {
+    const harness = new BackendHarness("win32");
+    harness.snapshot.logicalWindows[0]!.revision = 9;
+    const result = await harness.backend().execute(action("close-loading", 1, {
+      type: "stopGameWindow", windowId: WINDOW_ID
+    }));
+    expect(result.status).toBe("applied");
+    expect(harness.commands).toContainEqual(expect.objectContaining({
+      type: "browserWindowStop",
+      request: expect.objectContaining({
+        windowId: WINDOW_ID, windowGeneration: 3, topologyRevision: 9, tabIds: [TAB_ID]
       })
     }));
   });

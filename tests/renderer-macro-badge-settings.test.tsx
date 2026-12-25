@@ -126,6 +126,26 @@ describe("in-game macro interface settings", () => {
     expect(screen.getByRole("switch", { name: "Show macro click markers" }).getAttribute("aria-checked")).toBe("true");
   });
 
+  it("offers to move the tool button back only after it was dragged elsewhere", async () => {
+    const onSave = vi.fn(async () => DEFAULT_GAME_BROWSER_SETTINGS);
+    const view = renderSettings(DEFAULT_GAME_BROWSER_SETTINGS, onSave);
+    expect(screen.getByRole("button", { name: "Move to top right" }).hasAttribute("disabled")).toBe(true);
+    view.unmount();
+
+    renderSettings({
+      ...DEFAULT_GAME_BROWSER_SETTINGS,
+      macroToolButtonPosition: { xBasisPoints: 1200, yBasisPoints: 9000 }
+    }, onSave);
+    fireEvent.click(screen.getByRole("button", { name: "Move to top right" }));
+
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({
+      macroToolButtonPosition: { xBasisPoints: 10_000, yBasisPoints: 0 }
+    });
+    await waitFor(() => expect(
+      screen.getByRole("button", { name: "Move to top right" }).hasAttribute("disabled")
+    ).toBe(false));
+  });
+
   it("keeps badge position values but disables their controls while badges are hidden", () => {
     renderSettings({
       ...DEFAULT_GAME_BROWSER_SETTINGS,

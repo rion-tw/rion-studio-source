@@ -288,9 +288,12 @@
       actionMenuElement = null;
       clickMarkerLayerElement = null;
       host = null;
-      renderedActiveBadgesMarkup = null;
+      renderedActiveBadges = new Map();
       renderedClickOverlayMarkup = null;
       root = null;
+      suppressToolButtonClick = false;
+      toolbarElement = null;
+      toolButtonDrag = null;
       triggerElement = null;
     }
   }
@@ -349,25 +352,17 @@
     ].join("");
     activeBadgesElement = root.querySelector(".active-badges");
     clickMarkerLayerElement = root.querySelector(".click-marker-layer");
+    toolbarElement = root.querySelector(".toolbar");
     triggerElement = root.querySelector(".trigger");
     actionMenuElement = root.querySelector(".action-menu");
     clickMarkerLayerElement?.addEventListener("animationend", handleClickMarkerAnimationEnd);
     activeBadgesElement?.addEventListener("animationstart", handleActiveBadgeAnimationStart);
-    triggerElement?.addEventListener("pointerdown", (event) => {
-      event.stopPropagation();
-    });
     triggerElement?.addEventListener("mousedown", (event) => {
       if (event.button !== 0) return;
       event.preventDefault();
       event.stopPropagation();
     });
-    triggerElement?.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (!isTrustedUserEvent(event)) return;
-      setActionMenuVisible(false);
-      void requestOpenMacroPage();
-    });
+    installToolButtonDrag();
     triggerElement?.addEventListener("pointerenter", () => {
       cancelCoordinateMeasureHide();
       setActionMenuVisible(true);
@@ -403,30 +398,20 @@
 
   function updateActiveBadgesPosition() {
     if (!activeBadgesElement) return;
-
-    const position = state.macroBadgePosition;
-    activeBadgesElement.style.top = String(position.topPx) + "px";
-    activeBadgesElement.style.left = "0px";
-    activeBadgesElement.style.right = "0px";
-    activeBadgesElement.style.width = "100vw";
-    activeBadgesElement.style.justifyContent = "center";
-    activeBadgesElement.style.transform = "none";
-
-    if (position.horizontalAlign === "left") {
-      activeBadgesElement.style.left = String(position.horizontalMarginPx) + "px";
-      activeBadgesElement.style.right = "auto";
-      activeBadgesElement.style.width = "max-content";
-      activeBadgesElement.style.justifyContent = "flex-start";
-      return;
-    }
-
-    if (position.horizontalAlign === "right") {
-      activeBadgesElement.style.left = "auto";
-      activeBadgesElement.style.right = String(position.horizontalMarginPx) + "px";
-      activeBadgesElement.style.width = "max-content";
-      activeBadgesElement.style.justifyContent = "flex-end";
-      return;
-    }
+    const { horizontalAlign, horizontalMarginPx, topPx } = state.macroBadgePosition;
+    const isLeft = horizontalAlign === "left";
+    const isRight = horizontalAlign === "right";
+    const margin = String(horizontalMarginPx) + "px";
+    // One final value each: an intermediate one would lay the badges out again
+    // on every macro status.
+    Object.assign(activeBadgesElement.style, {
+      justifyContent: isLeft ? "flex-start" : isRight ? "flex-end" : "center",
+      left: isLeft ? margin : isRight ? "auto" : "0px",
+      right: isRight ? margin : isLeft ? "auto" : "0px",
+      top: String(topPx) + "px",
+      transform: "none",
+      width: isLeft || isRight ? "max-content" : "100vw"
+    });
   }
 
   function updatePresentation() {
@@ -435,10 +420,12 @@
     }
 
     updateActiveBadgesPosition();
+    updateToolButtonPosition();
     renderClickMarkers();
     const text = getText();
     triggerElement.hidden = !state.macroOverlay.showToolButton;
     if (!state.macroOverlay.showToolButton) {
+      cancelToolButtonDrag();
       cancelCoordinateMeasureHide();
       if (actionMenuElement) actionMenuElement.hidden = true;
       if (coordinateMeasurementController || coordinateMeasurementPending) {
@@ -456,8 +443,8 @@
     }
     coordinateMeasurementController?.updatePresentation();
 
-    const nextMarkup = (state.macroOverlay.showRunningBadges ? getRunningBadgeMacros() : [])
-      .map((macro) => {
+    renderActiveBadges(
+      (state.macroOverlay.showRunningBadges ? getRunningBadgeMacros() : []).map((macro) => {
         const behavior = formatMacroBehavior(macro);
         const { delay, duration, iteration, status } = getMacroIteration(macro.id);
         const iterationFlashClass = iteration > 0 ? " is-iteration-flash" : "";
@@ -468,7 +455,7 @@
             escapeHtml(formatShortcut(macro.trigger)) +
             "</span>"
           : "";
-        return [
+        return [macro.id, [
           '<span class="active-badge',
           iterationFlashClass,
           shortcutlessClass,
@@ -493,14 +480,35 @@
             ? '<span class="active-badge-behavior"> · ' + escapeHtml(behavior) + "</span>"
             : "",
           "</span>"
-        ].join("");
+        ].join("")];
       })
-      .join("");
-    if (nextMarkup !== renderedActiveBadgesMarkup) {
-      activeBadgesElement.innerHTML = nextMarkup;
-      renderedActiveBadgesMarkup = nextMarkup;
+    );
+  }
+
+  // Inserting or moving a badge restarts its flash, so a badge that did not
+  // change keeps its element: one macro's next loop must not flash the others.
+  function renderActiveBadges(badges) {
+    const previous = renderedActiveBadges;
+    renderedActiveBadges = new Map();
+    for (const [macroId, markup] of badges) {
+      let element = previous.get(macroId)?.element;
+      if (previous.get(macroId)?.markup !== markup) {
+        const template = document.createElement("template");
+        template.innerHTML = markup;
+        const replacement = template.content.firstElementChild;
+        element?.replaceWith(replacement);
+        element = replacement;
+      }
+      previous.delete(macroId);
+      renderedActiveBadges.set(macroId, { element, markup });
     }
-    activeBadgesElement.hidden = nextMarkup.length === 0;
+    for (const { element } of previous.values()) element.remove();
+    let next = activeBadgesElement.firstElementChild;
+    for (const { element } of renderedActiveBadges.values()) {
+      if (element === next) next = element.nextElementSibling;
+      else activeBadgesElement.insertBefore(element, next);
+    }
+    activeBadgesElement.hidden = badges.length === 0;
   }
 
   function settleExactRefresh(refreshId, outcome, value) {
@@ -772,6 +780,7 @@
       reportGameInputContext("document");
       releasePhysicalGameKeys();
       releaseActiveKeyboardShortcuts();
+      cancelToolButtonDrag();
       destroyCoordinateMeasurement();
       return;
     }
@@ -793,6 +802,8 @@
         new Error("The Chromium overlay was disposed before refresh completed.")
       );
     }
+    cancelToolButtonDrag();
+    pendingToolButtonPosition = null;
     cancelCoordinateMeasureHide();
     destroyCoordinateMeasurement();
     resetCoordinateMeasurementModuleLoader();

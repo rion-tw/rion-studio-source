@@ -20,6 +20,13 @@ export function surfaceError(code: string, message: string): RionBridgeError {
   return new RionBridgeError({ code, message });
 }
 
+export function zoomReadbackError(): RionBridgeError {
+  return surfaceError(
+    "ELECTRON_ROLE_SURFACE_ZOOM_READBACK_FAILED",
+    "The Chromium role surface did not acknowledge its requested zoom factor."
+  );
+}
+
 export function fail(code: string, message: string): never {
   throw surfaceError(code, message);
 }

@@ -126,6 +126,21 @@ describe("Electron Chromium runtime layout resolver", () => {
     });
   });
 
+  it("asks Core for dividers once while the same slots are resized", async () => {
+    const corePort = core();
+    const subject = new ChromiumRuntimeLayoutResolver(corePort);
+    const calls = (type: CoreCommand["type"]) => vi.mocked(corePort.invoke).mock.calls
+      .filter(([command]) => command.type === type).length;
+    const live = tab();
+    for (const width of [1000, 1010, 1020]) {
+      await subject.resolveWorkspaceLayout(live, host(), { x: 0, y: 44, width, height: 656 });
+    }
+    expect([calls("layoutCreateDividers"), calls("layoutResolve")]).toEqual([1, 3]);
+    // A divider drag or slot change replaces the slots.
+    await subject.resolveWorkspaceLayout({ ...live, slots: [...live.slots] }, host());
+    expect(calls("layoutCreateDividers")).toBe(2);
+  });
+
   it("uses Rust divider and layout authority with live Electron content bounds", async () => {
     const corePort = core();
     const subject = new ChromiumRuntimeLayoutResolver(corePort);

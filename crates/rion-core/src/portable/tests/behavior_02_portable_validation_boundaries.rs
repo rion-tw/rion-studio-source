@@ -344,6 +344,7 @@ fn portable_browser_preferences_do_not_export_retired_graphics_settings() {
         serde_json::from_value(json!({"source":"system","family":"Inter"})).unwrap(),
     );
     browser_settings.macro_overlay.show_tool_button = false;
+    browser_settings.macro_tool_button_position.x_basis_points = 2_500;
     browser_settings.macro_overlay.show_running_badges = false;
     browser_settings.macro_overlay.show_click_markers = false;
     let exported = export(
@@ -384,6 +385,7 @@ fn portable_browser_preferences_do_not_export_retired_graphics_settings() {
     assert_eq!(serialized["fonts"]["fontSmoothingEnabled"], false);
     assert!(serialized.get("performance").is_none());
     assert_eq!(serialized["macroOverlay"]["showToolButton"], false);
+    assert_eq!(serialized["macroToolButtonPosition"]["xBasisPoints"], 2_500);
     assert_eq!(serialized["macroOverlay"]["showRunningBadges"], false);
     assert_eq!(serialized["macroOverlay"]["showClickMarkers"], false);
 }

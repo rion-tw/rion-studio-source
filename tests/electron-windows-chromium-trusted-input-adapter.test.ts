@@ -44,8 +44,7 @@ function keyAction(
     modifiers,
     exactModifierCodes: null,
     modifierOwnership: "synthetic",
-    ownerId: "macro-1",
-    suppressOverlayShortcut: true
+    ownerId: "macro-1"
   };
 }
 
@@ -378,6 +377,25 @@ function harness(options: { compatibility?: ChromiumCompatibleInputPort } = {}) 
 }
 
 describe("Windows Chromium trusted-input adapter", () => {
+  it("probes the native host only for compatible dispatch, never per physical DOM event", async () => {
+    const subject = harness({ compatibility: { dispatchCompatibleInput: vi.fn(async (_frame, command) => ({
+      ...command, ...compatibleModifierEvidenceForTest(command), targetToken: "original-canvas", isTrusted: false,
+      eventCount: 1, status: "applied", errorCode: null
+    })) } });
+    expect(subject.receive({
+      kind: "document-input", frameToken: subject.frameIdentity.frameToken, documentObservationSequence: 1,
+      isTrusted: true, type: "keydown", code: "KeyW", button: null, clientX: null, clientY: null,
+      altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, repeat: true
+    })).toBe(false);
+    expect(subject.native.probeExactInputSurface).not.toHaveBeenCalled();
+    await expect(subject.adapter.dispatch(nativeRequest("key", keyAction("hold"), {
+      keyEffect: { phase: "rawKeyDown", code: "KeyA", activeCodesBefore: [],
+        activeCodes: ["KeyA"], autoRepeat: false, suppressShortcut: true }
+    }))).resolves.toMatchObject({ status: "applied" });
+    expect(subject.native.probeExactInputSurface).toHaveBeenCalledOnce();
+    subject.adapter.dispose();
+  });
+
   it.each([91, null])("delivers compatible readiness, keys and clicks with focused WebContents %s", async focusedWebContentsId => {
     const send: ChromiumCompatibleInputPort["dispatchCompatibleInput"] = vi.fn(async (_frame, command) => ({
       ...command, ...compatibleModifierEvidenceForTest(command), targetToken: "original-canvas", isTrusted: false,
@@ -599,8 +617,7 @@ describe("Windows Chromium trusted-input adapter", () => {
       ...keyAction("release", []),
       key: "2",
       code: "Digit2",
-      exactModifierCodes: [],
-      suppressOverlayShortcut: false
+      exactModifierCodes: []
     } satisfies Extract<BrowserAction, { type: "key" }>;
     const completion = subject.adapter.dispatch(nativeRequest(
       "synthetic-before-physical-keyup-receipt",
@@ -700,8 +717,7 @@ describe("Windows Chromium trusted-input adapter", () => {
     "classifies non-shortcut Macro %s as Macro-owned before native delivery",
     async (phase) => {
       const subject = harness();
-      const action = { ...keyAction(phase, []), code: "Digit2", key: "2",
-        suppressOverlayShortcut: false };
+      const action = { ...keyAction(phase, []), code: "Digit2", key: "2" };
       const result = subject.adapter.dispatch(nativeRequest("ordinary-held-key", action));
       expect(subject.arm().shortcutSuppression).toEqual({
         code: "Digit2", phases: [phase === "hold" ? "keydown" : "keyup"],

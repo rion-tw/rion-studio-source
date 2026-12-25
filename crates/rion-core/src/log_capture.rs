@@ -262,7 +262,10 @@ fn sanitize_text(value: &str, user_data_dir: &Path) -> String {
     text = SENSITIVE_QUERY
         .replace_all(&text, "$1<REDACTED>")
         .into_owned();
+    // `TypeError: …` also parses as a URL, whose "fragment" would start at the
+    // first `#private` frame; without a host, prose is never a URL.
     if let Ok(mut url) = Url::parse(&text)
+        && (url.has_host() || !text.contains(char::is_whitespace))
         && (url.username() != ""
             || url.password().is_some()
             || url.query().is_some()
@@ -596,5 +599,19 @@ mod tests {
             "<HOME>",
         );
         assert_eq!(redacted, "at <HOME>/a.js at file://<HOME>/b.js");
+    }
+
+    #[test]
+    fn an_error_message_that_merely_looks_like_a_url_is_kept_whole() {
+        let data = Path::new("/private/data");
+        let stack =
+            "TypeError: Is it open?\n    at Host.#attach (app.js:1:2)\n    at run (b.js:3:4)";
+        assert_eq!(sanitize_text(stack, data), stack);
+        // A real URL still loses its credentials, query and fragment.
+        assert_eq!(
+            sanitize_text("https://user:pass@example.com/play?ticket=abc#x", data),
+            "https://example.com/play"
+        );
+        assert_eq!(sanitize_text("game:login?ticket=abc", data), "game:login");
     }
 }

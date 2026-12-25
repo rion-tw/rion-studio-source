@@ -39,23 +39,5 @@ fn main() {
 
     println!("cargo:rustc-link-lib=framework=AppKit");
     println!("cargo:rustc-link-lib=framework=QuartzCore");
-    println!("cargo:rerun-if-changed=native/macos/RionRuntimeTabsController.h");
-    println!("cargo:rerun-if-changed=native/macos/RionRuntimeTabsController.mm");
-    for source in [
-        "native/macos/RionRuntimeTabsController/01_geometry.mm",
-        "native/macos/RionRuntimeTabsController/01_fullscreen_reveal.mm",
-        "native/macos/RionRuntimeTabsController/02_c_abi_bridge.mm",
-        "native/macos/RionRuntimeTabsController/03_shortcut_model.mm",
-        "native/macos/RionRuntimeTabsController/03_support_views.mm",
-        "native/macos/RionRuntimeTabsController/03_workspace_divider_views.mm",
-        "native/macos/RionRuntimeTabsController/04_view_model.mm",
-        "native/macos/RionRuntimeTabsController/05_layout.mm",
-        "native/macos/RionRuntimeTabsController/06_fullscreen.mm",
-        "native/macos/RionRuntimeTabsController/06_modifier_focus.mm",
-        "native/macos/RionRuntimeTabsController/07_drag_drop.mm",
-        "native/macos/RionRuntimeTabsController/08_controller_lifecycle.mm",
-        "native/macos/RionRuntimeTabsController/09_chromium_surface_probe.mm",
-    ] {
-        println!("cargo:rerun-if-changed={source}");
-    }
+    println!("cargo:rerun-if-changed=native/macos");
 }

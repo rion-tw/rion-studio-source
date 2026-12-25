@@ -1,7 +1,7 @@
 (() => {
   const hostId = "rion-studio-macro-overlay-v62";
   const controllerKey = "__rionStudioMacroOverlay";
-  const scriptVersion = "2026-10-13.1";
+  const scriptVersion = "2026-12-25.1";
   const inputContextLossVersion = 1;
   const shouldIgnoreShortcutEvent = "__RION_STUDIO_MACRO_OVERLAY_SHORTCUT_GUARD__";
   const isTrustedUserEvent = "__RION_STUDIO_MACRO_OVERLAY_TRUSTED_EVENT_GUARD__";
@@ -36,7 +36,7 @@
       coordinateMeasureAria: "Measure game coordinates",
       coordinateMeasureHint: "Click to copy · Esc to cancel",
       triggerAria: "Open Rion Studio Macros",
-      triggerTitle: "Open Rion Studio Macros (Ctrl+Shift+M)",
+      triggerTitle: "Open Rion Studio Macros (Ctrl+Shift+M)\nDrag to move",
       hold: "Hold",
       middleClick: "Middle Click"
     },
@@ -50,7 +50,7 @@
       coordinateMeasureAria: "測量遊戲座標",
       coordinateMeasureHint: "點擊複製 · Esc 取消",
       triggerAria: "開啟 Rion Studio 巨集",
-      triggerTitle: "開啟 Rion Studio 巨集 (Ctrl+Shift+M)",
+      triggerTitle: "開啟 Rion Studio 巨集 (Ctrl+Shift+M)\n拖曳可移動位置",
       hold: "按住",
       middleClick: "滑鼠中鍵"
     },
@@ -64,7 +64,7 @@
       coordinateMeasureAria: "测量游戏坐标",
       coordinateMeasureHint: "点击复制 · Esc 取消",
       triggerAria: "打开 Rion Studio 宏",
-      triggerTitle: "打开 Rion Studio 宏 (Ctrl+Shift+M)",
+      triggerTitle: "打开 Rion Studio 宏 (Ctrl+Shift+M)\n拖动可移动位置",
       hold: "按住",
       middleClick: "鼠标中键"
     },
@@ -78,7 +78,7 @@
       coordinateMeasureAria: "ゲーム座標を測定",
       coordinateMeasureHint: "クリックでコピー · Esc でキャンセル",
       triggerAria: "Rion Studio マクロを開く",
-      triggerTitle: "Rion Studio マクロを開く (Ctrl+Shift+M)",
+      triggerTitle: "Rion Studio マクロを開く (Ctrl+Shift+M)\nドラッグで移動",
       hold: "長押し",
       middleClick: "中央クリック"
     }
@@ -148,7 +148,7 @@
   let clickStatusRetentionTimer = undefined;
   let latestCoreStatuses = [];
   const macroIterationTimings = new Map();
-  let renderedActiveBadgesMarkup = null;
+  let renderedActiveBadges = new Map();
   let renderedClickOverlayMarkup = null;
   let coordinateMeasurementController = null;
   let coordinateMeasurementLoadGeneration = 0;
@@ -171,6 +171,13 @@
   let root = null;
   const inFlightMacroKeyGuards = [];
   let triggerElement = null;
+  let toolbarElement = null;
+  const toolButtonMarginPx = 8;
+  const toolButtonDragThresholdPx = 4;
+  let toolButtonDrag = null;
+  let suppressToolButtonClick = false;
+  let pendingToolButtonPosition = null;
+  let toolButtonCommitTail = Promise.resolve();
 
   if (typeof binding !== "function") {
     return;
@@ -202,6 +209,7 @@
       showRunningBadges: true,
       showToolButton: true
     },
+    macroToolButtonPosition: { xBasisPoints: 10000, yBasisPoints: 0 },
     macros: [],
     requestVersion: 0,
     resolvedTheme: "light",
@@ -403,10 +411,10 @@
 
   function getVisualViewportSize() {
     const visualViewport = window.visualViewport;
-    const documentWidth = Number(document.documentElement?.clientWidth) || 0;
-    const documentHeight = Number(document.documentElement?.clientHeight) || 0;
-    const width = Number(visualViewport?.width) || documentWidth || Number(window.innerWidth) || 1;
-    const height = Number(visualViewport?.height) || documentHeight || Number(window.innerHeight) || 1;
+    const width = Number(visualViewport?.width) ||
+      Number(document.documentElement?.clientWidth) || Number(window.innerWidth) || 1;
+    const height = Number(visualViewport?.height) ||
+      Number(document.documentElement?.clientHeight) || Number(window.innerHeight) || 1;
     return {
       height: Math.max(1, Math.round(Number(height) || 1)),
       width: Math.max(1, Math.round(Number(width) || 1))
@@ -426,6 +434,7 @@
 
   function setActionMenuVisible(visible) {
     if (!actionMenuElement || coordinateMeasurementController || coordinateMeasurementPending) return;
+    if (visible && toolButtonDrag?.position) return;
     actionMenuElement.hidden = !visible;
   }
 
@@ -662,6 +671,7 @@
     state.language = normalizeOverlayLanguage(nextState?.language) ?? state.language;
     state.macroBadgePosition = normalizeMacroBadgePosition(nextState?.macroBadgePosition);
     state.macroOverlay = normalizeMacroOverlay(nextState?.macroOverlay);
+    state.macroToolButtonPosition = normalizeMacroToolButtonPosition(nextState?.macroToolButtonPosition);
     state.macros = Array.isArray(nextState?.macros) ? nextState.macros : state.macros;
     if (hasReferencePixelMacroSteps() && !appliedPageZoomKnown) {
       void refreshAppliedPageZoomForMarkers();
@@ -793,12 +803,6 @@
     }, Math.max(0, nextExpiry - now));
   }
 
-  function isRunning(macroId) {
-    return getBadgeStatuses().some(
-      (status) => status.macroId === macroId && isMacroRunActive(status)
-    );
-  }
-
   function isMacroRunActive(status) {
     return status.state === "running" || status.state === "recovering";
   }
@@ -819,7 +823,10 @@
   }
 
   function getRunningBadgeMacros() {
-    return state.macros.filter((macro) => macro.enabled !== false && isRunning(macro.id));
+    const runningIds = new Set(
+      getBadgeStatuses().filter(isMacroRunActive).map((status) => status.macroId)
+    );
+    return state.macros.filter((macro) => macro.enabled !== false && runningIds.has(macro.id));
   }
 
   function getMacroIteration(macroId) {

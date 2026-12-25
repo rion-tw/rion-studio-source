@@ -13,6 +13,8 @@ app.whenReady().then(async () => {
   window.setWindowButtonVisibility(true);
   const identity = { logicalWindowId: "background-probe", launchGeneration: "probe-launch", nativeGeneration: 1 };
   const native = addon.attachAppKitRuntimeHost(window.getNativeWindowHandle(), identity, () => {});
+  const tabStripLabels = Object.fromEntries(["closeTab", "openLauncher", "playingAudio", "scrollLeft",
+    "scrollRight", "statusActivating", "statusDegraded", "statusFailed", "tabMuted"].map(key => [key, key]));
   const views = [];
   let revision = 0;
   let address;
@@ -62,8 +64,8 @@ app.whenReady().then(async () => {
       const mounted = [];
       for (const stage of ["first-role", "second-role", "reattached-role"]) {
         native.applyTabProjection(identity, String(++revision), [{
-          tabId: "tab-a", name: "A", phase: "activating", tabType: "role"
-        }], "tab-a");
+          tabId: "tab-a", name: "A", phase: "activating", tabType: "role", audible: false, audioMuted: false
+        }], tabStripLabels, "tab-a");
         native.applyWorkspaceDividerProjection(identity, String(++revision), roleBounds, [], background);
         const view = stage === "reattached-role" ? mounted[0] : new WebContentsView();
         if (stage === "reattached-role") window.contentView.removeChildView(view);
@@ -88,8 +90,8 @@ app.whenReady().then(async () => {
           !["ViewsCompositorSuperview", "WebContentsViewCocoa"].includes(node.className) || index < statusIndex));
         await view.webContents.loadURL("data:text/html,<body style='background:rgb(16,200,80)'>Role</body>");
         native.applyTabProjection(identity, String(++revision), [{
-          tabId: "tab-a", name: "A", phase: "ready", tabType: "role"
-        }], "tab-a");
+          tabId: "tab-a", name: "A", phase: "ready", tabType: "role", audible: false, audioMuted: false
+        }], tabStripLabels, "tab-a");
         assertStacking();
         const before = native.snapshotNativeViewTree(identity);
         assert.equal(before.find(node => node.address === status.address).hidden, true);
@@ -104,7 +106,7 @@ app.whenReady().then(async () => {
         views.splice(views.indexOf(view), 1);
       }
     }
-    native.applyTabProjection(identity, String(++revision), [{ tabId: "tab-a", name: "A", phase: "ready", tabType: "workspace", workspaceTemplate: "two_columns" }], "tab-a");
+    native.applyTabProjection(identity, String(++revision), [{ tabId: "tab-a", name: "A", phase: "ready", tabType: "workspace", workspaceTemplate: "two_columns", audible: false, audioMuted: false }], tabStripLabels, "tab-a");
     project(900, 540, "material");
     // Attaching content after the underlay exists must preserve one background.
     for (let i=0; i<2; i++) {

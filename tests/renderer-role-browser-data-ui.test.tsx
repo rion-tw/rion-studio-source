@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -60,19 +60,47 @@ describe("role saved browser data controls", () => {
     await user.click(screen.getByRole("button", { name: "Clear saved data" }));
     expect(onClearBrowserData).toHaveBeenCalledWith(selectedRole);
   });
+
+  it("locks the clear action while this role's data is being cleared", async () => {
+    const user = userEvent.setup();
+    let finishClear!: (cleared: boolean) => void;
+    const onClearBrowserData = vi.fn(() => new Promise<boolean>((resolve) => { finishClear = resolve; }));
+    const router = createRoleRouter(role(), onClearBrowserData);
+    render(<ConfirmationProvider><RouterProvider router={router} /></ConfirmationProvider>);
+    const clear = screen.getByRole("button", { name: "Clear saved data" }) as HTMLButtonElement;
+
+    await user.click(clear);
+    expect(clear.disabled).toBe(true);
+    expect(clear.querySelector(".spin")).toBeTruthy();
+    await user.click(clear);
+    expect(onClearBrowserData).toHaveBeenCalledOnce();
+
+    await act(async () => finishClear(true));
+    expect(clear.disabled).toBe(false);
+    expect(clear.querySelector(".spin")).toBeNull();
+  });
+
+  it("does not present saving the role as clearing its data", () => {
+    const router = createRoleRouter(role(), vi.fn(), vi.fn(), true);
+    render(<ConfirmationProvider><RouterProvider router={router} /></ConfirmationProvider>);
+    const clear = screen.getByRole("button", { name: "Clear saved data" }) as HTMLButtonElement;
+
+    expect(clear.disabled).toBe(true);
+    expect(clear.querySelector(".spin")).toBeNull();
+  });
 });
 
 function createRoleRouter(
   selectedRole: Role,
   onClearBrowserData: (role: Role) => Promise<boolean>,
-  onSave = vi.fn()
+  onSave = vi.fn(),
+  isSaving = false
 ) {
   return createMemoryRouter([{
     path: "/roles/:id/edit",
     element: <RoleEditorRoute
-      busyRoleIds={new Set()}
       games={[game]}
-      isSaving={false}
+      isSaving={isSaving}
       roles={[selectedRole]}
       t={t}
       onClearBrowserData={onClearBrowserData}

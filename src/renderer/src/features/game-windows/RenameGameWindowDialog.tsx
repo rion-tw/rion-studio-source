@@ -79,6 +79,12 @@ export function RenameGameWindowDialog({
         event.preventDefault();
         if (!isBusy) onCancel();
       }}
+      onClose={() => {
+        // Chromium closes the dialog on a second Escape even though `cancel`
+        // was prevented; keep the name reachable until the save settles.
+        if (gameWindow && isBusy) dialogRef.current?.showModal();
+        else if (gameWindow) onCancel();
+      }}
     >
       {gameWindow ? (
         <Surface className="grid gap-4 p-5" radius="lg" variant="modal">

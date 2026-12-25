@@ -43,7 +43,8 @@ function createWindow(
     isDestroyed,
     isMinimized,
     restore: vi.fn(),
-    show: vi.fn()
+    show: vi.fn(),
+    webContents: { isCrashed: vi.fn(() => false), reload: vi.fn() }
   };
 }
 
@@ -146,6 +147,28 @@ describe("Electron main lifecycle", () => {
     expect(createMainWindow).toHaveBeenCalledTimes(2);
     expect(second.show).toHaveBeenCalledOnce();
     expect(second.focus).toHaveBeenCalledOnce();
+  });
+
+  it("reloads a crashed main renderer only when the window is presented again", async () => {
+    const { app, listeners } = createApp();
+    const window = createWindow();
+    const { isCrashed, reload } = window.webContents;
+    const lifecycle = new ElectronMainLifecycle({
+      app,
+      platform: "darwin",
+      core: { shutdown: vi.fn(async () => undefined) },
+      createMainWindow: async () => window,
+      requestRendererQuitConfirmation: vi.fn(() => true),
+      onError: vi.fn()
+    });
+    await lifecycle.start();
+    await lifecycle.presentMainWindow();
+    expect(reload).not.toHaveBeenCalled();
+
+    vi.mocked(isCrashed).mockReturnValue(true);
+    listeners.get("activate")?.();
+    await vi.waitFor(() => expect(window.show).toHaveBeenCalledTimes(2));
+    expect(reload).toHaveBeenCalledOnce();
   });
 
   it("keeps the macOS app alive after its last window closes", async () => {

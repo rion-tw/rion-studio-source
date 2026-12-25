@@ -299,6 +299,10 @@ export function BrowserFontSelectionPicker({
         <DropdownMenuContent
           align="end"
           className="w-[min(440px,calc(100vw-1rem))] min-w-[var(--radix-dropdown-menu-trigger-width)] p-0"
+          onEscapeKeyDown={(event) => {
+            // Escape first belongs to an input method that is still composing.
+            if (event.isComposing) event.preventDefault();
+          }}
         >
           <div className="grid gap-1.5 p-1.5">
             <div className="relative">
@@ -311,6 +315,10 @@ export function BrowserFontSelectionPicker({
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing) {
+                    event.stopPropagation();
+                    return;
+                  }
                   if (event.key === "ArrowDown") {
                     const firstResult = resultsRef.current?.querySelector<HTMLElement>(
                       query

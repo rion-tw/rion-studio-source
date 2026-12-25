@@ -39,7 +39,7 @@ export const runtimeTabMenuLabels: Readonly<Record<AppLanguage, Labels>> = Objec
     unmute: "取消标签页静音"
   }),
   "zh-TW": Object.freeze({
-    hide: "隱藏分頁（保持運行）",
+    hide: "隱藏分頁（保持執行）",
     mute: "將分頁靜音",
     moveToNewWindow: "移至新遊戲視窗",
     moveToWindow: "移至遊戲視窗",

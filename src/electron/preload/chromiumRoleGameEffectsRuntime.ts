@@ -162,13 +162,16 @@ export function installChromiumRoleGameEffectsRuntime(initial: {
   const CHAIN_LIMIT = 256;
   // Anchor positions tried per upload (flat regions have no usable anchor).
   const ANCHOR_SEARCH = 2048;
+  // Bright pack name per texture; it also selects the particle stack rule.
   const brightTextures = new WeakMap<WebGLTexture, string>();
-  const hiddenTextures = new WeakSet<WebGLTexture>();
-  const protectedTextures = new WeakSet<WebGLTexture>();
-  const unthinnedTextures = new WeakSet<WebGLTexture>();
-  // Boss warnings (a subset of protected) and the rings drawn alongside them.
-  const warningTextures = new WeakSet<WebGLTexture>();
-  const companionTextures = new WeakSet<WebGLTexture>();
+  // One flag word per identified texture, so each draw needs a single lookup.
+  // WARNING marks Boss warnings (a subset of protected), COMPANION the rings
+  // drawn alongside them.
+  const PROTECTED = 1, WARNING = 2, COMPANION = 4, HIDDEN = 8, BRIGHT = 16, UNTHINNED = 32;
+  const textureFlags = new WeakMap<WebGLTexture, number>();
+  const flag = (texture: WebGLTexture, bits: number) => {
+    textureFlags.set(texture, (textureFlags.get(texture) ?? 0) | bits);
+  };
   let lastWarningAt = -Infinity;
   const packs: Pack[] = [];
   let uploads: Upload[] = [];
@@ -231,11 +234,14 @@ export function installChromiumRoleGameEffectsRuntime(initial: {
     const texture = upload.texture.deref();
     if (!texture) return true;
     if (!inPack(pack, upload)) return false;
-    if (isWarningPack(pack.name)) warningTextures.add(texture);
-    if (isProtected(pack.name)) protectedTextures.add(texture);
-    else if (isUnthinned(pack.name)) unthinnedTextures.add(texture);
-    else if (WARNING_COMPANION_FILES.includes(pack.name)) companionTextures.add(texture);
-    else brightTextures.set(texture, pack.name);
+    if (isWarningPack(pack.name)) flag(texture, WARNING);
+    if (isProtected(pack.name)) flag(texture, PROTECTED);
+    else if (isUnthinned(pack.name)) flag(texture, UNTHINNED);
+    else if (WARNING_COMPANION_FILES.includes(pack.name)) flag(texture, COMPANION);
+    else {
+      flag(texture, BRIGHT);
+      brightTextures.set(texture, pack.name);
+    }
     return true;
   };
   const fileName = (url: string) =>
@@ -267,11 +273,8 @@ export function installChromiumRoleGameEffectsRuntime(initial: {
     const hash = matchHash(view, 0, view.length);
     if (SIGNATURE_LENGTHS.has(view.length)) {
       const signature = `${view.length}:${matchStride(view.length) === 7 ? hash : sampleHash(view, 0, view.length)}`;
-      if (HIDDEN_TEXTURES.has(signature)) hiddenTextures.add(texture);
-      if (WARNING_TEXTURES.has(signature)) {
-        protectedTextures.add(texture);
-        warningTextures.add(texture);
-      }
+      if (HIDDEN_TEXTURES.has(signature)) flag(texture, HIDDEN);
+      if (WARNING_TEXTURES.has(signature)) flag(texture, PROTECTED | WARNING);
     }
     let anchor = -1;
     const limit = Math.min(view.length - 8, (view.length >> 1) + ANCHOR_SEARCH);
@@ -432,6 +435,7 @@ void main() {
     let texture: WebGLTexture | null = null;
     for (let index = 0; index < state.units.length && !texture; index++) texture = state.units[index] ?? null;
     const effect = state.program !== null && effectPrograms.has(state.program);
+    const flags = (texture && textureFlags.get(texture)) ?? 0;
     const key = `${traceId(state.framebuffer)}|${traceId(texture)}|${mode}|${state.src},${state.dst},` +
       `${state.equation}|${+state.depthTest}${+state.depthMask}|${+effect}`;
     let group = traceGroups.get(key);
@@ -439,7 +443,7 @@ void main() {
       group = {
         target: traceId(state.framebuffer), viewport: `${state.viewportWidth}x${state.viewportHeight}`,
         texture: traceId(texture), shape: (texture && textureShapes.get(texture)) ?? "",
-        kind: !texture ? "" : protectedTextures.has(texture) ? "protected" : hiddenTextures.has(texture) ? "hit"
+        kind: !texture ? "" : flags & PROTECTED ? "protected" : flags & HIDDEN ? "hit"
           : brightTextures.get(texture) ?? "",
         mode, blend: `${state.src},${state.dst},${state.equation}`,
         depth: `${+state.depthTest}${+state.depthMask}`, effect, draws: 0, vertices: 0, maxVertices: 0,
@@ -506,30 +510,32 @@ void main() {
     if (additive && state.depthTest && !darken) effectPrograms.add(program);
     if (!effectPrograms.has(program) || !(additive || !state.depthMask)) return IDENTITY;
     // One pass over the bound units: hit, bright, protected and the main texture.
-    let hidden = false, bright = false, protect = false, warning = false, companion = false;
+    let flags = 0, mainFlags = 0;
     let texture: WebGLTexture | null = null;
     for (let index = 0; index < state.units.length; index++) {
       const unit = state.units[index];
       if (!unit) continue;
-      if (!texture) texture = unit;
-      if (protectedTextures.has(unit)) protect = true;
-      if (warningTextures.has(unit)) warning = true;
-      if (companionTextures.has(unit)) companion = true;
-      if (hideHitEffects && hiddenTextures.has(unit)) hidden = true;
-      if (dimBrightSkills && brightTextures.has(unit)) bright = true;
+      const unitFlags = textureFlags.get(unit) ?? 0;
+      if (!texture) {
+        texture = unit;
+        mainFlags = unitFlags;
+      }
+      flags |= unitFlags;
     }
+    const hidden = hideHitEffects && (flags & HIDDEN) !== 0;
+    const bright = dimBrightSkills && (flags & BRIGHT) !== 0;
     // Draw recency only chooses this draw's brightness: no timer runs and
     // nothing waits on it.
-    if (warning) lastWarningAt = performance.now();
+    if (flags & WARNING) lastWarningAt = performance.now();
     // Protected effects always draw exactly as the game intends.
-    if (protect) return IDENTITY;
+    if (flags & PROTECTED) return IDENTITY;
     // A ring drawn with an on-screen Boss warning belongs to that warning.
-    if (companion && performance.now() - lastWarningAt < WARNING_COMPANION_MS) return IDENTITY;
+    if (flags & COMPANION && performance.now() - lastWarningAt < WARNING_COMPANION_MS) return IDENTITY;
     // Darkening draws follow the level like any effect; only textures on the
     // bright list (Gravity Well) dim further, so Original leaves other dark
     // ground effects as the game draws them.
     const dimming = brightness < 1 || bright;
-    const thin = density < 1 && texture !== null && !unthinnedTextures.has(texture);
+    const thin = density < 1 && texture !== null && !(mainFlags & UNTHINNED);
     if (!dimming && !hidden && !thin) return IDENTITY;
     if (hidden) return SKIP;
     let level = brightness;

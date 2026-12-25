@@ -57,6 +57,24 @@ describe.each(["darwin", "win32"])("Workspace Web event-bound navigation on %s",
     expect(failed).not.toHaveBeenCalled();
   });
 
+  it("keeps a reload pending when it aborts the page that was still loading", async () => {
+    const { navigation, setUrl } = harness();
+    const url = "https://fixture.test/start";
+    navigation.started(url);
+    expect(navigation.committed(url)).toBe(true);
+    const reload = navigation.run(() => undefined);
+    // Electron 45: did-start-navigation, did-fail-load -3 (old page), did-navigate.
+    navigation.started(url);
+    navigation.fail(-3, url, "did-fail-load");
+    expect(navigation.loading).toBe(true);
+    setUrl(url);
+    expect(navigation.committed(url)).toBe(true);
+    await reload;
+    // The committed page can still end its own load with window.stop().
+    navigation.fail(-3, url, "did-fail-load");
+    expect(navigation.loading).toBe(false);
+  });
+
   it("reports real failure once, then clears it on a new navigation", async () => {
     const { navigation, failed } = harness();
     const failedLoad = expect(navigation.run(() => undefined, "https://offline.test/")).rejects

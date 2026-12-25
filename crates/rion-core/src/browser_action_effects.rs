@@ -105,13 +105,16 @@ pub fn effect_operation_id(request_id: &str) -> String {
     format!("{EFFECT_OPERATION_PREFIX}{request_id}")
 }
 
+pub fn is_browser_action_result(result: &CoreEffectResult) -> bool {
+    result.operation_id.strip_prefix(EFFECT_OPERATION_PREFIX) == Some(&result.effect_id)
+}
+
 pub fn result_as_browser_action(result: CoreEffectResult) -> Option<BrowserActionResult> {
-    let request_id = result.operation_id.strip_prefix(EFFECT_OPERATION_PREFIX)?;
-    if request_id != result.effect_id {
+    if !is_browser_action_result(&result) {
         return None;
     }
     Some(BrowserActionResult {
-        request_id: request_id.to_owned(),
+        request_id: result.effect_id,
         ok: result.ok,
         value_json: result.value_json,
         error_code: result.error.as_ref().map(|error| error.code.clone()),

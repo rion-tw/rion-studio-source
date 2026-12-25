@@ -1,4 +1,4 @@
-import type { CoreAppSnapshotRecord, DisplayTopologySnapshotRecord, RuntimeTabDragEventRecord,
+import type { RuntimeTopologySnapshotRecord, DisplayTopologySnapshotRecord, RuntimeTabDragEventRecord,
   RuntimeTabDragReceiptRecord, RuntimeWindowProvisionTargetRecord } from "../../shared/generated";
 import type { ElectronCoreCommandPort } from "./coreApiDispatcher";
 import type { ChromiumRuntimeExecutorSnapshot } from "./chromiumRuntimeSnapshot";
@@ -42,7 +42,7 @@ interface Input {
   canTarget?: (windowId: string, point: DragPoint) => boolean;
   onTerminal?: (sessionId: string) => void;
 }
-type Window = CoreAppSnapshotRecord["logicalWindows"][number];
+type Window = RuntimeTopologySnapshotRecord["logicalWindows"][number];
 function fail(message: string): never {
   throw new RionBridgeError({ code: "RUNTIME_TAB_DRAG_FAILED", message });
 }
@@ -164,7 +164,7 @@ export class RuntimeTabDragController {
   async #sample(session: Session, point: DragPoint): Promise<void> {
     const receipt = await this.#admit(session, "sample");
     if (receipt.status !== "applied") { session.terminal = true; await this.#finish(session, "cancel"); return; }
-    const core = await this.#input.core.invoke({ type: "appSnapshot" });
+    const core = await this.#input.core.invoke({ type: "runtimeTopologySnapshot" });
     if (session.terminal || session.abort.signal.aborted) return;
     const source = core.logicalWindows.find(w => w.windowId === receipt.currentWindowId);
     if (!source) fail("The dragged tab no longer has a live owner.");
@@ -206,7 +206,10 @@ export class RuntimeTabDragController {
       session.retire.set(floatingId, provision.windowGeneration);
       await this.#admit(session, "bindFloating", floatingId);
     }
-    const fresh = await this.#input.core.invoke({ type: "appSnapshot" });
+    // While the drag host holds only this tab, a sample changes no topology and
+    // needs no second fence.
+    const fresh = source.windowId === floatingId && source.tabs.length === 1
+      ? core : await this.#input.core.invoke({ type: "runtimeTopologySnapshot" });
     const floating = fresh.logicalWindows.find(w => w.windowId === floatingId);
     const current = fresh.logicalWindows.find(w => w.tabs.some(t => t.id === session.start.tabId));
     if (!floating || !current) fail("The floating drag host lost its ownership fence.");
@@ -214,7 +217,7 @@ export class RuntimeTabDragController {
     if (!await this.#move(session, current, floating)) return;
     const nativeFloating = this.#input.native().windows.find(w => w.windowId === floating.windowId);
     if (nativeFloating && nativeFloating.presentation !== "normal") {
-      const current = (await this.#input.core.invoke({ type: "appSnapshot" })).logicalWindows.find(w => w.windowId === floating.windowId)!;
+      const current = (await this.#input.core.invoke({ type: "runtimeTopologySnapshot" })).logicalWindows.find(w => w.windowId === floating.windowId)!;
       const result = await this.#input.core.invoke({ type: "embeddedWindowPresentation",
         operationId: `${session.start.sessionId}:windowed`, windowId: current.windowId,
         windowGeneration: current.windowGeneration, topologyRevision: current.revision, presentation: "normal" });
@@ -296,7 +299,7 @@ export class RuntimeTabDragController {
     if (phase === "end" && session.receipt?.currentWindowId) {
       await this.#input.core.invoke({ type: "embeddedWindowsShow", windowId: session.receipt.currentWindowId });
     }
-    const core = await this.#input.core.invoke({ type: "appSnapshot" });
+    const core = await this.#input.core.invoke({ type: "runtimeTopologySnapshot" });
     for (const [id, generation] of session.retire) {
       const window = core.logicalWindows.find(w => w.windowId === id);
       if (!window || window.windowGeneration !== generation || window.tabs.length !== 0) continue;

@@ -172,7 +172,7 @@
     {
       "id": "system-runtime-native",
       "intentAliases": ["native", "system-runtime", "webview"],
-      "pathGlobs": ["crates/rion-platform/**", "crates/rion-appkit/**", "crates/rion-node/**", "crates/rion-core/src/browser_runtime/**", "crates/rion-core/src/operation_actor/**", "crates/rion-core/src/runtime_kernel/**", "src/electron/**"],
+      "pathGlobs": ["crates/rion-platform/**", "crates/rion-appkit/**", "crates/rion-node/**", "crates/rion-core/src/browser_runtime/**", "crates/rion-core/src/operation_actor/**", "crates/rion-core/src/runtime_kernel/**", "src/electron/**", "third_party/**", "patches/**"],
       "contextFiles": [".agents/context/architecture.md", ".agents/context/system-runtime.md", ".agents/context/testing.md"],
       "canonicalDocs": ["docs/system-webview-runtime-contract.md", "docs/chromium-runtime-migration.md"],
       "risks": ["native-lifecycle", "event-topology", "cross-platform"],
@@ -194,7 +194,7 @@
     {
       "id": "updater-release",
       "intentAliases": ["release", "updater", "update-transaction"],
-      "pathGlobs": [".github/workflows/*release*", ".github/workflows/*rebuild*", ".github/workflows/*updater*", "release/**", "release.config.mjs", "crates/rion-updater/**", "crates/rion-node/src/updater.rs", "src/electron/main/electronChromiumUpdater.ts", "src/electron/main/electronUpdaterDispatcher.ts", "scripts/*Release*", "scripts/*Updater*", "scripts/syncPublicRepositoryDocs*", "tests/electron-chromium-updater.test.ts", "tests/electron-updater-*.test.ts"],
+      "pathGlobs": [".github/workflows/*release*", ".github/workflows/*rebuild*", ".github/workflows/*updater*", ".github/workflows/electron-production-*", ".github/workflows/*public-latest*", "release/**", "release.config.mjs", "crates/rion-updater/**", "crates/rion-node/src/updater.rs", "src/electron/main/electronChromiumUpdater.ts", "src/electron/main/electronUpdaterDispatcher.ts", "scripts/*Release*", "scripts/*Updater*", "scripts/electronProduction*", "scripts/syncPublicRepositoryDocs*", "tests/electron-chromium-updater.test.ts", "tests/electron-updater-*.test.ts"],
       "contextFiles": [".agents/context/release.md", ".agents/context/testing.md"],
       "canonicalDocs": ["docs/updater-transaction-contract.md"],
       "risks": ["release-integrity", "recovery", "cross-platform"],
@@ -205,7 +205,7 @@
     {
       "id": "build-ci",
       "intentAliases": ["build", "ci", "tooling"],
-      "pathGlobs": [".github/**", "scripts/**", "tests/**", "docs/event-topology-exceptions.json", "build/*.nsh", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "tsconfig*.json", "electron.vite.config.ts", "electron-builder.config.mjs", "vitest.config.ts", "eslint.config.mjs", "knip.jsonc"],
+      "pathGlobs": [".github/**", "scripts/**", "tests/**", "docs/event-topology-exceptions.json", "build/**", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "tsconfig*.json", "electron.vite.config.ts", "electron-builder*.config.mjs", "vitest*.config.*", "eslint.config.mjs", "knip.jsonc"],
       "contextFiles": [".agents/context/testing.md"],
       "canonicalDocs": [],
       "risks": ["ci-reachability", "tooling-drift"],

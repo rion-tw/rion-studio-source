@@ -489,7 +489,6 @@ NS_ASSUME_NONNULL_BEGIN
   [_statusBackdrop removeFromSuperview];
   _statusBackdrop = nil;
   _statusLoadingProgress = nil;
-  _failureStack = nil;
   RionSetFullscreenPresentationPolicyMarker(_window, NO, NO);
   [self flushTabShortcutModifierHandoffWithAction:
             @"modifierHandoffAbandoned"];
@@ -497,6 +496,11 @@ NS_ASSUME_NONNULL_BEGIN
   if (_fullscreenSpaceObserver) {
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:_fullscreenSpaceObserver];
     _fullscreenSpaceObserver = nil;
+  }
+  if (_accessibilityDisplayObserver) {
+    [NSWorkspace.sharedWorkspace.notificationCenter
+        removeObserver:_accessibilityDisplayObserver];
+    _accessibilityDisplayObserver = nil;
   }
   RionBindFullscreenReveal(_window, nil, NO, NO, nil);
   _destroyed = YES;

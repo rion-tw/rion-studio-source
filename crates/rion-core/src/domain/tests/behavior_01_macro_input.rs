@@ -360,6 +360,17 @@ use serde_json::json;
             assert!(defaults.macro_overlay.show_running_badges);
             assert!(defaults.macro_overlay.show_click_markers);
             assert!(legacy_default.macro_overlay.show_tool_button);
+            assert_eq!(
+                serde_json::to_value(&legacy_default.macro_tool_button_position).unwrap(),
+                json!({"xBasisPoints":10_000,"yBasisPoints":0})
+            );
+            let mut off_screen = defaults.clone();
+            off_screen.macro_tool_button_position.y_basis_points = 10_001;
+            assert!(validate_game_browser_settings(&off_screen).is_err());
+            assert_eq!(
+                normalize_game_browser_settings(off_screen).macro_tool_button_position,
+                defaults.macro_tool_button_position
+            );
             let invalid_overlay: GameBrowserSettingsRecord = serde_json::from_value(json!({
                 "fonts":{"mode":"default"},
                 "macroBadgePosition":{"horizontalAlign":"center","horizontalMarginPx":8,"topPx":128},

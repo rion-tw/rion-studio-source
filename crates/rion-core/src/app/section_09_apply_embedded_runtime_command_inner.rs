@@ -6,41 +6,30 @@ type WorkspaceAppearanceQuarantine = (
 );
 
 impl AppCore {
-    fn apply_embedded_runtime_command_inner(
+    /// Projects the current logical windows and optionally reveals some of them.
+    /// The caller holds the window and runtime sequences.
+    fn present_embedded_windows(
         &self,
-        transition: EmbeddedRuntimeTransition,
+        target: Option<EmbeddedLaunchTargetRecord>,
+        reveal_window_ids: Vec<String>,
+        focus_window_ids: Vec<String>,
     ) -> CoreResult<crate::model::BrowserRuntimeSnapshot> {
-        let EmbeddedRuntimeTransition {
-            commands,
+        let snapshot = self
+            .invoke_browser_runtime(BrowserRuntimeCommand::Snapshot)?
+            .snapshot;
+        let effect = CoreEffectAction::EmbeddedFollowRoleOwnership {
+            lifecycle_epoch: self.application_lifecycle_epoch.load(Ordering::Acquire),
+            roles: snapshot.roles.clone(),
+            windows: self.embedded_runtime_window_projections()?,
             target,
             reveal_window_ids,
             focus_window_ids,
-            focus_tab_id,
-            parent_operation_id,
-        } = transition;
-        let mut result = self.invoke_browser_runtime(BrowserRuntimeCommand::Snapshot)?;
-        for command in commands {
-            result = self.invoke_browser_runtime(command)?;
-        }
-        let next = result.snapshot;
-        let effect = CoreEffectAction::EmbeddedFollowRoleOwnership {
-            lifecycle_epoch: self.application_lifecycle_epoch.load(Ordering::Acquire),
-            roles: next.roles.clone(),
-            windows: self.embedded_runtime_window_projections()?,
-            target: target.clone(),
-            reveal_window_ids,
-            focus_window_ids,
-            focus_tab_id,
+            focus_tab_id: None,
             content_focus_tab_id: None,
         };
-        self.run_embedded_runtime_effect(
-            "embedded-runtime",
-            effect,
-            None,
-            parent_operation_id.as_deref(),
-        )?;
+        self.run_embedded_runtime_effect("embedded-runtime", effect, None, None)?;
         self.emit_browser_statuses();
-        Ok(next)
+        Ok(snapshot)
     }
 
     fn saved_game_window_tab_id(
@@ -78,12 +67,6 @@ impl AppCore {
                 })
             })
             .is_some_and(|tab| tab.audio_muted))
-    }
-
-    fn publish_embedded_runtime_snapshot(
-        &self,
-    ) -> CoreResult<crate::model::BrowserRuntimeSnapshot> {
-        self.publish_embedded_runtime_snapshot_with_removed(&std::collections::HashSet::new())
     }
 
     fn project_embedded_runtime_snapshot_without_persistence(
@@ -203,50 +186,11 @@ impl AppCore {
         Ok(snapshot)
     }
 
-    fn commit_embedded_runtime_snapshot_without_native_effect(
-        &self,
-        _removed_window_ids: &std::collections::HashSet<String>,
-    ) -> CoreResult<crate::model::BrowserRuntimeSnapshot> {
-        let snapshot = self
-            .invoke_browser_runtime(BrowserRuntimeCommand::Snapshot)?
-            .snapshot;
-        // Native isolation and the in-memory runtime transition are already
-        // committed at this point. Publish that authoritative state before the
-        // SQLite durability step so a slow or failed writer cannot leave the UI
-        // indefinitely showing roles as `stopping` after their exact surfaces
-        // are offline.
-        self.emit_browser_statuses();
-        Ok(snapshot)
-    }
-
-    fn publish_embedded_runtime_snapshot_with_removed(
-        &self,
-        _removed_window_ids: &std::collections::HashSet<String>,
-    ) -> CoreResult<crate::model::BrowserRuntimeSnapshot> {
-        let snapshot = self
-            .invoke_browser_runtime(BrowserRuntimeCommand::Snapshot)?
-            .snapshot;
-        self.run_effect_plan(vec![effect_step(
-            "embedded-runtime-projection",
-            CoreEffectAction::EmbeddedFollowRoleOwnership {
-                lifecycle_epoch: self.application_lifecycle_epoch.load(Ordering::Acquire),
-                roles: snapshot.roles.clone(),
-                windows: self.embedded_runtime_window_projections()?,
-                target: None,
-                reveal_window_ids: Vec::new(),
-                focus_window_ids: Vec::new(),
-                focus_tab_id: None,
-                content_focus_tab_id: None,
-            },
-            Duration::from_secs(15),
-            None,
-        )])?;
-        self.emit_browser_statuses();
-        Ok(snapshot)
-    }
-
     fn publish_embedded_runtime_snapshot_best_effort(&self) {
-        if self.publish_embedded_runtime_snapshot().is_err() {
+        if self
+            .project_embedded_runtime_snapshot_without_persistence(None)
+            .is_err()
+        {
             self.emit_browser_statuses();
         }
     }
@@ -372,30 +316,17 @@ impl AppCore {
         &self,
         results: Vec<CoreEffectResult>,
     ) -> CoreResult<CoreEffectDispatchReport> {
-        let mut browser_results = Vec::new();
-        let mut operation_results = Vec::new();
-        let mut browser_effect_ids = Vec::new();
-        for result in results {
-            let effect_id = result.effect_id.clone();
-            if let Some(result) =
-                crate::browser_action_effects::result_as_browser_action(result.clone())
-            {
-                browser_effect_ids.push(effect_id);
-                browser_results.push(result);
-            } else {
-                operation_results.push(result);
-            }
-        }
-        let browser_report = self.macro_runtime.dispatch_results(browser_results)?;
+        let (browser_results, operation_results): (Vec<_>, Vec<_>) = results
+            .into_iter()
+            .partition(crate::browser_action_effects::is_browser_action_result);
+        let browser_report = self.macro_runtime.dispatch_results(
+            browser_results
+                .into_iter()
+                .filter_map(crate::browser_action_effects::result_as_browser_action)
+                .collect(),
+        )?;
         let mut report = self.operation_actor.dispatch_results(operation_results)?;
 
-        debug_assert!(browser_report
-            .accepted
-            .iter()
-            .chain(&browser_report.duplicate)
-            .chain(&browser_report.late)
-            .chain(&browser_report.unknown)
-            .all(|effect_id| browser_effect_ids.contains(effect_id)));
         report.accepted.extend(browser_report.accepted);
         report.duplicate.extend(browser_report.duplicate);
         report.late.extend(browser_report.late);
@@ -509,12 +440,16 @@ impl AppCore {
         )?;
         let previous = settings.clone();
         let patch_macro_badge_position = patch.macro_badge_position.is_some();
+        let patch_macro_tool_button_position = patch.macro_tool_button_position.is_some();
         let patch_macro_overlay = patch.macro_overlay.is_some();
         let patch_workspace = patch.workspace.is_some();
         let patch_effects = patch.effects.is_some();
         let mut candidate = settings.clone();
         if let Some(macro_badge_position) = patch.macro_badge_position {
             candidate.macro_badge_position = macro_badge_position;
+        }
+        if let Some(macro_tool_button_position) = patch.macro_tool_button_position {
+            candidate.macro_tool_button_position = macro_tool_button_position;
         }
         if let Some(macro_overlay) = patch.macro_overlay {
             if let Some(show_tool_button) = macro_overlay.show_tool_button {
@@ -537,6 +472,9 @@ impl AppCore {
         validate_game_browser_settings(&candidate)?;
         if patch_macro_badge_position {
             settings.macro_badge_position = candidate.macro_badge_position;
+        }
+        if patch_macro_tool_button_position {
+            settings.macro_tool_button_position = candidate.macro_tool_button_position;
         }
         if patch_macro_overlay {
             settings.macro_overlay = candidate.macro_overlay;

@@ -1,9 +1,13 @@
 import type { RuntimeTabDragInput } from "./runtimeTabDragController";
 
+export const MACOS_RUNTIME_TAB_DRAG_ACTIONS: ReadonlySet<unknown> = new Set([
+  "tabDragStart", "tabDragMove", "tabDragHover", "tabDragDrop", "tabDragEnd"
+]);
+
 export function forwardMacosRuntimeTabDrag(action: Readonly<Record<string, unknown>>,
   receive: (input: RuntimeTabDragInput) => void): boolean {
   const type = action.type;
-  if (!["tabDragStart", "tabDragMove", "tabDragHover", "tabDragDrop", "tabDragEnd"].includes(String(type))) return false;
+  if (!MACOS_RUNTIME_TAB_DRAG_ACTIONS.has(type)) return false;
   const sessionId = action.sessionId;
   const { screenX: x, screenY: y } = action;
   if (typeof sessionId !== "string" || !sessionId || typeof x !== "number" || !Number.isFinite(x) ||

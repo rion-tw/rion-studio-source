@@ -22,6 +22,8 @@ pub enum CoreCommand {
     },
     StateSnapshot,
     AppSnapshot,
+    /// Logical Game Window topology alone, for fences that need no saved state.
+    RuntimeTopologySnapshot,
     GamesList,
     GameGet {
         id: String,
@@ -530,18 +532,10 @@ pub enum CoreCommand {
         #[ts(optional, rename = "expectedOwnerGeneration", type = "number")]
         expected_owner_generation: Option<u64>,
     },
-    EmbeddedSystemSurfaceRecovered {
-        #[ts(rename = "roleId")]
-        role_id: String,
-    },
     EmbeddedWindowRegister {
         target: EmbeddedLaunchTargetRecord,
         #[ts(rename = "targetDisplay")]
         target_display: DisplayTargetRecord,
-    },
-    EmbeddedWindowDelete {
-        #[ts(rename = "windowId")]
-        window_id: String,
     },
     EmbeddedWindowsShow {
         #[serde(default, skip_serializing_if = "Option::is_none")]

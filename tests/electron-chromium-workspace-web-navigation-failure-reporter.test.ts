@@ -78,6 +78,23 @@ describe("ChromiumWorkspaceWebNavigationFailureReporter", () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
+  it("fences a failure on the window that owns the surface after a tab move", async () => {
+    const core = new FakeCore();
+    Object.assign(core.result, { windowId: "window-web-2", windowGeneration: 9 });
+    const onError = vi.fn();
+    const reporter = new ChromiumWorkspaceWebNavigationFailureReporter({
+      core,
+      currentWindow: () => ({ windowId: "window-web-2", windowGeneration: 9 }),
+      onError
+    });
+
+    reporter.report(failure());
+    await reporter.closeAndDrain();
+
+    expect(core.commands[0]).toMatchObject({ windowId: "window-web-2", expectedWindowGeneration: 9 });
+    expect(onError).not.toHaveBeenCalled();
+  });
+
   it("fails closed when Core omits the exact failed surface receipt", async () => {
     const core = new FakeCore();
     core.result.surfaceId = "another-surface";

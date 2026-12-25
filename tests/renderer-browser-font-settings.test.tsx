@@ -666,6 +666,33 @@ describe("browser font settings", () => {
     expect(document.activeElement).toBe(trigger);
   });
 
+  it("leaves arrow keys and Escape to an input method that is still composing", async () => {
+    const user = userEvent.setup();
+    window.rionStudio = {
+      listBrowserFontCatalog: vi.fn(async () => catalog),
+      installBrowserFont: vi.fn(),
+      removeBrowserFont: vi.fn(),
+      getBrowserFontPreview: vi.fn(async (settings) => ({ settings, faces: [] }))
+    } as unknown as RionStudioApi;
+
+    renderSettings(vi.fn(async (settings) => settings));
+    await user.click(screen.getByRole("button", { name: "Customize fonts" }));
+    await screen.findByText("Distinctive styles");
+    await user.click(screen.getByRole("button", { name: "Numbers" }));
+    const search = await screen.findByRole("textbox", {
+      name: "Search system and Google fonts for Numbers"
+    });
+    await waitFor(() => expect(document.activeElement).toBe(search));
+
+    fireEvent.keyDown(search, { key: "ArrowDown", isComposing: true });
+    expect(document.activeElement).toBe(search);
+    fireEvent.keyDown(search, { key: "Escape", isComposing: true });
+    expect(screen.queryByRole("menu")).not.toBeNull();
+
+    fireEvent.keyDown(search, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  });
+
   it("shows handwriting presets and downloads every missing pack before applying", async () => {
     const installBrowserFont = vi.fn(async (catalogId: string) => ({
       catalogId,

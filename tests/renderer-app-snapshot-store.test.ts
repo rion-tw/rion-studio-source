@@ -103,6 +103,37 @@ describe("AppSnapshotStore", () => {
     expect(store.getSnapshot().gameWindows).toHaveLength(1);
   });
 
+  it("keeps the identity of every part a new snapshot copy leaves unchanged", () => {
+    const store = new AppSnapshotStore();
+    const first = snapshot(20, "Main");
+    first.roles.push({ ...first.roles[0], id: "role-second", name: "Second" });
+    store.commit(first);
+    const before = store.getSnapshot();
+
+    const next = { ...structuredClone(first), revision: 21 };
+    next.roleStatuses = [{ roleId: "role-second", runtimeMode: "embedded", state: "running" }];
+    store.commit(next);
+    const running = store.getSnapshot();
+    expect(running.revision).toBe(21);
+    expect(running.roleStatuses).toEqual(next.roleStatuses);
+    expect(running.roles).toBe(before.roles);
+
+    const renamed = { ...structuredClone(next), revision: 22 };
+    renamed.roles[0].name = "Renamed";
+    delete renamed.roleStatuses[0].launchedAt;
+    renamed.roles[1].coverImageDominantColor = undefined;
+    store.commit(renamed);
+    const after = store.getSnapshot();
+    expect(after).toEqual(renamed);
+    expect(after.roles[0].name).toBe("Renamed");
+    expect(after.roleStatuses).toBe(running.roleStatuses);
+
+    store.commit({ ...structuredClone(renamed), revision: 23, roles: renamed.roles.slice(1), roleStatuses: [] });
+    expect(store.getSnapshot().roles.map((role) => role.id)).toEqual(["role-second"]);
+    expect(store.getSnapshot().roleStatuses).toEqual([]);
+    expect(Object.isFrozen(store.getSnapshot().roles)).toBe(true);
+  });
+
   it("projects quick access preferences from the authoritative snapshot revision", () => {
     const store = new AppSnapshotStore();
     const next = snapshot(12);

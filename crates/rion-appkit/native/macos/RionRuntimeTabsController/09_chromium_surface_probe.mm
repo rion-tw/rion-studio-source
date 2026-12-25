@@ -156,6 +156,19 @@ static NSNumber *RionChromiumVirtualKeyCode(NSString *code) {
 }
 
 static NSString *RionChromiumCodeForVirtualKey(unsigned short keyCode) {
+  // Observed physical positions that no dispatch may target.
+  switch (keyCode) {
+    case kVK_CapsLock: return @"CapsLock";
+    case kVK_ISO_Section: return @"IntlBackslash";
+    case kVK_JIS_Yen: return @"IntlYen";
+    case kVK_JIS_Underscore: return @"IntlRo";
+    case kVK_JIS_KeypadComma: return @"NumpadComma";
+    case kVK_JIS_Eisu: return @"Lang2";
+    case kVK_JIS_Kana: return @"Lang1";
+    case kVK_ANSI_KeypadClear: return @"NumLock";
+    case kVK_ANSI_KeypadEquals: return @"NumpadEqual";
+    default: break;
+  }
   return [RionChromiumKeyCodes() allKeysForObject:@(keyCode)].firstObject;
 }
 

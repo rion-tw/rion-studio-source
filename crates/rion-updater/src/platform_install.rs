@@ -59,6 +59,10 @@ pub trait UpdatePlatformInstaller: Send + Sync {
     ) -> Result<(), UpdatePlatformInstallError> {
         Ok(())
     }
+
+    /// Best-effort removal of what an earlier process left on disk for an
+    /// attempt that can no longer be handed off.
+    fn reclaim_abandoned(&self, _attempt: &InstallAttemptRecord) {}
 }
 
 #[derive(Debug, Error)]

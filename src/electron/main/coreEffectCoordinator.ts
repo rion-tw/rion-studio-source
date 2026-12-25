@@ -1,3 +1,5 @@
+import { hash } from "node:crypto";
+
 import { observeRuntimeEffect, recordRuntimeTransition } from "./runtimeOperationJournal";
 import { RuntimeWindowProjectionFence, type RuntimeWindowProjectionProgress } from "./runtimeWindowProjectionFence";
 import type {
@@ -172,7 +174,8 @@ function effectFingerprint(effect: CoreEffectRequest): string {
       message: "Core emitted an effect that cannot be identity-fenced."
     });
   }
-  return encoded;
+  // Settled records outlive the effect, and a tab effect carries cover images.
+  return hash("sha256", encoded);
 }
 
 function isDestructiveEffect(effect: CoreEffectRequest): boolean {

@@ -566,7 +566,7 @@ const TAB_MENU_LABELS = Object.freeze({
     unmute: "Unmute Tab"
   }),
   "zh-TW": Object.freeze({
-    hide: "隱藏分頁（保持運行）",
+    hide: "隱藏分頁（保持執行）",
     move: "移至遊戲視窗",
     moveToNewWindow: "移至新遊戲視窗",
     mute: "將分頁靜音",
@@ -604,12 +604,12 @@ const LAUNCHER_ROLE_LABELS = Object.freeze({
   ja: "ロール"
 } satisfies Readonly<Record<AppLanguage, string>>);
 
-const APPKIT_LAUNCHER_LABELS = Object.freeze([
-  "Open role or workspace",
-  "開啟角色或工作區",
-  "打开角色或工作区",
-  "ロールまたはワークスペースを開く"
-]);
+const APPKIT_LAUNCHER_LABELS = Object.freeze({
+  en: "Open role or workspace",
+  "zh-TW": "開啟角色或工作區",
+  "zh-CN": "打开角色或工作区",
+  ja: "ロールまたはワークスペースを開く"
+} satisfies Readonly<Record<AppLanguage, string>>);
 
 /** Reads the exact retained AppKit tab centre; it never submits an action. */
 export async function readMacosVisibleRuntimeTabPoint(input: Readonly<{
@@ -693,7 +693,7 @@ export async function selectMacosVisibleRuntimeLauncherRole(input: Readonly<{
       phase,
       actionLabel: input.roleName,
       groupLabel: LAUNCHER_ROLE_LABELS[input.language ?? "en"],
-      launcherLabels: APPKIT_LAUNCHER_LABELS,
+      launcherLabel: APPKIT_LAUNCHER_LABELS[input.language ?? "en"],
       processId,
       windowId: input.windowId
     })

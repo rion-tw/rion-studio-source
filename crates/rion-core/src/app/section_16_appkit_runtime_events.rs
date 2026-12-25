@@ -228,33 +228,34 @@ impl AppCore {
         primary: crate::model::AppKitRuntimeHostObservationRecord,
         tab_id: String,
     ) -> CoreResult<AppKitEventReceipt> {
-        if primary.identity.logical_window_id
-            != appkit_action_window_id(&event.action, &primary.identity.logical_window_id)
-        {
-            return Err(appkit_event_error(
-                "APPKIT_EVENT_WINDOW_MISMATCH",
-                "The AppKit activation source does not match its exact native host.",
-            ));
+        // A click only selects. Restarting a Failed tab belongs to its slot
+        // claim, which owns the native attempt that settles the phase again.
+        let window = self
+            .browser_runtime
+            .snapshot()?
+            .windows
+            .remove(&primary.identity.logical_window_id)
+            .filter(|window| {
+                window.contains_tab(&tab_id) && !window.hidden_tab_ids.contains(&tab_id)
+            });
+        let Some(mut window) = window else {
+            return self.reconcile_appkit_superseded(&event, &primary, Some("APPKIT_EVENT_STALE"));
+        };
+        window.selected_tab_id = Some(tab_id.clone());
+        let window_id = primary.identity.logical_window_id.clone();
+        let commit = self.commit_appkit_topology(&event.event_id, &window_id, vec![window])?;
+        if commit.status == crate::RuntimeCommitStatus::Superseded {
+            return self.reconcile_appkit_superseded(&event, &primary, Some("APPKIT_EVENT_STALE"));
         }
-        let commit = self.apply_runtime_intent(crate::RuntimeIntent::ActivateTab {
-            expected_revision: Some(primary.topology_revision),
-            operation_id: crate::OperationId::new(event.event_id.clone())
-                .map_err(CoreError::InvalidInput)?,
-            tab_id: crate::RuntimeTabId::new(tab_id.clone()).map_err(CoreError::InvalidInput)?,
-            window_id: primary.identity.logical_window_id.clone(),
-        })?;
-        match commit.status {
-            crate::RuntimeCommitStatus::Superseded => {
-                self.reconcile_appkit_superseded(&event, &primary, Some("APPKIT_EVENT_STALE"))
-            }
-            crate::RuntimeCommitStatus::Applied | crate::RuntimeCommitStatus::Duplicate => {
-                let window_id = primary.identity.logical_window_id.clone();
-                self.finish_appkit_durable_projection(
-                    event, primary, true, &[window_id],
-                    (commit.status == crate::RuntimeCommitStatus::Applied).then_some(tab_id),
-                )
-            }
-        }
+        let content_focus_tab_id =
+            (commit.status == crate::RuntimeCommitStatus::Applied).then_some(tab_id);
+        self.finish_appkit_durable_projection(
+            event,
+            primary,
+            true,
+            &[window_id],
+            content_focus_tab_id,
+        )
     }
 
     fn apply_appkit_reorder(
@@ -646,13 +647,6 @@ fn appkit_observation<'a>(
     observations
         .iter()
         .find(|observation| observation.identity.logical_window_id == window_id)
-}
-
-fn appkit_action_window_id<'a>(
-    _action: &'a crate::model::AppKitRuntimeEventActionRecord,
-    primary_window_id: &'a str,
-) -> &'a str {
-    primary_window_id
 }
 
 fn reordered_visible_tab_ids(
@@ -1244,16 +1238,34 @@ impl AppCore {
                 "The exact AppKit close completion no longer owns its logical operation.",
             ));
         }
-        let remaining = self.browser_runtime.snapshot()?;
-        if remaining
-            .windows
-            .get(&close.window_id)
-            .is_some_and(|window| window.tabs.is_empty())
-        {
-            self.apply_runtime_intent(crate::RuntimeIntent::RemoveWindow {
-                operation_id: format!("{}:empty-window", close.operation_id.as_str()),
-                window_id: close.window_id.clone(),
+        let window_emptied = {
+            // A launch into this window may commit its tab at any moment, so
+            // the emptiness check and the removal share one authority boundary.
+            let _authority_guard = self.runtime_authority_barrier.write().map_err(|_| {
+                CoreError::Internal("runtime authority barrier poisoned".to_owned())
             })?;
+            let emptied = self
+                .browser_runtime
+                .snapshot()?
+                .windows
+                .get(&close.window_id)
+                .is_some_and(|window| window.tabs.is_empty());
+            if emptied {
+                self.browser_runtime
+                    .apply(crate::RuntimeIntent::RemoveWindow {
+                        operation_id: format!("{}:empty-window", close.operation_id.as_str()),
+                        window_id: close.window_id.clone(),
+                    })?;
+            }
+            emptied
+        };
+        // Closing the last tab closes the window, exactly like a window close.
+        // The native tab is already gone, so a journal failure may not abandon
+        // the role and ownership cleanup that follows.
+        if window_emptied
+            && let Err(error) = self.retire_closed_window_from_restore_session(&close.window_id)
+        {
+            eprintln!("Closed window stayed in the crash-recovery cohort: {error}");
         }
         Ok(())
     }

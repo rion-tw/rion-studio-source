@@ -1,4 +1,4 @@
-import { runtimeTabStripLabels } from "./i18n";
+import { runtimeTabStripLabels } from "../../shared/runtimeTabStripLabels";
 import { createRuntimeTabToolbar } from "./runtimeTabToolbar";
 import { createRuntimeTabDrag } from "./runtimeTabDrag";
 import type {

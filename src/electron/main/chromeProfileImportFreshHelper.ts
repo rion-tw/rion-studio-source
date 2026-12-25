@@ -32,7 +32,7 @@ interface ChromeProfileImportPayloadCookie {
   readonly path: string;
   readonly secure: boolean;
   readonly httpOnly: boolean;
-  readonly sameSite: "none" | "lax" | "strict";
+  readonly sameSite: "unspecified" | "none" | "lax" | "strict";
   readonly expiresUnixMs?: number;
 }
 
@@ -349,7 +349,7 @@ function parsePayload(bytes: Buffer): ChromeProfileImportPayload {
       typeof cookie.name !== "string" || typeof cookie.value !== "string" ||
       typeof cookie.path !== "string" || !cookie.path.startsWith("/") ||
       typeof cookie.secure !== "boolean" || typeof cookie.httpOnly !== "boolean" ||
-      !new Set(["none", "lax", "strict"]).has(cookie.sameSite as string) ||
+      !new Set(["unspecified", "none", "lax", "strict"]).has(cookie.sameSite as string) ||
       (cookie.domain !== undefined && typeof cookie.domain !== "string") ||
       (cookie.expiresUnixMs !== undefined && !Number.isSafeInteger(cookie.expiresUnixMs))
     ) {
@@ -418,8 +418,7 @@ function normalizeCookie(cookie: Cookie): ChromeProfileImportPayloadCookie {
   if (
     typeof cookie.domain !== "string" || typeof cookie.path !== "string" ||
     typeof cookie.hostOnly !== "boolean" || typeof cookie.secure !== "boolean" ||
-    typeof cookie.httpOnly !== "boolean" || typeof cookie.session !== "boolean" ||
-    cookie.sameSite === "unspecified"
+    typeof cookie.httpOnly !== "boolean" || typeof cookie.session !== "boolean"
   ) {
     throw helperError(
       "CHROMIUM_PROFILE_IMPORT_COOKIE_UNSUPPORTED",
@@ -658,8 +657,6 @@ export class ChromeProfileImportFreshHelper {
           // makes only an in-process receipt; durability is established solely
           // by the later fresh verifier process.
           lease.session.flushStorageData();
-        } else if (request.authProbe) {
-          authState = await this.#input.auth.verify(lease.session, request.authProbe);
         }
         const actual: ChromeProfileImportPayload = {
           cookies: await readCookies(lease.session, origin),
@@ -675,6 +672,11 @@ export class ChromeProfileImportFreshHelper {
           );
         }
         canonical = payloadBytes(expected);
+        // The live page may rotate its session cookies, so it loads only after
+        // the durable inventory was read back.
+        if (request.authProbe) {
+          authState = await this.#input.auth.verify(lease.session, request.authProbe);
+        }
       }
       const inventorySha256 = createHash("sha256").update(canonical).digest("hex");
       const inventory = parsePayload(canonical);

@@ -47,7 +47,7 @@ function scenario() {
   const core = { invoke: async (command: CoreCommand) => {
     commands.push(command);
     switch (command.type) {
-      case "appSnapshot": return { logicalWindows: windows.map((window) => ({
+      case "runtimeTopologySnapshot": return { logicalWindows: windows.map((window) => ({
         windowId: window.windowId, windowGeneration: 1, revision: window.revision,
         tabs: window.tabIds.map((id) => ({ id }))
       })) };

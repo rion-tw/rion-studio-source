@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -12,10 +12,8 @@ import { electronPlatform as platform } from "./electronCoreBootstrap";
 import { installChromiumSessionSecurityPolicy } from "./chromiumSecurityPolicy";
 
 export async function runInternalChromeProfileImportHelper(): Promise<void> {
-  app.setPath(
-    "userData",
-    mkdtempSync(join(tmpdir(), "rion-chrome-profile-import-helper-"))
-  );
+  const userDataDir = mkdtempSync(join(tmpdir(), "rion-chrome-profile-import-helper-"));
+  app.setPath("userData", userDataDir);
   const helperPort: ChromeProfileImportHelperProcessPort = {
     platform: platform(),
     sessions: {
@@ -53,7 +51,15 @@ export async function runInternalChromeProfileImportHelper(): Promise<void> {
         offset += written;
       }
     },
-    exit: (code) => app.exit(code)
+    exit: (code) => {
+      try {
+        rmSync(userDataDir, { force: true, recursive: true });
+      } catch {
+        // Chromium may still hold a file open; the terminal response already
+        // crossed the pipe, so cleanup cannot change this helper's outcome.
+      }
+      app.exit(code);
+    }
   };
   await runChromeProfileImportHelperProcess(helperPort);
 }

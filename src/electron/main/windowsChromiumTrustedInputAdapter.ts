@@ -567,17 +567,14 @@ implements ChromiumNativeTrustedInputPort {
         const originalHost = host;
         return this.#compatible.dispatch(request, frame,
           observedPhysicalModifierCodes,
-          request.action.type === "click" ? this.#clicks.resolve(request, frame) : null, stage => {
+          request.action.type === "click" ? this.#clicks.resolve(request, frame) : null, () => {
             const currentHost = this.#hosts.resolve(request.roleId, request.surfaceGeneration);
             if (this.#disposed || !currentHost || !sameHost(currentHost, originalHost) ||
                 !sameFrame(this.#surfaces.currentTrustedInputFrame(request.roleId, request.surfaceGeneration), frame))
               throw new Error("Compatible input host retired.");
+            // Admission runs in the same synchronous turn as the probe above.
             // Matches macOS: after submission only exact host/document identity
             // fences the receipt; focus/visibility churn never supersedes it.
-            if (stage === "receipt") return;
-            const mode = currentHost.native.currentInputDeliveryMode(currentHost.identity, inputRoute);
-            if (mode !== "foreground" && mode !== "background") throw new Error("Compatible input host unavailable.");
-            validateProbe(currentHost.native.probeExactInputSurface(currentHost.identity, mode, inputRoute), currentHost.identity, mode, inputRoute);
           });
       }
       prepared = prepareDispatch(request, frame, this.#clicks);
@@ -745,7 +742,9 @@ implements ChromiumNativeTrustedInputPort {
   }
 
   receive(event: WindowsChromiumTrustedInputIpcEventPort, rawReceipt: unknown): boolean {
-    if (this.#disposed) return false;
+    // Canvas compatibility never arms this lane, so no dispatch reads its
+    // evidence; probing the native host per physical DOM event would be waste.
+    if (this.#disposed || this.#compatible) return false;
     const receipt = parseReceipt(rawReceipt);
     const identity = this.#surfaces.authorizeTrustedInputFrame(
       event.sender,

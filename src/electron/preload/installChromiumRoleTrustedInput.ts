@@ -649,6 +649,8 @@ export function installChromiumRoleTrustedInput(
   const capture = (event: ChromiumRoleTrustedInputEventPort): void => {
     const observed = observedEvent(event);
     if (!observed) return;
+    // Synthetic Canvas-compatible events carry no physical evidence while idle.
+    if (!pending && !event.isTrusted) return;
     documentObservationSequence += 1;
     if (!pending) {
       send({ ...observed, kind: "document-input", frameToken,

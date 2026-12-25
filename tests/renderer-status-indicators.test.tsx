@@ -200,7 +200,7 @@ describe("renderer status indicators", () => {
     expect(row.getAttribute("data-macro-disabled")).toBe("true");
     expect(row.className).toContain("opacity-[0.55]");
     expect(screen.getByText("Auto heal").closest("button")?.className).toContain("text-muted-foreground");
-    fireEvent.click(actions);
+    fireEvent.pointerDown(actions, { button: 0, ctrlKey: false });
     fireEvent.click(screen.getByRole("menuitem", { name: "Enable" }));
     expect(onSetMacroEnabled).toHaveBeenCalledWith(disabledMacro, true);
     expect((screen.getByRole("button", { name: "Start" }) as HTMLButtonElement).disabled).toBe(true);

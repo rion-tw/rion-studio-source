@@ -1,5 +1,5 @@
 import { Check, ImagePlus, RotateCcw, Save, Trash2 } from "lucide-react";
-import { type ChangeEvent, type Dispatch, type FormEvent, type JSX, type SetStateAction, useMemo, useRef, useState } from "react";
+import { type FormEvent, type JSX, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import { createGameFormState, createNewGameForm, areEditorFormsEqual } from "../../app/editorFormState";
@@ -12,8 +12,10 @@ import { Input } from "../../components/ui/input";
 import { FieldHeader, FormField, Surface } from "../../components/ui/patterns";
 import { useUnsavedChangesGuard } from "../../hooks/useUnsavedChangesGuard";
 import type { Translator } from "../../i18n";
+import { cn } from "../../lib/utils";
 import type { Game } from "../../../../shared/types";
 import { createGameCoverImageDataUrl } from "./gameCover";
+import { type ImagePick, loadImageFile, useImagePick } from "./imagePick";
 
 interface GameEditorRouteProps {
   games: Game[];
@@ -39,7 +41,6 @@ function GameEditorRoute(props: GameEditorRouteProps): JSX.Element {
 }
 
 function GameEditor({
-  games: _games,
   game,
   initialForm,
   isRemoved,
@@ -48,15 +49,27 @@ function GameEditor({
   onError,
   onReset,
   onSave
-}: GameEditorRouteProps & { game?: Game; initialForm: GameFormState; isRemoved: boolean }): JSX.Element {
+}: Omit<GameEditorRouteProps, "games"> & { game?: Game; initialForm: GameFormState; isRemoved: boolean }): JSX.Element {
   const navigate = useNavigate();
   const initialRef = useRef(initialForm);
   const [form, setForm] = useState(initialForm);
+  const isCustom = form.source === "custom";
   const isDirty = !areEditorFormsEqual(initialRef.current, form);
   const guard = useUnsavedChangesGuard(isDirty, useMemo(() => ({
     title: t("confirm.unsaved.title"), description: t("confirm.unsaved.description"), cancelLabel: t("confirm.unsaved.continue"), confirmLabel: t("confirm.unsaved.discard"), tone: "destructive" as const
   }), [t]), isSaving);
-  const canSubmit = Boolean(form.name.trim() && /^https?:\/\//.test(form.defaultLaunchUrl)) && !isRemoved;
+  const iconPick = useImagePick(
+    createSquareImage,
+    (iconImageDataUrl) => setForm((current) => ({ ...current, iconImageDataUrl })),
+    onError
+  );
+  const coverPick = useImagePick(
+    createGameCoverImageDataUrl,
+    (coverImageDataUrl) => setForm((current) => ({ ...current, coverImageDataUrl })),
+    onError
+  );
+  const canSubmit = Boolean(form.name.trim() && /^https?:\/\//.test(form.defaultLaunchUrl)) &&
+    !isRemoved && !iconPick.isProcessing && !coverPick.isProcessing;
 
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -115,74 +128,86 @@ function GameEditor({
         </Surface>
       </div>
       <div className="grid gap-4">
-        <GameIconEditor form={form} game={game} isSaving={isSaving} t={t} onChange={setForm} onError={onError} />
-        <GameCoverEditor form={form} game={game} isSaving={isSaving} t={t} onChange={setForm} onError={onError} />
+        <GameImageEditor
+          chooseLabel={t("games.form.chooseIcon")}
+          description={t(isCustom ? "games.form.iconDescription" : "games.form.iconBuiltin")}
+          frameClassName="mx-auto aspect-square max-w-52 bg-muted"
+          image={form.iconImageDataUrl}
+          isEditable={isCustom}
+          isSaving={isSaving}
+          pick={iconPick}
+          previewUrl={getGameIconUrl(game)}
+          removeLabel={t("games.form.removeIcon")}
+          title={t("games.form.icon")}
+          onRemove={() => setForm((current) => ({ ...current, iconImageDataUrl: undefined }))}
+        />
+        <GameImageEditor
+          chooseLabel={t("games.form.chooseCover")}
+          description={t(isCustom ? "games.form.coverDescription" : "games.form.coverBuiltin")}
+          frameClassName="aspect-video bg-gradient-to-br from-primary/15 via-muted/80 to-accent/15"
+          image={form.coverImageDataUrl}
+          isEditable={isCustom}
+          isSaving={isSaving}
+          pick={coverPick}
+          previewUrl={getGameCoverUrl(game)}
+          removeLabel={t("games.form.removeCover")}
+          title={t("games.form.cover")}
+          onRemove={() => setForm((current) => ({ ...current, coverImageDataUrl: undefined }))}
+        />
       </div>
     </EditorPage>
   );
 }
 
-function GameCoverEditor({ form, game, isSaving, t, onChange, onError }: { form: GameFormState; game?: Game; isSaving: boolean; t: Translator; onChange: Dispatch<SetStateAction<GameFormState>>; onError: (error: unknown | null) => void }): JSX.Element {
+function GameImageEditor({ chooseLabel, description, frameClassName, image, isEditable, isSaving, pick, previewUrl, removeLabel, title, onRemove }: {
+  chooseLabel: string;
+  description: string;
+  frameClassName: string;
+  image?: string;
+  isEditable: boolean;
+  isSaving: boolean;
+  pick: ImagePick;
+  /** Packaged image of a built-in game; an editable image previews only its form value. */
+  previewUrl?: string;
+  removeLabel: string;
+  title: string;
+  onRemove: () => void;
+}): JSX.Element {
   const inputRef = useRef<HTMLInputElement>(null);
-  // A custom game's preview is its form value; falling back to the saved image
-  // would keep showing an image the user just removed.
-  const coverUrl = form.source === "custom" ? form.coverImageDataUrl : form.coverImageDataUrl ?? getGameCoverUrl(game);
+  // Falling back to the saved image would keep showing an image the user just removed.
+  const imageUrl = isEditable ? image : image ?? previewUrl;
 
-  async function change(event: ChangeEvent<HTMLInputElement>): Promise<void> {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    try {
-      const coverImageDataUrl = await createGameCoverImageDataUrl(file);
-      // Edits made while the image was processing stay; only the cover changes.
-      onChange((current) => ({ ...current, coverImageDataUrl }));
-      onError(null);
-    } catch (error) {
-      onError(error);
-    }
+  function remove(): void {
+    pick.cancel();
+    onRemove();
   }
 
   return <Surface className="grid gap-3 p-4" variant="inset">
-    <FieldHeader title={t("games.form.cover")} description={form.source === "builtin" ? t("games.form.coverBuiltin") : t("games.form.coverDescription")} />
-    <div className="grid aspect-video w-full place-items-center overflow-hidden rounded-xl bg-gradient-to-br from-primary/15 via-muted/80 to-accent/15">
-      {coverUrl ? <img className="size-full object-cover" src={coverUrl} alt="" /> : <ImagePlus size={30} />}
+    <FieldHeader title={title} description={description} />
+    <div className={cn("grid w-full place-items-center overflow-hidden rounded-xl", frameClassName)}>
+      {imageUrl ? <img className="size-full object-cover" src={imageUrl} alt="" /> : <ImagePlus size={30} />}
     </div>
-    {form.source === "custom" ? <>
-      <input ref={inputRef} aria-label={t("games.form.chooseCover")} tabIndex={-1} className="sr-only" type="file" accept="image/png,image/jpeg,image/webp,image/gif" disabled={isSaving} onChange={(event) => void change(event)} />
+    {isEditable ? <>
+      <input ref={inputRef} aria-label={chooseLabel} tabIndex={-1} className="sr-only" type="file" accept="image/png,image/jpeg,image/webp,image/gif" disabled={isSaving} onChange={(event) => void pick.pick(event)} />
       <div className="flex gap-2">
-        <Button className="flex-1" type="button" variant="outline" onClick={() => inputRef.current?.click()}><ImagePlus size={15} />{t("games.form.chooseCover")}</Button>
-        {form.coverImageDataUrl ? <Button aria-label={t("games.form.removeCover")} title={t("games.form.removeCover")} type="button" variant="ghost" size="icon" onClick={() => onChange({ ...form, coverImageDataUrl: undefined })}><Trash2 size={15} /></Button> : null}
+        <Button className="flex-1" type="button" variant="outline" disabled={isSaving} onClick={() => inputRef.current?.click()}><ImagePlus size={15} />{chooseLabel}</Button>
+        {image ? <Button aria-label={removeLabel} title={removeLabel} type="button" variant="ghost" size="icon" disabled={isSaving} onClick={remove}><Trash2 size={15} /></Button> : null}
       </div>
     </> : null}
   </Surface>;
 }
 
-function GameIconEditor({ form, game, isSaving, t, onChange, onError }: { form: GameFormState; game?: Game; isSaving: boolean; t: Translator; onChange: Dispatch<SetStateAction<GameFormState>>; onError: (error: unknown | null) => void }): JSX.Element {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const iconUrl = form.source === "custom" ? form.iconImageDataUrl : form.iconImageDataUrl ?? getGameIconUrl(game);
-  async function change(event: ChangeEvent<HTMLInputElement>): Promise<void> {
-    const file = event.target.files?.[0]; event.target.value = ""; if (!file) return;
-    try {
-      const iconImageDataUrl = await createSquareImage(file);
-      onChange((current) => ({ ...current, iconImageDataUrl }));
-      onError(null);
-    } catch (error) { onError(error); }
-  }
-  return <Surface className="grid gap-3 p-4" variant="inset"><FieldHeader title={t("games.form.icon")} description={form.source === "builtin" ? t("games.form.iconBuiltin") : t("games.form.iconDescription")} /><div className="mx-auto grid aspect-square w-full max-w-52 place-items-center overflow-hidden rounded-xl bg-muted">{iconUrl ? <img className="size-full object-cover" src={iconUrl} alt="" /> : <ImagePlus size={30} />}</div>{form.source === "custom" ? <><input ref={inputRef} aria-label={t("games.form.chooseIcon")} tabIndex={-1} className="sr-only" type="file" accept="image/png,image/jpeg,image/webp,image/gif" disabled={isSaving} onChange={(event) => void change(event)} /><div className="flex gap-2"><Button className="flex-1" type="button" variant="outline" onClick={() => inputRef.current?.click()}><ImagePlus size={15} />{t("games.form.chooseIcon")}</Button>{form.iconImageDataUrl ? <Button aria-label={t("games.form.removeIcon")} title={t("games.form.removeIcon")} type="button" variant="ghost" size="icon" onClick={() => onChange({ ...form, iconImageDataUrl: undefined })}><Trash2 size={15} /></Button> : null}</div></> : null}</Surface>;
-}
-
 async function createSquareImage(file: File): Promise<string> {
   if (!file.type.startsWith("image/") || file.size > 1_500_000) throw new Error("Game icon must be an image up to 1.5 MB.");
-  const source = URL.createObjectURL(file);
-  try {
-    const image = new Image();
-    await new Promise<void>((resolve, reject) => { image.onload = () => resolve(); image.onerror = () => reject(new Error("Unable to process game icon.")); image.src = source; });
-    const canvas = document.createElement("canvas"); canvas.width = 512; canvas.height = 512;
-    const context = canvas.getContext("2d"); if (!context) throw new Error("Unable to process game icon.");
-    const side = Math.min(image.naturalWidth, image.naturalHeight);
-    context.drawImage(image, (image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2, side, side, 0, 0, 512, 512);
-    return canvas.toDataURL("image/webp", 0.9);
-  } finally { URL.revokeObjectURL(source); }
+  const image = await loadImageFile(file, "Unable to process game icon.");
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Unable to process game icon.");
+  const side = Math.min(image.naturalWidth, image.naturalHeight);
+  context.drawImage(image, (image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2, side, side, 0, 0, 512, 512);
+  return canvas.toDataURL("image/webp", 0.9);
 }
 
 export default GameEditorRoute;

@@ -2,7 +2,28 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
-use crate::error::{CoreError, CoreResult};
+use crate::{
+    error::{CoreError, CoreResult},
+    model::MacroStepDefinition,
+};
+
+/// Validates the graph of already typed Macros, given as id and steps.
+pub(crate) fn validate_macro_steps_graph<'a>(
+    macros: impl IntoIterator<Item = (&'a str, &'a [MacroStepDefinition])>,
+) -> CoreResult<()> {
+    let mut dependencies = HashMap::new();
+    for (id, steps) in macros {
+        let targets = steps
+            .iter()
+            .filter_map(|step| match step {
+                MacroStepDefinition::Macro { macro_id, .. } => Some(macro_id.as_str()),
+                _ => None,
+            })
+            .collect();
+        insert_dependencies(&mut dependencies, id, targets)?;
+    }
+    validate_dependencies(&dependencies)
+}
 
 pub fn validate_macro_graph(macros: &[Value]) -> CoreResult<()> {
     let mut dependencies = HashMap::<&str, Vec<&str>>::new();
@@ -33,12 +54,24 @@ pub fn validate_macro_graph(macros: &[Value]) -> CoreResult<()> {
                     })
             })
             .collect::<CoreResult<Vec<_>>>()?;
-        if dependencies.insert(id, targets).is_some() {
-            return Err(CoreError::InvalidInput(format!("duplicate macro id: {id}")));
-        }
+        insert_dependencies(&mut dependencies, id, targets)?;
     }
+    validate_dependencies(&dependencies)
+}
 
-    for (&id, targets) in &dependencies {
+fn insert_dependencies<'a>(
+    dependencies: &mut HashMap<&'a str, Vec<&'a str>>,
+    id: &'a str,
+    targets: Vec<&'a str>,
+) -> CoreResult<()> {
+    if dependencies.insert(id, targets).is_some() {
+        return Err(CoreError::InvalidInput(format!("duplicate macro id: {id}")));
+    }
+    Ok(())
+}
+
+fn validate_dependencies(dependencies: &HashMap<&str, Vec<&str>>) -> CoreResult<()> {
+    for (&id, targets) in dependencies {
         for target in targets {
             if !dependencies.contains_key(target) {
                 return Err(CoreError::InvalidInput(format!(
@@ -51,7 +84,7 @@ pub fn validate_macro_graph(macros: &[Value]) -> CoreResult<()> {
     let mut visiting = HashSet::new();
     let mut visited = HashSet::new();
     for id in dependencies.keys().copied() {
-        visit(id, &dependencies, &mut visiting, &mut visited)?;
+        visit(id, dependencies, &mut visiting, &mut visited)?;
     }
     Ok(())
 }

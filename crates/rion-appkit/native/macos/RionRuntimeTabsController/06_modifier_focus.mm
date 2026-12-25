@@ -212,6 +212,14 @@ bool rion_runtime_tabs_modifier_focus_self_test(void) {
         RionRuntimePhysicalModifierFlagForKeyCode(59) == NSEventModifierFlagControl &&
         RionRuntimePhysicalModifierFlagForKeyCode(62) == NSEventModifierFlagControl &&
         RionRuntimePhysicalModifierFlagForKeyCode(57) == 0 &&
+        // Caps Lock is a toggle: the event's own flag gives the direction.
+        [RionChromiumCodeForVirtualKey(57) isEqualToString:@"CapsLock"] &&
+        [RionChromiumCodeForVirtualKey(10) isEqualToString:@"IntlBackslash"] &&
+        !RionRuntimeModifierEventIsRelease(
+            RionRuntimeModifierEvent(57, NSEventModifierFlagCapsLock, 0), @[]) &&
+        RionRuntimeModifierEventIsRelease(RionRuntimeModifierEvent(57, 0, 0), @[]) &&
+        !RionRuntimeModifierEventIsRelease(
+            RionRuntimeModifierEvent(56, NSEventModifierFlagShift, 0), @[ @56 ]) &&
         [released isEqualToArray:allCodes] &&
         [probe.keyCodes isEqualToArray:[[allCodes reverseObjectEnumerator] allObjects]] &&
         uniqueReleased.count == allCodes.count &&

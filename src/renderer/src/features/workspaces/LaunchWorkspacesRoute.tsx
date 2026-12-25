@@ -46,13 +46,12 @@ import type {
   LaunchWorkspace,
   LaunchWorkspaceSlot,
   Role,
-  RuntimeLaunchDestination,
-  WorkspaceLayoutTemplate
+  RuntimeLaunchDestination
 } from "../../../../shared/types";
 import {
   createWorkspaceSlotBackground,
   getWorkspaceSlotCoverUrl,
-  getWorkspaceSplits,
+  rectToPreviewStyle,
   workspaceWebLastLocation
 } from "./workspaceLayoutUtils";
 import { workspaceTemplateLabelKeys } from "./workspaceConstants";
@@ -326,12 +325,11 @@ function WorkspaceCard({
       <SelectionCardOverlay isSelected={isSelected} />
       <div className="relative overflow-hidden rounded-t-lg">
         <WorkspaceLayoutPreview
-          className="aspect-[4/3] p-2"
+          className="aspect-[4/3] p-1.5"
           gameNameById={gameNameById}
           roleById={roleById}
           slots={workspace.slots}
           t={t}
-          template={workspace.template}
         />
 
         <div className="pointer-events-none absolute inset-0 z-[var(--layer-selection)] grid place-items-center">
@@ -407,7 +405,6 @@ interface WorkspaceLayoutPreviewProps {
   roleById: Map<string, Role>;
   slots: LaunchWorkspaceSlot[];
   t: Translator;
-  template: WorkspaceLayoutTemplate;
 }
 
 function WorkspaceLayoutPreview({
@@ -415,201 +412,26 @@ function WorkspaceLayoutPreview({
   gameNameById,
   roleById,
   slots,
-  t,
-  template
+  t
 }: WorkspaceLayoutPreviewProps): JSX.Element {
-  const splits = getWorkspaceSplits(template, slots);
-  const splitX = splits.vertical[0] ?? 1;
-  const splitX2 = splits.vertical[1] ?? 1;
-  const splitY = splits.horizontal[0] ?? 1;
-  const splitY2 = splits.horizontal[1] ?? 1;
-
-  function renderSlot(slot: LaunchWorkspaceSlot | undefined, index: number): JSX.Element | null {
-    if (!slot) {
-      return null;
-    }
-
-    const role = slot.roleId ? roleById.get(slot.roleId) : undefined;
-
-    return (
-      <WorkspaceLayoutPreviewSlot
-        key={slot.id}
-        index={index}
-        launchGameName={role ? gameNameById.get(role.gameId) : undefined}
-        role={role}
-        web={slot.web}
-        t={t}
-      />
-    );
-  }
-
-  function renderSplitRow(topSlotIndex: number, bottomSlotIndex: number): JSX.Element {
-    return (
-      <div className="flex h-full min-h-0 min-w-0 gap-1">
-        <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(splitX)}>
-          {renderSlot(slots[topSlotIndex], topSlotIndex)}
-        </div>
-        <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(1 - splitX)}>
-          {renderSlot(slots[bottomSlotIndex], bottomSlotIndex)}
-        </div>
-      </div>
-    );
-  }
-
-  function renderGridRow(startSlotIndex: number, slotCount: number): JSX.Element {
-    return (
-      <div className="flex h-full min-h-0 min-w-0 gap-1">
-        {slots.slice(startSlotIndex, startSlotIndex + slotCount).map((slot, offset) => (
-          <div key={slot.id} className="min-h-0 min-w-0" style={createPreviewFlexStyle(slot.rect.width)}>
-            {renderSlot(slot, startSlotIndex + offset)}
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  function renderLayout(): JSX.Element {
-    switch (template) {
-      case "single":
-        return <div className="flex h-full min-h-0">{renderSlot(slots[0], 0)}</div>;
-      case "two_columns":
-        return (
-          <div className="flex h-full min-h-0 gap-1">
-            <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(splitX)}>
-              {renderSlot(slots[0], 0)}
-            </div>
-            <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(1 - splitX)}>
-              {renderSlot(slots[1], 1)}
-            </div>
-          </div>
-        );
-      case "main_left_stack_right":
-        return (
-          <div className="flex h-full min-h-0 gap-1">
-            <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(splitX)}>
-              {renderSlot(slots[0], 0)}
-            </div>
-            <div className="flex min-h-0 min-w-0 flex-col gap-1" style={createPreviewFlexStyle(1 - splitX)}>
-              <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(splitY)}>
-                {renderSlot(slots[1], 1)}
-              </div>
-              <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(1 - splitY)}>
-                {renderSlot(slots[2], 2)}
-              </div>
-            </div>
-          </div>
-        );
-      case "main_right_stack_left":
-        return (
-          <div className="flex h-full min-h-0 gap-1">
-            <div className="flex min-h-0 min-w-0 flex-col gap-1" style={createPreviewFlexStyle(splitX)}>
-              <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(splitY)}>
-                {renderSlot(slots[1], 1)}
-              </div>
-              <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(1 - splitY)}>
-                {renderSlot(slots[2], 2)}
-              </div>
-            </div>
-            <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(1 - splitX)}>
-              {renderSlot(slots[0], 0)}
-            </div>
-          </div>
-        );
-      case "main_center_side_stacks":
-        return (
-          <div className="flex h-full min-h-0 gap-1">
-            <div className="flex min-h-0 min-w-0 flex-col gap-1" style={createPreviewFlexStyle(splitX)}>
-              <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(splitY)}>
-                {renderSlot(slots[1], 1)}
-              </div>
-              <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(1 - splitY)}>
-                {renderSlot(slots[2], 2)}
-              </div>
-            </div>
-            <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(splitX2 - splitX)}>
-              {renderSlot(slots[0], 0)}
-            </div>
-            <div className="flex min-h-0 min-w-0 flex-col gap-1" style={createPreviewFlexStyle(1 - splitX2)}>
-              <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(splitY)}>
-                {renderSlot(slots[3], 3)}
-              </div>
-              <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(1 - splitY)}>
-                {renderSlot(slots[4], 4)}
-              </div>
-            </div>
-          </div>
-        );
-      case "quad":
-        return (
-          <div className="flex h-full min-h-0 flex-col gap-1">
-            <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(splitY)}>
-              {renderSplitRow(0, 1)}
-            </div>
-            <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(1 - splitY)}>
-              {renderSplitRow(2, 3)}
-            </div>
-          </div>
-        );
-      case "three_top_two_bottom":
-      case "two_top_three_bottom": {
-        const topColumnCount = template === "three_top_two_bottom" ? 3 : 2;
-        const bottomColumnCount = 5 - topColumnCount;
-        return (
-          <div className="flex h-full min-h-0 flex-col gap-1">
-            <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(splitY)}>
-              {renderGridRow(0, topColumnCount)}
-            </div>
-            <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(1 - splitY)}>
-              {renderGridRow(topColumnCount, bottomColumnCount)}
-            </div>
-          </div>
-        );
-      }
-      case "six_grid":
-      case "eight_grid": {
-        const columnCount = template === "eight_grid" ? 4 : 3;
-        return (
-          <div className="flex h-full min-h-0 flex-col gap-1">
-            <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(splitY)}>
-              {renderGridRow(0, columnCount)}
-            </div>
-            <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(1 - splitY)}>
-              {renderGridRow(columnCount, columnCount)}
-            </div>
-          </div>
-        );
-      }
-      case "nine_grid":
-        return (
-          <div className="flex h-full min-h-0 flex-col gap-1">
-            <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(splitY)}>
-              {renderGridRow(0, 3)}
-            </div>
-            <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(splitY2 - splitY)}>
-              {renderGridRow(3, 3)}
-            </div>
-            <div className="min-h-0 min-w-0" style={createPreviewFlexStyle(1 - splitY2)}>
-              {renderGridRow(6, 3)}
-            </div>
-          </div>
-        );
-      case "three_columns":
-      case "four_columns":
-        return (
-          <div className="flex h-full min-h-0 gap-1">
-            {slots.map((slot, index) => (
-              <div key={slot.id} className="min-h-0 min-w-0" style={createPreviewFlexStyle(slot.rect.width)}>
-                {renderSlot(slot, index)}
-              </div>
-            ))}
-          </div>
-        );
-    }
-  }
-
   return (
-    <div className={cn("relative bg-background/30", className)}>
-      {renderLayout()}
+    <div className={cn("bg-background/30", className)}>
+      <div className="relative h-full">
+        {slots.map((slot, index) => {
+          const role = slot.roleId ? roleById.get(slot.roleId) : undefined;
+          return (
+            <div key={slot.id} className="absolute p-0.5" style={rectToPreviewStyle(slot.rect)}>
+              <WorkspaceLayoutPreviewSlot
+                index={index}
+                launchGameName={role ? gameNameById.get(role.gameId) : undefined}
+                role={role}
+                web={slot.web}
+                t={t}
+              />
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -686,13 +508,6 @@ function WorkspaceLayoutPreviewSlot({
       ) : null}
     </div>
   );
-}
-
-function createPreviewFlexStyle(weight: number): CSSProperties {
-  return {
-    flexBasis: 0,
-    flexGrow: Math.max(weight, 0.001)
-  };
 }
 
 export default LaunchWorkspacesView;

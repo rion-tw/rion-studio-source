@@ -1,5 +1,6 @@
 import type { ChromiumRuntimeSurfacePort } from "./chromiumRuntimeEffectPorts";
 import type { ChromiumRuntimeSurfaceProjection } from "./chromiumRuntimeProjectionTransaction";
+import { sameChromiumZoomFactor } from "./chromiumZoomFactor";
 
 type ProjectionPort = Pick<ChromiumRuntimeSurfacePort,
   "readProjection" | "setZoomFactor" | "setBounds" | "setVisible">;
@@ -33,7 +34,7 @@ export function applyChromiumSurfaceProjection(
   next: ChromiumRuntimeSurfaceProjection,
   current?: ChromiumRuntimeSurfaceProjection
 ): void {
-  if (next.zoomFactor !== undefined && current?.zoomFactor !== next.zoomFactor) {
+  if (next.zoomFactor !== undefined && !sameChromiumZoomFactor(current?.zoomFactor, next.zoomFactor)) {
     port.setZoomFactor(id, generation, next.zoomFactor);
   }
   if (!current || current.bounds.x !== next.bounds.x || current.bounds.y !== next.bounds.y ||

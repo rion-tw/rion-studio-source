@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -133,15 +133,17 @@ describe("games cover UI", () => {
     expect(onEdit).toHaveBeenCalledWith(covered);
 
     onEdit.mockClear();
-    const coveredCardQueries = within(coveredCard as HTMLElement);
-    await user.click(coveredCardQueries.getByRole("button", { name: "Game actions" }));
-    expect(coveredCardQueries.queryByRole("menuitem", { name: /compatibility/i })).toBeNull();
-    await user.click(coveredCardQueries.getByRole("menuitem", { name: "Add role" }));
+    const actionsButton = within(coveredCard as HTMLElement).getByRole("button", { name: "Game actions" });
+    await user.click(actionsButton);
+    expect(screen.queryByRole("menuitem", { name: /compatibility/i })).toBeNull();
+    await user.click(screen.getByRole("menuitem", { name: "Add role" }));
     expect(onNewRole).toHaveBeenCalledWith("covered");
     expect(onEdit).not.toHaveBeenCalled();
 
-    await user.click(coveredCardQueries.getByRole("button", { name: "Game actions" }));
-    await user.click(coveredCardQueries.getByRole("menuitem", { name: "Edit" }));
+    actionsButton.focus();
+    await user.keyboard("{Enter}{ArrowDown}");
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Edit" }));
+    await user.keyboard("{Enter}");
     expect(onEdit).toHaveBeenCalledWith(covered);
 
     onNewRole.mockClear();
@@ -212,6 +214,44 @@ describe("games cover UI", () => {
     expect(name.value).toBe("Renamed while processing");
   });
 
+  it("ignores a cover that finishes processing after a newer pick or a removal", async () => {
+    const user = userEvent.setup();
+    const finishers: Array<(value: string) => void> = [];
+    vi.mocked(createGameCoverImageDataUrl)
+      .mockImplementationOnce(() => new Promise((resolve) => { finishers.push(resolve); }))
+      .mockImplementationOnce(() => new Promise((resolve) => { finishers.push(resolve); }))
+      .mockImplementationOnce(() => new Promise((resolve) => { finishers.push(resolve); }));
+    const { container } = renderGameEditor();
+    const pick = (name: string) => user.upload(
+      screen.getByLabelText("Choose cover"),
+      new File([name], name, { type: "image/png" })
+    );
+    const save = screen.getByRole("button", { name: en["games.form.save"] }) as HTMLButtonElement;
+
+    await pick("slow.png");
+    await pick("fast.png");
+    expect(save.disabled).toBe(true);
+    await act(async () => finishers[1]("data:image/webp;base64,RkFTVA=="));
+    await act(async () => finishers[0]("data:image/webp;base64,U0xPVw=="));
+    expect(container.querySelector('img[src="data:image/webp;base64,RkFTVA=="]')).toBeTruthy();
+    expect(container.querySelector('img[src="data:image/webp;base64,U0xPVw=="]')).toBeNull();
+    expect(save.disabled).toBe(false);
+
+    await pick("late.png");
+    await user.click(screen.getByRole("button", { name: "Remove cover" }));
+    await act(async () => finishers[2]("data:image/webp;base64,TEFURQ=="));
+    expect(container.querySelector("img")).toBeNull();
+    expect(save.disabled).toBe(false);
+  });
+
+  it("locks the image controls while the game is being saved", () => {
+    renderGameEditor({ coverImageDataUrl: processedCover, iconImageDataUrl: processedCover }, true);
+
+    for (const name of ["Choose image", "Remove icon", "Choose cover", "Remove cover"]) {
+      expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled, name).toBe(true);
+    }
+  });
+
   it("shows the packaged cover without editing controls for a built-in game", () => {
     const builtinGame = game({
       id: "builtin-flyff-universe",
@@ -246,6 +286,21 @@ describe("games cover UI", () => {
 });
 
 const t: Translator = (key) => en[key];
+
+function renderGameEditor(overrides: Partial<Game> = {}, isSaving = false) {
+  const router = createMemoryRouter([{
+    path: "/games/:id/edit",
+    element: <ConfirmationProvider><GameEditorRoute
+      games={[game({ id: "game-1", ...overrides })]}
+      isSaving={isSaving}
+      t={t}
+      onError={vi.fn()}
+      onReset={vi.fn()}
+      onSave={vi.fn()}
+    /></ConfirmationProvider>
+  }], { initialEntries: ["/games/game-1/edit"] });
+  return render(<RouterProvider router={router} />);
+}
 
 function game(overrides: Partial<Game> = {}): Game {
   return {

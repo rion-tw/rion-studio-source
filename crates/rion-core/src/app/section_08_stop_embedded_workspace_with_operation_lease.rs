@@ -1,12 +1,3 @@
-struct EmbeddedRuntimeTransition {
-    commands: Vec<BrowserRuntimeCommand>,
-    target: Option<EmbeddedLaunchTargetRecord>,
-    reveal_window_ids: Vec<String>,
-    focus_window_ids: Vec<String>,
-    focus_tab_id: Option<String>,
-    parent_operation_id: Option<String>,
-}
-
 struct SystemLaunchRequest<'a> {
     tab_id: &'a str,
     tab: EmbeddedTabEffectRecord,
@@ -22,7 +13,6 @@ impl AppCore {
         &self,
         workspace_id: &str,
         acquire_operation_lease: bool,
-        persist_closed_tab: bool,
         close_projection: EmbeddedCloseProjection,
         parent_operation_id: Option<&str>,
     ) -> CoreResult<()> {
@@ -129,12 +119,6 @@ impl AppCore {
                             launched_at: role.launched_at.clone(),
                         })?;
                     }
-                    self.embedded_closing_tabs
-                        .lock()
-                        .map_err(|_| {
-                            CoreError::Internal("embedded closing tab lock poisoned".to_owned())
-                        })?
-                        .insert(tab_id.clone());
                     Some((owned_roles, tab_id))
                 } else {
                     None
@@ -192,8 +176,6 @@ impl AppCore {
                 return Ok(());
             };
 
-            // Keep durability behind native isolation. The final runtime commit
-            // below persists the coalesced workspace removal.
             self.emit_browser_statuses();
             let native_close = self.run_embedded_runtime_effect(
                 &tab_id,
@@ -246,23 +228,11 @@ impl AppCore {
                 self.invoke_browser_runtime(BrowserRuntimeCommand::RemoveTab {
                     tab_id: tab_id.clone(),
                 })?;
-                self.embedded_closing_tabs
-                    .lock()
-                    .map_err(|_| {
-                        CoreError::Internal("embedded closing tab lock poisoned".to_owned())
-                    })?
-                    .remove(&tab_id);
             }
             for role in &owned_roles {
                 self.macro_runtime.release_role(&role.role_id)?;
             }
-            if persist_closed_tab {
-                self.commit_embedded_runtime_snapshot_without_native_effect(
-                    &std::collections::HashSet::new(),
-                )?;
-            } else {
-                self.browser_runtime_snapshot_without_persistence()?;
-            }
+            self.emit_browser_statuses();
             Ok(())
         })();
         let result = result.and_then(|()| {
@@ -392,10 +362,6 @@ impl AppCore {
             self.invoke_browser_runtime(BrowserRuntimeCommand::CloseTabs {
                 tab_ids: request.tab_ids.clone(),
             })?;
-            self.embedded_closing_tabs
-                .lock()
-                .map_err(|_| CoreError::Internal("embedded closing tab lock poisoned".to_owned()))?
-                .extend(request.tab_ids.iter().cloned());
             // Fence input only once this close is admitted. The macro stopping
             // fence has no owner token, so a rejected admission could not lift
             // the fence it set without also lifting a concurrent stop's fence,
@@ -417,7 +383,7 @@ impl AppCore {
             }
         };
         drop(reload_admission);
-        self.browser_runtime_snapshot_without_persistence()?;
+        self.emit_browser_statuses();
         Ok(request)
     }
 
@@ -487,16 +453,13 @@ impl AppCore {
             {
                 first_error = Some(error);
             }
-            if let Ok(mut closing_tabs) = self.embedded_closing_tabs.lock() {
-                closing_tabs.remove(tab_id);
-            }
         }
-        self.browser_runtime_snapshot_without_persistence()?;
+        self.emit_browser_statuses();
         if let Some(error) = first_error {
             return Err(error);
         }
         self.commit_closed_embedded_window(request)?;
-        self.browser_runtime_snapshot_without_persistence()?;
+        self.emit_browser_statuses();
         for role_id in &pending_role_ids {
             self.macro_runtime.release_role(role_id)?;
         }
@@ -571,6 +534,70 @@ impl AppCore {
         &self,
         request: SystemLaunchRequest<'_>,
     ) -> CoreResult<crate::operation_actor::OperationHandle> {
+        let (tab_id, roles) = (request.tab_id, request.roles);
+        let window_id = request.tab.target.window_id.clone();
+        let previous_window = self.browser_runtime.snapshot()?.windows.remove(&window_id);
+        let started = self.start_system_launch_effects(request);
+        if started.is_err() {
+            self.withdraw_system_launch(tab_id, roles, previous_window);
+        }
+        started
+    }
+
+    /// A launch withdrawn without a retained failed tab owns no native surface
+    /// and no later event reports its outcome, so its speculative role
+    /// ownership and window membership end together here.
+    fn withdraw_system_launch(
+        &self,
+        tab_id: &str,
+        roles: &[StateRoleRecord],
+        previous_window: Option<crate::RuntimeLiveWindowRecord>,
+    ) {
+        for role in roles {
+            let _ = self.invoke_browser_runtime(BrowserRuntimeCommand::ReleaseRole {
+                role_id: role.id.clone(),
+                expected_tab_id: Some(tab_id.to_owned()),
+            });
+        }
+        let _ = self.invoke_browser_runtime(BrowserRuntimeCommand::RemoveTab {
+            tab_id: tab_id.to_owned(),
+        });
+        let committed = self.browser_runtime.snapshot().ok().and_then(|snapshot| {
+            snapshot
+                .windows
+                .into_values()
+                .find(|window| window.contains_tab(tab_id))
+        });
+        if let Some(mut window) = committed {
+            let operation_id = format!("withdrawn-launch:{tab_id}:{}", window.revision);
+            let window_id = window.window_id.clone();
+            window.tabs.retain(|tab| tab.id != tab_id);
+            let _ = self.apply_runtime_intent(if previous_window.is_none() && window.tabs.is_empty()
+            {
+                crate::RuntimeIntent::RemoveWindow {
+                    operation_id,
+                    window_id,
+                }
+            } else {
+                if window.selected_tab_id.as_deref() == Some(tab_id) {
+                    window.selected_tab_id =
+                        previous_window.and_then(|window| window.selected_tab_id);
+                }
+                crate::RuntimeIntent::CommitTopology(crate::RuntimeTopologyCommitInput {
+                    commit_id: operation_id,
+                    source: "command".to_owned(),
+                    primary_window_id: window_id,
+                    windows: vec![runtime_ui_window_commit(window)],
+                })
+            });
+        }
+        self.emit_browser_statuses();
+    }
+
+    fn start_system_launch_effects(
+        &self,
+        request: SystemLaunchRequest<'_>,
+    ) -> CoreResult<crate::operation_actor::OperationHandle> {
         let SystemLaunchRequest {
             tab_id,
             mut tab,
@@ -624,16 +651,7 @@ impl AppCore {
     ) -> CoreResult<crate::operation_actor::OperationOutcome> {
         let role_ids = roles.iter().map(|role| role.id.clone()).collect::<Vec<_>>();
         let launch = self.finish_effect_plan_for_roles(handle, &role_ids);
-        let error = match launch {
-            Ok(outcome) => return Ok(outcome),
-            Err(error) => error,
-        };
-        if matches!(error.code(), "LAUNCH_CANCELLED" | "LAUNCH_PREVIEW_STALE") {
-            return Err(error);
-        }
-        let failure_reason = crate::model::BrowserRuntimeFailureReason::RuntimeCreationFailed;
-        self.record_browser_runtime_issue(&role_ids, failure_reason)?;
-        Err(error)
+        self.record_system_launch_failure(launch, &role_ids)
     }
 
     async fn finish_system_launch_async(
@@ -645,18 +663,23 @@ impl AppCore {
         let launch = self
             .finish_effect_plan_for_roles_async(handle, &role_ids)
             .await;
-        let error = match launch {
-            Ok(outcome) => return Ok(outcome),
-            Err(error) => error,
-        };
-        if error.code() == "LAUNCH_CANCELLED" {
-            return Err(error);
+        self.record_system_launch_failure(launch, &role_ids)
+    }
+
+    fn record_system_launch_failure(
+        &self,
+        launch: CoreResult<crate::operation_actor::OperationOutcome>,
+        role_ids: &[String],
+    ) -> CoreResult<crate::operation_actor::OperationOutcome> {
+        if let Err(error) = &launch
+            && error.code() != "LAUNCH_CANCELLED"
+        {
+            self.record_browser_runtime_issue(
+                role_ids,
+                crate::model::BrowserRuntimeFailureReason::RuntimeCreationFailed,
+            )?;
         }
-        self.record_browser_runtime_issue(
-            &role_ids,
-            crate::model::BrowserRuntimeFailureReason::RuntimeCreationFailed,
-        )?;
-        Err(error)
+        launch
     }
 
     fn report_crashed_system_surface(
@@ -666,6 +689,7 @@ impl AppCore {
         expected_tab_id: Option<&str>,
         expected_owner_generation: Option<u64>,
     ) -> CoreResult<Vec<crate::model::BrowserRoleStatusRecord>> {
+        let reload_admission = self.admit_controlled_role_reload_mutation()?;
         let authority_guard = self
             .runtime_authority_barrier
             .write()
@@ -725,9 +749,12 @@ impl AppCore {
             &owner_tab.window_id,
             runtime_role.owner.generation,
         )?;
-        let reload_admission =
-            self.supersede_controlled_role_reloads(&[role_id.to_owned()], "surfaceRecovery")?;
         let affected_role_ids = [role_id.to_owned()];
+        self.supersede_admitted_controlled_role_reloads(
+            &reload_admission,
+            &affected_role_ids,
+            "surfaceRecovery",
+        )?;
         #[cfg(test)]
         let after_owner_fence = self
             .system_surface_failure_after_owner_fence_hook
@@ -777,60 +804,6 @@ impl AppCore {
                 statuses: self.browser_statuses()?,
             }]);
         }
-        Ok(statuses)
-    }
-
-    fn report_recovered_system_surface(
-        &self,
-        role_id: &str,
-    ) -> CoreResult<Vec<crate::model::BrowserRoleStatusRecord>> {
-        let snapshot = self
-            .invoke_browser_runtime(BrowserRuntimeCommand::Snapshot)?
-            .snapshot;
-        let runtime_role = snapshot
-            .roles
-            .iter()
-            .find(|role| role.role_id == role_id && role.runtime == "embedded")
-            .ok_or_else(|| CoreError::Domain {
-                code: "EMBEDDED_ROLE_NOT_RUNNING",
-                message: "The embedded role is not running.".to_owned(),
-            })?;
-        let role_ids = snapshot
-            .tabs
-            .iter()
-            .find(|tab| runtime_role.owner.tab_id == tab.id)
-            .map(|tab| {
-                tab.slots
-                    .iter()
-                    .map(|slot| slot.role_id.clone())
-                    .collect::<Vec<_>>()
-            })
-            .ok_or_else(|| CoreError::Domain {
-                code: "RUNTIME_TAB_NOT_FOUND",
-                message: "Runtime tab was not found.".to_owned(),
-            })?;
-        {
-            let mut issues = self.browser_runtime_issues.write().map_err(|_| {
-                CoreError::Internal("browser runtime issue lock poisoned".to_owned())
-            })?;
-            for role_id in &role_ids {
-                issues.remove(role_id);
-            }
-        }
-        {
-            let mut ready_roles = self.browser_runtime_ready_roles.write().map_err(|_| {
-                CoreError::Internal("browser runtime readiness lock poisoned".to_owned())
-            })?;
-            ready_roles.extend(role_ids.iter().cloned());
-        }
-        let statuses = self
-            .browser_statuses()?
-            .into_iter()
-            .filter(|status| role_ids.contains(&status.role_id))
-            .collect::<Vec<_>>();
-        self.emit(vec![CoreEvent::BrowserStatuses {
-            statuses: self.browser_statuses()?,
-        }]);
         Ok(statuses)
     }
 

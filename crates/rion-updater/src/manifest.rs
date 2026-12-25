@@ -7,6 +7,8 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 use url::Url;
 
+use crate::verification::hex_lower;
+
 pub const MAX_UPDATE_MANIFEST_BYTES: usize = 1024 * 1024;
 const MAX_RELEASE_NOTES_BYTES: usize = 64 * 1024;
 const MAX_SIGNATURE_BYTES: usize = 64 * 1024;
@@ -201,18 +203,6 @@ fn parse_sha256(value: &str) -> Result<[u8; 32], UpdateManifestError> {
             u8::from_str_radix(pair, 16).map_err(|_| UpdateManifestError::InvalidSha256)?;
     }
     Ok(output)
-}
-
-fn hex_lower(bytes: &[u8]) -> String {
-    use std::fmt::Write;
-
-    bytes.iter().fold(
-        String::with_capacity(bytes.len() * 2),
-        |mut output, byte| {
-            let _ = write!(output, "{byte:02x}");
-            output
-        },
-    )
 }
 
 #[cfg(test)]

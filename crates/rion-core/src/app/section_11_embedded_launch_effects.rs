@@ -324,6 +324,16 @@ fn system_capability_verified(status: crate::model::EngineCapabilityStatus) -> b
     status == crate::model::EngineCapabilityStatus::Supported
 }
 
+fn registered_browser_runtime_issue(
+    runtime: &BrowserRuntimeRegistrationRecord,
+) -> Option<crate::model::BrowserRuntimeFailureReason> {
+    (!runtime.available).then(|| {
+        runtime
+            .failure_reason
+            .unwrap_or(crate::model::BrowserRuntimeFailureReason::RuntimeCreationFailed)
+    })
+}
+
 fn require_browser_runtime_resolution(
     resolution: &crate::model::BrowserEngineResolutionRecord,
 ) -> CoreResult<()> {
@@ -397,23 +407,10 @@ fn broadcast_events(subscribers: &Mutex<Vec<Sender<Vec<CoreEvent>>>>, events: Ve
     let Ok(current) = subscribers.lock().map(|subscribers| subscribers.clone()) else {
         return;
     };
-    let critical = events.iter().any(|event| {
-        matches!(
-            event,
-            CoreEvent::CoreEffects { .. }
-                | CoreEvent::CoreEffectCancellations { .. }
-                | CoreEvent::AppKitTopologyCommitted { .. }
-                | CoreEvent::RuntimeTabTopologyCommitted { .. }
-                | CoreEvent::StateChanged { .. }
-                | CoreEvent::BrowserStatuses { .. }
-                | CoreEvent::BrowserLaunchCompleted { .. }
-                | CoreEvent::MacroStatuses { reliable: true, .. }
-                | CoreEvent::Shutdown
-        )
-    });
+    let requires_delivery = events.iter().any(CoreEvent::requires_delivery);
     let mut disconnected = Vec::new();
     for subscriber in current {
-        let result = if critical {
+        let result = if requires_delivery {
             subscriber.send(events.clone()).map_err(|_| ())
         } else {
             match subscriber.try_send(events.clone()) {

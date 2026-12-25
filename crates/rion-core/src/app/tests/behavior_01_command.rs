@@ -359,7 +359,7 @@ use std::{
         let mut auth_state_index = 0;
         let mut actions = Vec::new();
         while !invocation.is_finished() {
-            let Ok(events) = receiver.recv_timeout(Duration::from_secs(2)) else {
+            let Ok(events) = receiver.recv_timeout(Duration::from_millis(50)) else {
                 continue;
             };
             for event in events {
@@ -443,6 +443,43 @@ use std::{
         core.browser_runtime_issues.write().unwrap().clear();
     }
 
+    /// Leaves every Role of the tab as its completed surface load does.
+    fn mark_tab_surfaces_ready(
+        core: &AppCore,
+        role_id: &str,
+    ) -> CoreResult<Vec<crate::model::BrowserRoleStatusRecord>> {
+        let snapshot = core.browser_runtime.snapshot()?.browser_runtime;
+        let owner_tab_id = &snapshot
+            .roles
+            .iter()
+            .find(|role| role.role_id == role_id)
+            .unwrap()
+            .owner
+            .tab_id;
+        let role_ids = snapshot
+            .tabs
+            .iter()
+            .find(|tab| &tab.id == owner_tab_id)
+            .unwrap()
+            .slots
+            .iter()
+            .map(|slot| slot.role_id.clone())
+            .collect::<Vec<_>>();
+        core.browser_runtime_issues
+            .write()
+            .unwrap()
+            .retain(|role_id, _| !role_ids.contains(role_id));
+        core.browser_runtime_ready_roles
+            .write()
+            .unwrap()
+            .extend(role_ids.iter().cloned());
+        Ok(core
+            .browser_statuses()?
+            .into_iter()
+            .filter(|status| role_ids.contains(&status.role_id))
+            .collect())
+    }
+
     fn drive_command(
         core: Arc<AppCore>,
         command: CoreCommand,
@@ -461,7 +498,7 @@ use std::{
         let invocation = thread::spawn(move || invocation_core.invoke(command));
         let actions = Arc::new(Mutex::new(Vec::new()));
         while !invocation.is_finished() {
-            let Ok(events) = receiver.recv_timeout(Duration::from_secs(2)) else {
+            let Ok(events) = receiver.recv_timeout(Duration::from_millis(50)) else {
                 continue;
             };
             for event in events {
@@ -542,7 +579,7 @@ use std::{
         let actions = Arc::new(Mutex::new(Vec::new()));
         let progress = Arc::new(Mutex::new(Vec::<()>::new()));
         while !invocation.is_finished() {
-            let Ok(events) = receiver.recv_timeout(Duration::from_secs(2)) else {
+            let Ok(events) = receiver.recv_timeout(Duration::from_millis(50)) else {
                 continue;
             };
             for event in events {

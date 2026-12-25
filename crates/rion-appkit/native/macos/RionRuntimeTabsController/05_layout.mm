@@ -654,7 +654,8 @@ NS_ASSUME_NONNULL_BEGIN
     }
   }];
 
-  id accessibilityObserver = [center
+  // AppKit posts this one on the workspace center, never the default center.
+  _accessibilityDisplayObserver = [NSWorkspace.sharedWorkspace.notificationCenter
       addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification
                   object:nil
                    queue:NSOperationQueue.mainQueue
@@ -662,7 +663,6 @@ NS_ASSUME_NONNULL_BEGIN
     (void)notification;
     [weakSelf updateWindowActiveState];
   }];
-  [_windowObservers addObject:accessibilityObserver];
 }
 
 - (NSToolbar *)makeToolbarHost {
@@ -1079,6 +1079,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)layoutTitlebarContent {
   if (_destroyed || !_window) return;
+  _tabLayoutPending = NO;
   NSView *root = _accessoryController.view;
   CGFloat rootWidth = MAX(1.0, _window.frame.size.width);
   CGFloat rootHeight = kRionTitlebarHeight;

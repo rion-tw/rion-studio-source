@@ -916,6 +916,14 @@ pub(crate) fn journal_marker_sha256(journal: &OperationJournalRecord) -> CoreRes
     )
 }
 
+pub(crate) fn cookie_name_supported(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 4096
+        && !name
+            .bytes()
+            .any(|byte| byte <= 0x20 || matches!(byte, b';' | b',' | b'='))
+}
+
 fn canonical_payload(
     bytes: &[u8],
     launch_origin: &str,
@@ -939,16 +947,14 @@ fn canonical_payload(
         .cookies
         .into_iter()
         .map(|cookie| {
-            if cookie.name.is_empty()
-                || cookie.name.len() > 4096
+            if !cookie_name_supported(&cookie.name)
                 || cookie.value.len() > 1024 * 1024
-                || cookie
-                    .name
-                    .bytes()
-                    .any(|byte| byte <= 0x20 || matches!(byte, b';' | b',' | b'='))
                 || !cookie.path.starts_with('/')
                 || cookie.path.len() > 4096
-                || !matches!(cookie.same_site.as_str(), "none" | "lax" | "strict")
+                || !matches!(
+                    cookie.same_site.as_str(),
+                    "unspecified" | "none" | "lax" | "strict"
+                )
                 || (cookie.secure && !secure_origin)
                 || (cookie.same_site == "none" && !cookie.secure)
             {

@@ -75,17 +75,15 @@ const removedPaths = [
 
 const sourceRoots = [
   ".github/workflows",
-  "crates/rion-node/src",
-  "crates/rion-core/src",
-  "crates/rion-platform/src",
+  "crates",
   "scripts",
   "src/electron",
-  "src/renderer/src",
+  "src/renderer",
   "src/shared"
 ];
 const sourceExtensions = new Set([
-  ".c", ".cc", ".cjs", ".cpp", ".h", ".json", ".m", ".mjs", ".mm", ".nsh", ".rs", ".toml", ".ts",
-  ".tsx", ".yaml", ".yml"
+  ".c", ".cc", ".cjs", ".cpp", ".h", ".html", ".js", ".json", ".m", ".mjs", ".mm", ".nsh", ".ps1", ".py",
+  ".rs", ".swift", ".toml", ".ts", ".tsx", ".yaml", ".yml"
 ]);
 const forbiddenTokens = [
   "BrowserCdnCompatibility",
@@ -125,19 +123,6 @@ const forbiddenTokenAllowlists = new Map([
 const migrationOnlyTokens = new Map([
   ["cdnCompatibility", new Set([
     "crates/rion-core/src/database/state.rs"
-  ])],
-  ["electron", new Set([
-    "scripts/desktopE2eElectronShutdown.mjs",
-    "scripts/probeChromiumInput.cjs",
-    "scripts/probeChromiumViewport.cjs",
-    "scripts/probeChromiumShortcuts.cjs",
-    "scripts/probeChromiumLocalFonts.cjs",
-    "crates/rion-core/src/app/section_05_delete_workspaces_runtime_aware.rs",
-    "crates/rion-core/src/app/tests/behavior_03_role_creation_and_selected_browser_directory_reset.rs",
-    "crates/rion-core/src/database/state.rs",
-    "crates/rion-core/src/model.rs",
-    "crates/rion-core/src/portable.rs",
-    "src-tauri/windows/installer-hooks.nsh"
   ])],
   ["custom proxy", new Set([
     "crates/rion-core/src/database/state.rs"
@@ -339,28 +324,6 @@ if (!effectTargets.includes('"app" | "webContents"')) {
   failures.push("CoreEffectTargetKind must be restricted to app and webContents.");
 }
 
-const bootstrapSettingsSource = await readFile(
-  join(repositoryRoot, "crates/rion-core/src/bootstrap_settings.rs"),
-  "utf8"
-);
-const productionBootstrapSettings = bootstrapSettingsSource.split("#[cfg(test)]", 1)[0];
-for (const retiredGraphicsArgument of [
-  "force-high-performance-gpu",
-  "enable-gpu-rasterization",
-  "ignore-gpu-blocklist",
-  "enable-unsafe-webgpu",
-  "disable-frame-rate-limit",
-  "disable-gpu-vsync",
-  "disable-gpu-driver-bug-workarounds",
-  "disable-background-timer-throttling",
-  "use-angle",
-  "use-vulkan",
-  "UseEcoQoSForBackgroundProcess"
-]) {
-  if (productionBootstrapSettings.includes(retiredGraphicsArgument)) {
-    failures.push(`System WebView bootstrap still applies retired graphics argument ${retiredGraphicsArgument}.`);
-  }
-}
 for (const [path, retiredContract] of [
   ["src/shared/api.ts", "getGraphicsDiagnostics"],
   ["src/shared/generated/CoreCommand.ts", "graphicsDiagnosticsAssemble"],
@@ -426,9 +389,7 @@ function inspectSource(repositoryPath, source) {
     }
   }
   for (const [token, allowlist] of migrationOnlyTokens) {
-    const migrationElectronSource = token === "electron";
-    if (source.toLowerCase().includes(token.toLowerCase()) &&
-        !allowlist.has(repositoryPath) && !migrationElectronSource) {
+    if (source.toLowerCase().includes(token.toLowerCase()) && !allowlist.has(repositoryPath)) {
       findings.push(`${repositoryPath} contains migration-only token ${token}`);
     }
   }

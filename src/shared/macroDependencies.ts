@@ -8,25 +8,12 @@ function getMacroDependencyIds(macro: Pick<Macro, "steps">): string[] {
   return macro.steps.flatMap((step) => step.type === "macro" ? [step.macroId] : []);
 }
 
-export function macroDependsOn(
-  macros: MacroDependencyNode[],
-  sourceMacroId: string,
+/** Returns `targetMacroId` and the ids of every macro that calls it, directly or not. */
+export function findMacroIdsDependingOn(
+  macros: readonly MacroDependencyNode[],
   targetMacroId: string
-): boolean {
-  const macroById = new Map(macros.map((macro) => [macro.id, macro]));
-  const pending = [sourceMacroId];
-  const visited = new Set<string>();
-
-  while (pending.length > 0) {
-    const currentId = pending.pop()!;
-    if (currentId === targetMacroId) return true;
-    if (visited.has(currentId)) continue;
-    visited.add(currentId);
-    const current = macroById.get(currentId);
-    if (current) pending.push(...getMacroDependencyIds(current));
-  }
-
-  return false;
+): Set<string> {
+  return collectCallers(createCallersById(macros), [targetMacroId]);
 }
 
 export function findUnassignedMacroDependency<T extends MacroAssignmentNode>(
@@ -64,18 +51,27 @@ export function findMacroIdsWithUnassignedDependency(
 ): Set<string> {
   // Match findUnassignedMacroDependency: a duplicate id resolves to the last macro.
   const macroById = new Map(macros.map((macro) => [macro.id, macro]));
+  const unassignedIds = [...macroById.values()]
+    .filter((macro) => macro.executionMode !== "source_role" && macro.roleIds.length === 0)
+    .map((macro) => macro.id);
+  return collectCallers(createCallersById([...macroById.values()]), unassignedIds);
+}
+
+function createCallersById(macros: readonly MacroDependencyNode[]): Map<string, string[]> {
   const callersById = new Map<string, string[]>();
-  const pending: string[] = [];
-  for (const macro of macroById.values()) {
-    if (macro.executionMode !== "source_role" && macro.roleIds.length === 0) pending.push(macro.id);
+  for (const macro of macros) {
     for (const dependencyId of getMacroDependencyIds(macro)) {
       const callers = callersById.get(dependencyId);
       if (callers) callers.push(macro.id);
       else callersById.set(dependencyId, [macro.id]);
     }
   }
+  return callersById;
+}
 
-  const affected = new Set(pending);
+function collectCallers(callersById: ReadonlyMap<string, string[]>, macroIds: string[]): Set<string> {
+  const affected = new Set(macroIds);
+  const pending = [...macroIds];
   while (pending.length > 0) {
     for (const callerId of callersById.get(pending.pop()!) ?? []) {
       if (affected.has(callerId)) continue;

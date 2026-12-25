@@ -29,15 +29,11 @@ import { Card, CardTitle } from "../../components/ui/card";
 import {
   ContextMenu,
   ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
   ContextMenuTrigger
 } from "../../components/ui/context-menu";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger
 } from "../../components/ui/dropdown-menu";
 import { PageFrame, PageHeader, SegmentedControl } from "../../components/ui/patterns";
@@ -52,7 +48,7 @@ import { SearchField } from "../../components/SearchField";
 import { getGameIconUrl } from "../../app/gamePresentation";
 import { moveItemById } from "../../app/reorderItems";
 import { DEFAULT_ROLE_COVER_COLOR, roleCoverPlaceholderUrl } from "../../app/roleCoverPlaceholder";
-import { type Language, type TranslationKey, type Translator } from "../../i18n";
+import type { TranslationKey, Translator } from "../../i18n";
 import { cn } from "../../lib/utils";
 import type {
   EmbeddedRuntimeState,
@@ -67,10 +63,8 @@ import type { AppStats, SidebarFilter } from "../../app/types";
 import { createRoleCardStyle } from "./roleCardStyle";
 import { useListSelection } from "../../hooks/useListSelection";
 import { getPointerDragTargetId, usePointerDrag } from "../../hooks/usePointerDrag";
-import {
-  RuntimeLaunchDestinationContextSubmenu,
-  RuntimeLaunchDestinationDropdownSubmenu
-} from "../game-windows/runtimeLaunchDestination";
+import { contextMenuParts, dropdownMenuParts, MenuActionItems, type MenuParts } from "../game-windows/menuParts";
+import { RuntimeLaunchDestinationSubmenu } from "../game-windows/runtimeLaunchDestination";
 import { automaticRuntimeLaunchTitle } from "../game-windows/runtimeLaunchDestinationModel";
 
 const filterLabelKeys: Record<SidebarFilter, TranslationKey> = {
@@ -94,7 +88,6 @@ interface RolesViewProps {
   games: Game[];
   gameWindows: GameWindow[];
   isReordering: boolean;
-  language?: Language;
   roleStats: AppStats;
   roles: Role[];
   runtime: EmbeddedRuntimeState;
@@ -411,8 +404,19 @@ function RoleCard({
 }: RoleCardProps): JSX.Element {
   const isActive = Boolean(status);
   const coverImageUrl = role.coverImageDataUrl ?? roleCoverPlaceholderUrl;
-  const canUsePrimaryOverlayAction = true;
-  const hasBottomAction = false;
+  const menuItems: RoleMenuItemsProps = {
+    gameWindows,
+    isBusy,
+    onCopy,
+    onRecoverSession,
+    onClearBrowserData,
+    onDelete,
+    onEdit,
+    onLaunchDestination: onLaunch,
+    runtime,
+    source: { id: role.id, type: "role" },
+    t
+  };
   const primaryActionLabel = automaticRuntimeLaunchTitle(
     gameWindows,
     runtime,
@@ -458,62 +462,43 @@ function RoleCard({
         data-role-action-layer
       >
         <RoleActionMenu
+          {...menuItems}
           canReorder={canReorder}
           isDragging={isDragging}
-          isBusy={isBusy}
-          isOnCover
-          gameWindows={gameWindows}
-          runtime={runtime}
-          source={{ id: role.id, type: "role" }}
-          t={t}
-          onCopy={onCopy}
-          onRecoverSession={onRecoverSession}
-          onClearBrowserData={onClearBrowserData}
-          onDelete={onDelete}
-          onEdit={onEdit}
-          onLaunchDestination={onLaunch}
           onReorderPointerDown={onReorderPointerDown}
         />
       </div>
 
-      {canUsePrimaryOverlayAction ? (
-        <div
-          className="pointer-events-none absolute inset-0 z-[var(--layer-popover)] grid place-items-center"
-          data-role-primary-action-layer
+      <div
+        className="pointer-events-none absolute inset-0 z-[var(--layer-popover)] grid place-items-center"
+        data-role-primary-action-layer
+      >
+        <Button
+          className={cn(
+            "pointer-events-auto size-16 rounded-full p-0 shadow-lg transition-[opacity,transform,background-color] duration-150",
+            isActive
+              ? "opacity-100"
+              : "opacity-0 group-hover:scale-105 group-hover:opacity-100 group-focus-within:scale-105 group-focus-within:opacity-100",
+            "text-on-media hover:text-on-media"
+          )}
+          type="button"
+          variant="media"
+          title={primaryActionLabel}
+          aria-label={t("role.launch")}
+          onClick={() => onLaunch()}
+          disabled={isBusy}
         >
-          <Button
-            className={cn(
-              "pointer-events-auto size-16 rounded-full p-0 shadow-lg transition-[opacity,transform,background-color] duration-150",
-              isActive
-                ? "opacity-100"
-                : "opacity-0 group-hover:scale-105 group-hover:opacity-100 group-focus-within:scale-105 group-focus-within:opacity-100",
-              "text-on-media hover:text-on-media"
-            )}
-            type="button"
-            variant="media"
-            title={primaryActionLabel}
-            aria-label={t("role.launch")}
-            onClick={() => onLaunch()}
-            disabled={isBusy}
-          >
-            {isBusy ? (
-              <Loader2 className="spin" size={30} />
-            ) : (
-              <AppWindow size={34} />
-            )}
-          </Button>
-        </div>
-      ) : null}
+          {isBusy ? (
+            <Loader2 className="spin" size={30} />
+          ) : (
+            <AppWindow size={34} />
+          )}
+        </Button>
+      </div>
 
       <div className="relative z-[var(--layer-selection)] flex h-full flex-col justify-end p-3">
         <div className="relative isolate grid gap-2">
-          <div
-            className={cn(
-              "grid items-center gap-2 pt-1",
-              hasBottomAction ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-1",
-              "role-cover-actions"
-            )}
-          >
+          <div className="role-cover-actions grid grid-cols-1 items-center gap-2 pt-1">
             <div className="flex min-w-0 items-center gap-3 pl-1">
               {gameIconUrl ? (
                 <img
@@ -537,42 +522,27 @@ function RoleCard({
                 </p>
               </div>
             </div>
-            {null}
           </div>
         </div>
       </div>
         </Card>
       </ContextMenuTrigger>
-      <RoleContextMenuContent
-        gameWindows={gameWindows}
-        isBusy={isBusy}
-        runtime={runtime}
-        source={{ id: role.id, type: "role" }}
-        t={t}
-        onCopy={onCopy}
-        onRecoverSession={onRecoverSession}
-          onClearBrowserData={onClearBrowserData}
-        onDelete={onDelete}
-        onEdit={onEdit}
-        onLaunchDestination={onLaunch}
-      />
+      <ContextMenuContent className="min-w-44">
+        <RoleMenuItems {...menuItems} parts={contextMenuParts} />
+      </ContextMenuContent>
     </ContextMenu>
   );
 }
 
-interface RoleActionMenuProps {
-  canReorder: boolean;
+interface RoleMenuItemsProps {
   gameWindows: GameWindow[];
   isBusy: boolean;
-  isDragging: boolean;
-  isOnCover?: boolean;
   onCopy: () => void;
   onRecoverSession?: () => void;
   onClearBrowserData: () => void;
   onDelete: () => void;
   onEdit: () => void;
   onLaunchDestination: (destination?: RuntimeLaunchDestination) => void;
-  onReorderPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
   runtime: EmbeddedRuntimeState;
   source: { id: string; type: "role" };
   t: Translator;
@@ -580,21 +550,15 @@ interface RoleActionMenuProps {
 
 function RoleActionMenu({
   canReorder,
-  gameWindows,
-  isBusy,
   isDragging,
-  isOnCover = false,
-  onCopy,
-  onRecoverSession,
-  onClearBrowserData,
-  onDelete,
-  onEdit,
-  onLaunchDestination,
   onReorderPointerDown,
-  runtime,
-  source,
-  t
-}: RoleActionMenuProps): JSX.Element {
+  ...items
+}: RoleMenuItemsProps & {
+  canReorder: boolean;
+  isDragging: boolean;
+  onReorderPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
+}): JSX.Element {
+  const { t } = items;
   const [isOpen, setIsOpen] = useState(false);
 
   useEffect(() => {
@@ -608,10 +572,9 @@ function RoleActionMenu({
       <DropdownMenuTrigger asChild>
         <Button
           className={cn(
-            "h-7 w-7 touch-none",
+            "role-cover-menu-control h-7 w-7 touch-none text-on-media hover:text-on-media",
             canReorder && "cursor-grab active:cursor-grabbing",
-            isDragging && "cursor-grabbing",
-            isOnCover && "role-cover-menu-control text-on-media hover:text-on-media"
+            isDragging && "cursor-grabbing"
           )}
           type="button"
           variant="ghost"
@@ -624,87 +587,61 @@ function RoleActionMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-44">
-          <DropdownMenuItem className="gap-1.5" onSelect={onEdit}>
-            <Pencil size={14} />
-            <span>{t("role.edit")}</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem className="gap-1.5" disabled={isBusy} onSelect={onCopy}>
-            <Copy size={14} />
-            <span>{t("role.copy")}</span>
-          </DropdownMenuItem>
-          <RuntimeLaunchDestinationDropdownSubmenu
-            disabled={isBusy}
-            gameWindows={gameWindows}
-            runtime={runtime}
-            source={source}
-            t={t}
-            onSelect={onLaunchDestination}
-          />
-          <DropdownMenuSeparator />
-          <DropdownMenuItem disabled={isBusy} onSelect={onRecoverSession}>{t("recovery.title")}</DropdownMenuItem>
-          <DropdownMenuItem
-            className="gap-1.5 text-destructive"
-            disabled={isBusy}
-            onSelect={onClearBrowserData}
-          >
-            <Eraser size={14} />
-            <span>{t("role.clearSavedData")}</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            className="gap-1.5 text-destructive"
-            disabled={isBusy}
-            onSelect={onDelete}
-          >
-            <Trash2 size={14} />
-            <span>{t("role.delete")}</span>
-          </DropdownMenuItem>
+        <RoleMenuItems {...items} parts={dropdownMenuParts} />
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-function RoleContextMenuContent({
+function RoleMenuItems({
   gameWindows,
   isBusy,
-  runtime,
-  source,
-  t,
   onCopy,
   onRecoverSession,
   onClearBrowserData,
   onDelete,
   onEdit,
-  onLaunchDestination
-}: Omit<RoleActionMenuProps, "canReorder" | "isDragging" | "isOnCover" | "onReorderPointerDown">): JSX.Element {
+  onLaunchDestination,
+  parts,
+  runtime,
+  source,
+  t
+}: RoleMenuItemsProps & { parts: MenuParts }): JSX.Element {
   return (
-    <ContextMenuContent className="min-w-44">
-      <ContextMenuItem className="gap-1.5" onSelect={onEdit}>
-        <Pencil size={14} />
-        <span>{t("role.edit")}</span>
-      </ContextMenuItem>
-      <ContextMenuItem className="gap-1.5" disabled={isBusy} onSelect={onCopy}>
-        <Copy size={14} />
-        <span>{t("role.copy")}</span>
-      </ContextMenuItem>
-      <RuntimeLaunchDestinationContextSubmenu
+    <>
+      <MenuActionItems
+        parts={parts}
+        actions={[
+          { Icon: Pencil, id: "edit", label: t("role.edit"), onSelect: onEdit },
+          { Icon: Copy, id: "copy", isDisabled: isBusy, label: t("role.copy"), onSelect: onCopy }
+        ]}
+      />
+      <RuntimeLaunchDestinationSubmenu
         disabled={isBusy}
         gameWindows={gameWindows}
+        parts={parts}
         runtime={runtime}
         source={source}
         t={t}
         onSelect={onLaunchDestination}
       />
-      <ContextMenuSeparator />
-      <ContextMenuItem disabled={isBusy} onSelect={onRecoverSession}>{t("recovery.title")}</ContextMenuItem>
-      <ContextMenuItem className="gap-1.5 text-destructive" disabled={isBusy} onSelect={onClearBrowserData}>
-        <Eraser size={14} />
-        <span>{t("role.clearSavedData")}</span>
-      </ContextMenuItem>
-      <ContextMenuItem className="gap-1.5 text-destructive" disabled={isBusy} onSelect={onDelete}>
-        <Trash2 size={14} />
-        <span>{t("role.delete")}</span>
-      </ContextMenuItem>
-    </ContextMenuContent>
+      <parts.Separator />
+      <MenuActionItems
+        parts={parts}
+        actions={[
+          { id: "recover", isDisabled: isBusy, label: t("recovery.title"), onSelect: onRecoverSession },
+          {
+            Icon: Eraser,
+            id: "clearSavedData",
+            isDestructive: true,
+            isDisabled: isBusy,
+            label: t("role.clearSavedData"),
+            onSelect: onClearBrowserData
+          },
+          { Icon: Trash2, id: "delete", isDestructive: true, isDisabled: isBusy, label: t("role.delete"), onSelect: onDelete }
+        ]}
+      />
+    </>
   );
 }
 

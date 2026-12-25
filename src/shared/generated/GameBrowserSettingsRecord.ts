@@ -3,6 +3,7 @@ import type { BrowserFontSettingsRecord } from "./BrowserFontSettingsRecord";
 import type { GameEffectSettingsRecord } from "./GameEffectSettingsRecord";
 import type { MacroBadgePositionRecord } from "./MacroBadgePositionRecord";
 import type { MacroOverlaySettingsRecord } from "./MacroOverlaySettingsRecord";
+import type { MacroToolButtonPositionRecord } from "./MacroToolButtonPositionRecord";
 import type { WorkspaceAppearanceSettingsRecord } from "./WorkspaceAppearanceSettingsRecord";
 
-export type GameBrowserSettingsRecord = { fonts: BrowserFontSettingsRecord, macroBadgePosition: MacroBadgePositionRecord, macroOverlay: MacroOverlaySettingsRecord, workspace: WorkspaceAppearanceSettingsRecord, effects: GameEffectSettingsRecord, };
+export type GameBrowserSettingsRecord = { fonts: BrowserFontSettingsRecord, macroBadgePosition: MacroBadgePositionRecord, macroToolButtonPosition: MacroToolButtonPositionRecord, macroOverlay: MacroOverlaySettingsRecord, workspace: WorkspaceAppearanceSettingsRecord, effects: GameEffectSettingsRecord, };

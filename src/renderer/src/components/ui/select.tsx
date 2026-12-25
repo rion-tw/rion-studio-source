@@ -1,19 +1,13 @@
 import * as SelectPrimitive from "@radix-ui/react-select";
 import { Check, ChevronDown, ChevronUp } from "lucide-react";
-import { Children, forwardRef, isValidElement, type ReactNode } from "react";
+import { Children, forwardRef, isValidElement, type ReactNode, useContext } from "react";
 
 import { cn } from "../../lib/utils";
+import { ModalContainerContext } from "../modalContainer";
 
 export function Select(props: React.ComponentProps<typeof SelectPrimitive.Root>): React.ReactElement {
   return <SelectPrimitive.Root {...props} />;
 }
-
-export const SelectGroup = forwardRef<
-  React.ComponentRef<typeof SelectPrimitive.Group>,
-  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Group>
->((props, ref) => <SelectPrimitive.Group ref={ref} {...props} />);
-
-SelectGroup.displayName = SelectPrimitive.Group.displayName;
 
 export const SelectValue = forwardRef<
   React.ComponentRef<typeof SelectPrimitive.Value>,
@@ -76,8 +70,9 @@ SelectScrollDownButton.displayName = SelectPrimitive.ScrollDownButton.displayNam
 export const SelectContent = forwardRef<
   React.ComponentRef<typeof SelectPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof SelectPrimitive.Content> & { portalContainer?: HTMLElement | null }
->(({ children, className, position = "item-aligned", portalContainer, ...props }, ref) => (
-  <SelectPrimitive.Portal container={portalContainer ?? undefined}>
+>(({ children, className, position = "item-aligned", portalContainer, ...props }, ref) => {
+  const modalContainer = useContext(ModalContainerContext);
+  return <SelectPrimitive.Portal container={portalContainer ?? modalContainer ?? undefined}>
     <SelectPrimitive.Content
       ref={ref}
       data-selection-ignore
@@ -102,23 +97,10 @@ export const SelectContent = forwardRef<
       </SelectPrimitive.Viewport>
       <SelectScrollDownButton />
     </SelectPrimitive.Content>
-  </SelectPrimitive.Portal>
-));
+  </SelectPrimitive.Portal>;
+});
 
 SelectContent.displayName = SelectPrimitive.Content.displayName;
-
-export const SelectLabel = forwardRef<
-  React.ComponentRef<typeof SelectPrimitive.Label>,
-  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Label>
->(({ className, ...props }, ref) => (
-  <SelectPrimitive.Label
-    ref={ref}
-    className={cn("px-2 py-1.5 text-caption font-semibold text-muted-foreground", className)}
-    {...props}
-  />
-));
-
-SelectLabel.displayName = SelectPrimitive.Label.displayName;
 
 export const SelectItem = forwardRef<
   React.ComponentRef<typeof SelectPrimitive.Item>,
@@ -162,16 +144,3 @@ function SelectItemContent({ children }: { children: ReactNode }): React.ReactEl
     </span>
   );
 }
-
-const SelectSeparator = forwardRef<
-  React.ComponentRef<typeof SelectPrimitive.Separator>,
-  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Separator>
->(({ className, ...props }, ref) => (
-  <SelectPrimitive.Separator
-    ref={ref}
-    className={cn("glass-divider -mx-1 my-1 h-px bg-border/50", className)}
-    {...props}
-  />
-));
-
-SelectSeparator.displayName = SelectPrimitive.Separator.displayName;

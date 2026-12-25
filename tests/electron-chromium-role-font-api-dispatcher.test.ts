@@ -13,7 +13,6 @@ const IDENTITY = Object.freeze({
 describe("Chromium role browser-font API dispatcher", () => {
   it.each([
     "updateGameBrowserSettings",
-    "patchGameBrowserSettings",
     "installBrowserFont",
     "installGoogleFont",
     "removeBrowserFont",
@@ -33,6 +32,19 @@ describe("Chromium role browser-font API dispatcher", () => {
     expect(invoke.mock.invocationCallOrder[0]).toBeLessThan(
       refreshRoleFonts.mock.invocationCallOrder[0]!
     );
+  });
+
+  it("leaves live fonts alone after a settings patch, which cannot carry fonts", async () => {
+    const refreshRoleFonts = vi.fn(async () => { throw new Error("font refresh rejected"); });
+    const subject = createChromiumRoleFontApiDispatcher(
+      { invoke: vi.fn(async () => ({ committed: true })) } as never,
+      { refreshRoleFonts }
+    );
+
+    await expect(subject.invoke(
+      IDENTITY, "patchGameBrowserSettings", [{ effects: { game: "reduced" } }] as never
+    )).resolves.toEqual({ committed: true });
+    expect(refreshRoleFonts).not.toHaveBeenCalled();
   });
 
   it("returns a committed import even when a live document rejects its fonts", async () => {
@@ -91,7 +103,7 @@ describe("Chromium role browser-font API dispatcher", () => {
       { refreshRoleFonts }
     );
 
-    await expect(subject.invoke(IDENTITY, "patchGameBrowserSettings", [{}] as never))
+    await expect(subject.invoke(IDENTITY, "updateGameBrowserSettings", [{}] as never))
       .resolves.toEqual({ committed: true });
   });
 

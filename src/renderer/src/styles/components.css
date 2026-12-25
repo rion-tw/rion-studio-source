@@ -339,51 +339,6 @@
     background-image: linear-gradient(180deg, hsl(var(--glass-highlight-muted)) 0%, transparent 58%);
   }
 
-  @media (prefers-reduced-transparency: reduce) {
-    .liquid-app-shell,
-    .app-content,
-    .app-modal-backdrop,
-    .app-sidebar,
-    .glass-panel,
-    .glass-panel-strong,
-    .glass-modal,
-    .glass-control,
-    .glass-control-selected,
-    .glass-popover,
-    .glass-inset,
-    .role-cover-control {
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
-    }
-
-    .role-cover-control,
-    .role-cover-control:hover {
-      background: hsl(var(--on-media-control-solid));
-    }
-
-    .confirmation-dialog::backdrop,
-    .app-dialog::backdrop {
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
-    }
-
-    .app-sidebar {
-      background: hsl(var(--sidebar));
-    }
-
-    .liquid-app-shell,
-    .app-content {
-      background: hsl(var(--background));
-    }
-
-    .glass-panel,
-    .glass-panel-strong,
-    .glass-modal,
-    .glass-popover {
-      background: hsl(var(--card));
-    }
-  }
-
   .boot-card {
     position: relative;
     overflow: hidden;
@@ -664,5 +619,60 @@
     background: hsl(var(--role-cover-menu-control-hover));
     border-color: hsl(var(--on-media) / 0.22);
     color: hsl(var(--on-media));
+  }
+
+  /* Last in the layer, so later or more specific glass rules cannot restore the blur. */
+  @media (prefers-reduced-transparency: reduce) {
+    .liquid-app-shell,
+    .app-content,
+    .app-sidebar,
+    .glass-panel,
+    .glass-panel-strong,
+    .glass-modal,
+    .glass-control,
+    .glass-control-selected,
+    .glass-popover,
+    .glass-inset,
+    :root[data-theme="dark"] .glass-modal,
+    .macro-list-surface.glass-panel,
+    .game-window-list-surface.glass-panel,
+    .role-cover-actions::before,
+    .role-cover-control,
+    .role-cover-menu-control {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+
+    .role-cover-control,
+    .role-cover-control:hover,
+    .role-cover-menu-control,
+    .role-cover-menu-control:hover {
+      background: hsl(var(--on-media-control-solid));
+    }
+
+    .confirmation-dialog::backdrop,
+    .app-dialog::backdrop {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+
+    .app-sidebar {
+      background: hsl(var(--sidebar));
+    }
+
+    .liquid-app-shell,
+    .app-content {
+      background: hsl(var(--background));
+    }
+
+    .glass-panel,
+    .glass-panel-strong,
+    .glass-modal,
+    .glass-popover,
+    :root[data-theme="dark"] .glass-modal,
+    .macro-list-surface.glass-panel,
+    .game-window-list-surface.glass-panel {
+      background: hsl(var(--card));
+    }
   }
 }

@@ -38,18 +38,24 @@ interface GetMacroListItemsOptions {
   t: Translator;
 }
 
-interface IndexedMacro {
+interface SortableMacro {
   index: number;
   macro: Macro;
+  roleIndex: number;
+  roleNames: string;
+  sortText: string;
 }
 
-export function getMacroListGroups(options: GetMacroListItemsOptions): MacroListGroup[] {
-  const { roles } = options;
+const textCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+/** Groups the items `getMacroListItems` returned, keeping their order inside each group. */
+export function getMacroListGroups(items: readonly Macro[], roles: Role[]): MacroListGroup[] {
   const roleById = new Map(roles.map((role) => [role.id, role]));
+  const roleIndexById = createRoleIndex(roles);
   const groupsByKey = new Map<string, MacroListGroup>();
 
-  for (const macro of getMacroListItems(options)) {
-    const roleIds = getCanonicalMacroRoleIds(macro.roleIds, roles);
+  for (const macro of items) {
+    const roleIds = getCanonicalMacroRoleIds(macro.roleIds, roleIndexById);
     const key = macro.executionMode === "source_role" ? "source_role" : createMacroListGroupKey(roleIds);
     const group = groupsByKey.get(key);
 
@@ -61,13 +67,18 @@ export function getMacroListGroups(options: GetMacroListItemsOptions): MacroList
   }
 
   return [...groupsByKey.values()].sort((a, b) =>
-    compareMacroListGroups(a, b, roles, roleById)
+    compareMacroListGroups(a, b, roleIndexById, roleById)
   );
 }
 
-function getCanonicalMacroRoleIds(roleIds: readonly string[], roles: Role[]): string[] {
-  const roleIndexById = new Map(roles.map((role, index) => [role.id, index]));
+function createRoleIndex(roles: Role[]): Map<string, number> {
+  return new Map(roles.map((role, index) => [role.id, index]));
+}
 
+function getCanonicalMacroRoleIds(
+  roleIds: readonly string[],
+  roleIndexById: ReadonlyMap<string, number>
+): string[] {
   return [...new Set(roleIds)].sort((a, b) => {
     const aIndex = roleIndexById.get(a) ?? Number.MAX_SAFE_INTEGER;
     const bIndex = roleIndexById.get(b) ?? Number.MAX_SAFE_INTEGER;
@@ -88,12 +99,12 @@ export function getMacroListItems({
   t
 }: GetMacroListItemsOptions): Macro[] {
   const roleById = new Map(roles.map((role) => [role.id, role]));
+  const roleIndexById = createRoleIndex(roles);
   const macroNameById = new Map(macros.map((macro) => [macro.id, macro.name]));
   const normalizedQuery = query.trim().toLowerCase();
 
   return macros
-    .map((macro, index) => ({ index, macro }))
-    .filter(({ macro }) => {
+    .filter((macro) => {
       if (roleFilterId && !(macro.executionMode === "source_role" ? allowsMacroSource(macro, roleFilterId) : macro.roleIds.includes(roleFilterId))) {
         return false;
       }
@@ -124,90 +135,69 @@ export function getMacroListItems({
         .toLowerCase()
         .includes(normalizedQuery);
     })
-    .sort((a, b) => compareMacroListItems(a, b, roles, roleById, macroNameById, sort, t))
+    .map((macro, index): SortableMacro => ({
+      index,
+      macro,
+      roleIndex: Math.min(...macro.roleIds.map((roleId) => roleIndexById.get(roleId) ?? Infinity)),
+      roleNames: macro.roleIds.map((roleId) => roleById.get(roleId)?.name ?? roleId).join(" "),
+      sortText: getMacroSortText(macro, sort.key, roleById, macroNameById, t)
+    }))
+    .sort((a, b) => compareMacroListItems(a, b, sort))
     .map(({ macro }) => macro);
 }
 
-function compareMacroListItems(
-  a: IndexedMacro,
-  b: IndexedMacro,
-  roles: Role[],
-  roleById: Map<string, Role>,
-  macroNameById: Map<string, string>,
-  sort: MacroListSortState,
-  t: Translator
-): number {
-  const primary = compareBySortKey(a.macro, b.macro, roles, roleById, macroNameById, sort.key, t);
+function compareMacroListItems(a: SortableMacro, b: SortableMacro, sort: MacroListSortState): number {
+  const primary = sort.key === "roles" ? compareMacroRoles(a, b) : compareText(a.sortText, b.sortText);
   if (primary !== 0) {
     return sort.direction === "asc" ? primary : -primary;
   }
 
-  return compareRoleNameAndCreatedAt(a, b, roles, roleById);
-}
-
-function compareBySortKey(
-  a: Macro,
-  b: Macro,
-  roles: Role[],
-  roleById: Map<string, Role>,
-  macroNameById: Map<string, string>,
-  sortKey: MacroListSortKey,
-  t: Translator
-): number {
-  switch (sortKey) {
-    case "name":
-      return compareText(a.name, b.name);
-    case "roles":
-      return compareMacroRoles(a, b, roles, roleById);
-    case "shortcut":
-      return compareText(
-        `${formatMacroShortcut(a.trigger, t)} ${formatMacroShortcutSourceScope(a, roleById, t)}`,
-        `${formatMacroShortcut(b.trigger, t)} ${formatMacroShortcutSourceScope(b, roleById, t)}`
-      );
-    case "activation":
-      return compareText(formatMacroActivationMode(a.activationMode, t), formatMacroActivationMode(b.activationMode, t));
-    case "repeat":
-      return compareText(formatMacroRepeat(a.repeat, t), formatMacroRepeat(b.repeat, t));
-    case "steps":
-      return compareText(
-        summarizeMacroSteps(a.steps, t, macroNameById),
-        summarizeMacroSteps(b.steps, t, macroNameById)
-      );
-  }
-}
-
-function compareRoleNameAndCreatedAt(
-  a: IndexedMacro,
-  b: IndexedMacro,
-  roles: Role[],
-  roleById: Map<string, Role>
-): number {
   return (
-    compareMacroRoles(a.macro, b.macro, roles, roleById) ||
+    compareMacroRoles(a, b) ||
     compareText(a.macro.name, b.macro.name) ||
     a.macro.createdAt.localeCompare(b.macro.createdAt) ||
     a.index - b.index
   );
 }
 
-function compareMacroRoles(a: Macro, b: Macro, roles: Role[], roleById: Map<string, Role>): number {
-  return (
-    getMacroRoleSortIndex(a, roles) - getMacroRoleSortIndex(b, roles) ||
-    compareText(formatMacroRoleNames(a, roleById), formatMacroRoleNames(b, roleById))
-  );
+function getMacroSortText(
+  macro: Macro,
+  sortKey: MacroListSortKey,
+  roleById: ReadonlyMap<string, Role>,
+  macroNameById: ReadonlyMap<string, string>,
+  t: Translator
+): string {
+  switch (sortKey) {
+    case "name":
+      return macro.name;
+    case "roles":
+      return "";
+    case "shortcut":
+      return `${formatMacroShortcut(macro.trigger, t)} ${formatMacroShortcutSourceScope(macro, roleById, t)}`;
+    case "activation":
+      return formatMacroActivationMode(macro.activationMode, t);
+    case "repeat":
+      return formatMacroRepeat(macro.repeat, t);
+    case "steps":
+      return summarizeMacroSteps(macro.steps, t, macroNameById);
+  }
+}
+
+function compareMacroRoles(a: SortableMacro, b: SortableMacro): number {
+  // Macros without a known role share Infinity, whose difference is NaN.
+  return a.roleIndex === b.roleIndex ? compareText(a.roleNames, b.roleNames) : a.roleIndex - b.roleIndex;
 }
 
 function compareMacroListGroups(
   a: MacroListGroup,
   b: MacroListGroup,
-  roles: Role[],
-  roleById: Map<string, Role>
+  roleIndexById: ReadonlyMap<string, number>,
+  roleById: ReadonlyMap<string, Role>
 ): number {
   if (a.roleIds.length === 0 || b.roleIds.length === 0) {
     return a.roleIds.length === 0 ? (b.roleIds.length === 0 ? 0 : 1) : -1;
   }
 
-  const roleIndexById = new Map(roles.map((role, index) => [role.id, index]));
   const aFirstIndex = roleIndexById.get(a.roleIds[0]) ?? Number.MAX_SAFE_INTEGER;
   const bFirstIndex = roleIndexById.get(b.roleIds[0]) ?? Number.MAX_SAFE_INTEGER;
   const aNames = a.roleIds.map((roleId) => roleById.get(roleId)?.name ?? roleId).join("\u0000");
@@ -216,16 +206,6 @@ function compareMacroListGroups(
   return aFirstIndex - bFirstIndex || compareText(aNames, bNames) || a.roleIds.length - b.roleIds.length;
 }
 
-function getMacroRoleSortIndex(macro: Macro, roles: Role[]): number {
-  const roleIndexById = new Map(roles.map((role, index) => [role.id, index]));
-  const roleIndexes = macro.roleIds.map((roleId) => roleIndexById.get(roleId) ?? Number.MAX_SAFE_INTEGER);
-  return roleIndexes.length > 0 ? Math.min(...roleIndexes) : Number.MAX_SAFE_INTEGER;
-}
-
-function formatMacroRoleNames(macro: Macro, roleById: Map<string, Role>): string {
-  return macro.roleIds.map((roleId) => roleById.get(roleId)?.name ?? roleId).join(" ");
-}
-
 function compareText(a: string, b: string): number {
-  return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+  return textCollator.compare(a, b);
 }

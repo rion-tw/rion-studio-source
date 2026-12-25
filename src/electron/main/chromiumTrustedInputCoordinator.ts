@@ -190,8 +190,7 @@ function validateAction(action: BrowserAction): void {
         .includes(action.modifierOwnership) ||
       typeof action.ownerId !== "string" ||
       action.ownerId.length === 0 ||
-      action.ownerId.length > 256 ||
-      typeof action.suppressOverlayShortcut !== "boolean"
+      action.ownerId.length > 256
     ) {
       fail("ELECTRON_CHROMIUM_INPUT_INVALID", "Core supplied an invalid key action.");
     }
@@ -918,8 +917,7 @@ export class ChromiumTrustedInputCoordinator {
             modifiers: [],
             exactModifierCodes: [],
             modifierOwnership: "synthetic",
-            ownerId: `input-recovery:${request.requestId}`,
-            suppressOverlayShortcut: true
+            ownerId: `input-recovery:${request.requestId}`
           } satisfies Extract<BrowserAction, { type: "key" }>,
           keyEffect: {
             phase: "keyUp" as const,

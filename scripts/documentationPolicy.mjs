@@ -32,10 +32,6 @@ export async function validateDocumentation(rootDirectory) {
   for (const path of languagePaths) {
     const source = await readText(resolve(root, path), failures, path);
     if (CJK_PATTERN.test(source)) failures.push(`${path}: active engineering documentation must be English`);
-  }
-
-  for (const path of activeDocs) {
-    const source = await readText(resolve(root, path), failures, path);
     failures.push(...await brokenMarkdownLinks(root, path, source));
     failures.push(...await brokenRepositoryReferences(root, path, source));
     if (path.startsWith(CONTRACT_PREFIX)) {
@@ -115,8 +111,12 @@ async function brokenMarkdownLinks(root, sourcePath, source) {
 
 async function brokenRepositoryReferences(root, sourcePath, source) {
   const failures = [];
-  const pattern = /`((?:AGENTS\.md|\.agents|\.github|crates|docs|e2e|scripts|src|src-tauri|tests)\/[^`\n]+|AGENTS\.md)`/gu;
-  for (const match of source.matchAll(pattern)) {
+  const inline = /`((?:\.agents|\.github|crates|docs|e2e|scripts|src|src-tauri|tests)\/[^`\n]+|AGENTS\.md)`/gu;
+  // Commands in fenced blocks name files too. Vitest ignores a filter that
+  // matches nothing, so a deleted test would leave its documented gate green.
+  const command = /(?:^|\s)((?:e2e|scripts|tests)\/[\w./-]+\.[a-z]+)(?=\s|$)/gmu;
+  const fenced = [...source.matchAll(/^```[^\n]*\n([\s\S]*?)^```/gmu)].map((block) => block[1]).join("\n");
+  for (const match of [...source.matchAll(inline), ...fenced.matchAll(command)]) {
     const target = match[1];
     if (/[?*{}<>]/u.test(target) || target.includes("[")) continue;
     if (!await exists(resolve(root, target))) failures.push(`${sourcePath}: missing repository reference ${target}`);

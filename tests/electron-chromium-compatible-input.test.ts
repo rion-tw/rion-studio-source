@@ -14,7 +14,7 @@ const request: ChromiumNativeTrustedInputRequest = {
   deadlineMs: 2000, surfaceGeneration: 1, expectedInputNeutralityBefore: true,
   expectedInputNeutralityAfter: false,
   action: { type: "key", code: "KeyJ", key: "J", modifiers: [], exactModifierCodes: [],
-    phase: "hold", ownerId: "owner", modifierOwnership: "synthetic", suppressOverlayShortcut: true },
+    phase: "hold", ownerId: "owner", modifierOwnership: "synthetic" },
   keyEffect: { code: "KeyJ", phase: "rawKeyDown", autoRepeat: false, activeCodesBefore: [],
     activeCodes: ["KeyJ"], suppressShortcut: true }
 };

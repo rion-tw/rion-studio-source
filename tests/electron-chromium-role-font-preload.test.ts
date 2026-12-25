@@ -132,13 +132,17 @@ describe("Chromium role browser-font preload", () => {
       ...PAYLOAD,
       faces: [{ ...PAYLOAD.faces[0], dataBase64: btoa("not-a-font") }]
     })).toThrow("WOFF2");
-    expect(() => validateChromiumRoleFontPayload({
-      ...PAYLOAD,
-      faces: [{
-        ...PAYLOAD.faces[0],
-        dataBase64: FACE_BASE64.replace(/U=$/u, "V=")
-      }]
-    })).toThrow("canonical WOFF2");
+    for (const dataBase64 of [
+      FACE_BASE64.replace(/U=$/u, "V="),
+      FACE_BASE64.replace(/=$/u, ""),
+      `${FACE_BASE64}\n   `,
+      `${FACE_BASE64.slice(0, 8)}-_-_`
+    ]) {
+      expect(() => validateChromiumRoleFontPayload({
+        ...PAYLOAD,
+        faces: [{ ...PAYLOAD.faces[0], dataBase64 }]
+      })).toThrow("canonical WOFF2");
+    }
     expect(() => validateChromiumRoleFontPayload({
       ...PAYLOAD,
       faces: [{ ...PAYLOAD.faces[0], catalogId: "not-selected" }]

@@ -47,7 +47,17 @@ jobs:
           git merge-base --is-ancestor "${source_ref}" origin/main
           release_json="$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json tagName,isDraft)"
           test "$(jq -r .tagName <<< "${release_json}")" = "${TAG}"
-          preflight_run_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/desktop-release-preflight.yml/runs?head_sha=${source_ref}&status=success&per_page=100" --jq '[.workflow_runs[] | select(.head_sha == env.source_ref and .conclusion == "success")] | sort_by(.created_at) | last | .id // empty' 2>/dev/null || true)"
+          candidate_run_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/desktop-release-preflight.yml/runs?head_sha=${source_ref}&status=success&per_page=100" --jq '[.workflow_runs[] | select(.head_sha == env.source_ref and .conclusion == "success")] | sort_by(.created_at) | last | .id // empty' 2>/dev/null || true)"
+          # Reuse a preflight only while it still holds this version's assets. They
+          # expire after 14 days, and a run that planned no release never had any;
+          # both must rebuild instead of failing the download.
+          preflight_run_id=""
+          if [[ -n "${candidate_run_id}" ]]; then
+            available_assets="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${candidate_run_id}/artifacts?name=electron-release-assets-${TAG#v}" --jq '[.artifacts[] | select(.expired == false)] | length')"
+            if [[ "${available_assets}" != 0 ]]; then
+              preflight_run_id="${candidate_run_id}"
+            fi
+          fi
           echo "source_ref=${source_ref}" >> "${GITHUB_OUTPUT}"
           echo "version=${TAG#v}" >> "${GITHUB_OUTPUT}"
           echo "preflight_run_id=${preflight_run_id}" >> "${GITHUB_OUTPUT}"

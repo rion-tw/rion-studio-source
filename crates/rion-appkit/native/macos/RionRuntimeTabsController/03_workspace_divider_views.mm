@@ -221,7 +221,9 @@ static void RionLogWorkspaceCornerConstraintDiagnostic(
                                      NSMaxY(self.bounds) - 16.0, 16.0, 16.0));
 }
 
-- (nullable NSView *)hitTest:(NSPoint)point {
+- (nullable NSView *)hitTest:(NSPoint)superviewPoint {
+  // AppKit asks in the superview's coordinates; the content view is unflipped.
+  NSPoint point = [self convertPoint:superviewPoint fromView:self.superview];
   if (self.hidden || !NSPointInRect(point, self.bounds)) return nil;
   if ([self isCornerResizePoint:point]) return self;
   if (RionWorkspacePointIsOnWindowResizeBorder(self, point)) return nil;
@@ -229,8 +231,7 @@ static void RionLogWorkspaceCornerConstraintDiagnostic(
   // consume input; other points reach the Chromium surfaces below.
   for (NSView *subview in self.subviews.reverseObjectEnumerator) {
     if (!subview.hidden && NSPointInRect(point, subview.frame)) {
-      NSPoint local = [subview convertPoint:point fromView:self];
-      NSView *hit = [subview hitTest:local];
+      NSView *hit = [subview hitTest:point];
       if (hit) return hit;
     }
   }
@@ -302,6 +303,7 @@ static void RionLogWorkspaceCornerConstraintDiagnostic(
   BOOL _gestureActive;
   RionRuntimeWorkspaceDividerActionHandler _actionHandler;
   NSTrackingArea *_trackingArea;
+  BOOL _resizeCursorPushed;
   NSArray<NSDictionary *> *_resizeIndicators;
   NSMutableArray<NSView *> *_indicatorViews;
 }
@@ -371,6 +373,8 @@ static void RionLogWorkspaceCornerConstraintDiagnostic(
 
 - (void)mouseEntered:(NSEvent *)event {
   (void)event;
+  if (_resizeCursorPushed) return;
+  _resizeCursorPushed = YES;
   if ([_axis isEqualToString:@"vertical"]) {
     [NSCursor.resizeLeftRightCursor push];
   } else {
@@ -380,6 +384,12 @@ static void RionLogWorkspaceCornerConstraintDiagnostic(
 
 - (void)mouseExited:(NSEvent *)event {
   (void)event;
+  [self popResizeCursor];
+}
+
+- (void)popResizeCursor {
+  if (!_resizeCursorPushed) return;
+  _resizeCursorPushed = NO;
   [NSCursor pop];
 }
 
@@ -393,7 +403,11 @@ static void RionLogWorkspaceCornerConstraintDiagnostic(
   self.hidden = ![projection[@"visible"] boolValue];
   self.accessibilityValue = @(_dividerIndex);
   _resizeIndicators = [projection[@"resizeIndicators"] copy];
-  if (self.hidden) [self cancelActiveGesture];
+  // A divider hidden or removed under the pointer gets no mouseExited:.
+  if (self.hidden) {
+    [self popResizeCursor];
+    [self cancelActiveGesture];
+  }
   [self updateResizeIndicators];
 }
 
@@ -520,7 +534,10 @@ static void RionLogWorkspaceCornerConstraintDiagnostic(
 }
 
 - (void)viewWillMoveToWindow:(nullable NSWindow *)newWindow {
-  if (!newWindow && self.window) [self cancelActiveGesture];
+  if (!newWindow) {
+    [self popResizeCursor];
+    if (self.window) [self cancelActiveGesture];
+  }
   [super viewWillMoveToWindow:newWindow];
 }
 
@@ -692,6 +709,55 @@ RionRuntimeValidatedWorkspaceDividerProjection(id rawProjection) {
   }
   return @{ @"contentBounds" : contentBounds, @"background" : background,
             @"dividers" : [dividers copy] };
+}
+
+bool rion_runtime_tabs_workspace_divider_self_test(void) {
+  @autoreleasepool {
+    // The Electron content view is unflipped while the overlay is flipped.
+    NSView *content = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 800, 640)];
+    RionRuntimeWorkspaceDividerOverlayView *overlay =
+        [[RionRuntimeWorkspaceDividerOverlayView alloc]
+            initWithFrame:NSMakeRect(0, 0, 800, 600)];
+    [content addSubview:overlay];
+    RionRuntimeWorkspaceDividerView *divider =
+        [[RionRuntimeWorkspaceDividerView alloc]
+            initWithProjectionKey:@"divider-probe"
+                         windowID:@"window-probe"
+                    actionHandler:^(NSDictionary<NSString *, id> *action) {
+                      (void)action;
+                    }];
+    NSMutableDictionary<NSString *, id> *projection = [@{
+      @"attemptGeneration" : @"attempt-probe",
+      @"axis" : @"horizontal",
+      @"dividerIndex" : @0,
+      @"tabId" : @"tab-probe",
+      @"visible" : @YES
+    } mutableCopy];
+    [overlay addSubview:divider];
+    [divider applyProjection:projection localFrame:NSMakeRect(0, 100, 800, 8)];
+    BOOL hits = [overlay hitTest:NSMakePoint(400, 496)] == divider &&
+        [overlay hitTest:NSMakePoint(400, 104)] == nil &&
+        [overlay hitTest:NSMakePoint(400, 620)] == nil;
+
+    NSEvent *event = [NSEvent mouseEventWithType:NSEventTypeMouseMoved
+                                        location:NSZeroPoint
+                                   modifierFlags:0
+                                       timestamp:0
+                                    windowNumber:0
+                                         context:nil
+                                     eventNumber:0
+                                      clickCount:0
+                                        pressure:0];
+    // A divider retired under the pointer never receives mouseExited:.
+    NSCursor *before = NSCursor.currentCursor;
+    [divider mouseEntered:event];
+    BOOL pushed = NSCursor.currentCursor == NSCursor.resizeUpDownCursor;
+    projection[@"visible"] = @NO;
+    [divider applyProjection:projection localFrame:NSMakeRect(0, 100, 800, 8)];
+    BOOL restored = NSCursor.currentCursor == before;
+    [divider mouseExited:event];
+    return hits && pushed && restored && NSCursor.currentCursor == before;
+  }
 }
 
 NS_ASSUME_NONNULL_END

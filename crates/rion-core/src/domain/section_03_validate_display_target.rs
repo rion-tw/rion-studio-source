@@ -33,7 +33,7 @@ fn workspace_slot_to_input(slot: StateWorkspaceSlotRecord) -> WorkspaceSlotInput
     }
 }
 
-fn normalize_workspace_slots(
+pub(crate) fn normalize_workspace_slots(
     template: &str,
     input: Vec<WorkspaceSlotInputRecord>,
 ) -> CoreResult<Vec<StateWorkspaceSlotRecord>> {
@@ -132,14 +132,24 @@ fn normalize_workspace_slots(
             })
         })
         .collect::<CoreResult<Vec<_>>>()?;
-    let rects = normalize_workspace_rect_edges(
-        slots
+    let rects = normalize_rect_edges(
+        &slots
             .iter()
-            .map(|slot| slot.rect.clone())
+            .map(|slot| LayoutRect {
+                x: slot.rect.x,
+                y: slot.rect.y,
+                width: slot.rect.width,
+                height: slot.rect.height,
+            })
             .collect::<Vec<_>>(),
     );
     for (slot, rect) in slots.iter_mut().zip(rects) {
-        slot.rect = rect;
+        slot.rect = StateNormalizedRectRecord {
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+        };
     }
     Ok(slots)
 }
@@ -299,103 +309,6 @@ fn default_workspace_rects(template: &str) -> Vec<StateNormalizedRectRecord> {
     }
 }
 
-fn normalize_workspace_rect_edges(
-    rects: Vec<StateNormalizedRectRecord>,
-) -> Vec<StateNormalizedRectRecord> {
-    let edges = rects
-        .iter()
-        .map(|rect| [rect.x, rect.x + rect.width, rect.y, rect.y + rect.height])
-        .collect::<Vec<_>>();
-    let mut parents = (0..edges.len() * 4).collect::<Vec<_>>();
-    fn find(parents: &mut [usize], mut index: usize) -> usize {
-        let mut root = index;
-        while parents[root] != root {
-            root = parents[root];
-        }
-        while parents[index] != index {
-            let parent = parents[index];
-            parents[index] = root;
-            index = parent;
-        }
-        root
-    }
-    fn union(parents: &mut [usize], left: usize, right: usize) {
-        let left = find(parents, left);
-        let right = find(parents, right);
-        if left != right {
-            parents[right] = left;
-        }
-    }
-    for left_index in 0..edges.len() {
-        for right_index in left_index + 1..edges.len() {
-            let left = edges[left_index];
-            let right = edges[right_index];
-            let vertical_overlap = left[3].min(right[3]) - left[2].max(right[2]);
-            let horizontal_overlap = left[1].min(right[1]) - left[0].max(right[0]);
-            if vertical_overlap > 0.0 {
-                if (left[1] - right[0]).abs() <= 0.0001 + f64::EPSILON {
-                    union(&mut parents, left_index * 4 + 1, right_index * 4);
-                }
-                if (right[1] - left[0]).abs() <= 0.0001 + f64::EPSILON {
-                    union(&mut parents, right_index * 4 + 1, left_index * 4);
-                }
-            }
-            if horizontal_overlap > 0.0 {
-                if (left[3] - right[2]).abs() <= 0.0001 + f64::EPSILON {
-                    union(&mut parents, left_index * 4 + 3, right_index * 4 + 2);
-                }
-                if (right[3] - left[2]).abs() <= 0.0001 + f64::EPSILON {
-                    union(&mut parents, right_index * 4 + 3, left_index * 4 + 2);
-                }
-            }
-        }
-    }
-    let mut values = edges
-        .iter()
-        .flat_map(|edge| edge.iter().map(|value| (value * 10_000.0).round() as i64))
-        .collect::<Vec<_>>();
-    let mut groups = std::collections::HashMap::<usize, Vec<usize>>::new();
-    for index in 0..values.len() {
-        groups
-            .entry(find(&mut parents, index))
-            .or_default()
-            .push(index);
-    }
-    for group in groups.values().filter(|group| group.len() > 1) {
-        let preferred = group
-            .iter()
-            .copied()
-            .filter(|index| index % 4 == 0 || index % 4 == 2)
-            .collect::<Vec<_>>();
-        let candidates = if preferred.is_empty() {
-            group
-        } else {
-            &preferred
-        };
-        let average = candidates.iter().map(|index| values[*index]).sum::<i64>() as f64
-            / candidates.len() as f64;
-        let normalized = average.round() as i64;
-        for index in group {
-            values[*index] = normalized;
-        }
-    }
-    (0..rects.len())
-        .map(|index| {
-            let offset = index * 4;
-            let left = values[offset];
-            let right = values[offset + 1];
-            let top = values[offset + 2];
-            let bottom = values[offset + 3];
-            StateNormalizedRectRecord {
-                x: left as f64 / 10_000.0,
-                y: top as f64 / 10_000.0,
-                width: (right - left) as f64 / 10_000.0,
-                height: (bottom - top) as f64 / 10_000.0,
-            }
-        })
-        .collect()
-}
-
 fn normalize_macro_activation_mode(value: Option<MacroActivationMode>) -> MacroActivationMode {
     value.unwrap_or_default()
 }
@@ -475,7 +388,7 @@ pub(crate) fn macro_shortcut_source_contains(
             .any(|candidate| candidate == role_id)
 }
 
-fn normalize_macro_trigger(trigger: MacroTrigger) -> CoreResult<MacroTrigger> {
+pub(crate) fn normalize_macro_trigger(trigger: MacroTrigger) -> CoreResult<MacroTrigger> {
     match trigger {
         MacroTrigger::Keyboard {
             code,
@@ -696,7 +609,7 @@ fn normalize_macro_step(
     }
 }
 
-fn normalize_macro_code(code: &str, message: &str) -> CoreResult<String> {
+pub(crate) fn normalize_macro_code(code: &str, message: &str) -> CoreResult<String> {
     let code = code.trim();
     if code.is_empty() || code.len() > 48 || !code.bytes().all(|byte| byte.is_ascii_alphanumeric())
     {
@@ -706,7 +619,10 @@ fn normalize_macro_code(code: &str, message: &str) -> CoreResult<String> {
     }
 }
 
-fn normalize_macro_modifiers(modifiers: Vec<String>, code: &str) -> CoreResult<Vec<String>> {
+pub(crate) fn normalize_macro_modifiers(
+    modifiers: Vec<String>,
+    code: &str,
+) -> CoreResult<Vec<String>> {
     const ORDER: [&str; 5] = ["primary", "ctrl", "alt", "shift", "meta"];
     if modifiers
         .iter()
@@ -791,7 +707,7 @@ fn normalize_macro_mouse_button(button: Option<String>) -> CoreResult<Option<Str
     }
 }
 
-fn normalize_macro_percent(value: Option<f64>) -> CoreResult<f64> {
+pub(crate) fn normalize_macro_percent(value: Option<f64>) -> CoreResult<f64> {
     let value = value.ok_or_else(|| {
         domain(
             "MACRO_CLICK_PERCENT_INVALID",
@@ -808,7 +724,7 @@ fn normalize_macro_percent(value: Option<f64>) -> CoreResult<f64> {
     }
 }
 
-fn normalize_macro_pixel(value: Option<f64>) -> CoreResult<f64> {
+pub(crate) fn normalize_macro_pixel(value: Option<f64>) -> CoreResult<f64> {
     let value = value.ok_or_else(|| {
         domain(
             "MACRO_STEP_INVALID",

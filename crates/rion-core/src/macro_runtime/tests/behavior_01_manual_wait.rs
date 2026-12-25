@@ -89,9 +89,7 @@ use std::sync::mpsc;
                 match released.recv_timeout(Duration::from_millis(10)) {
                     Ok(()) => return Ok(()),
                     Err(mpsc::RecvTimeoutError::Timeout) => {
-                        if control.cancelled.load(Ordering::Acquire)
-                            || is_role_cancelled(control, role_id)
-                        {
+                        if control.cancelled.load(Ordering::Acquire) {
                             return Err("macro run cancelled".to_owned());
                         }
                     }
@@ -220,70 +218,6 @@ use std::sync::mpsc;
 
         shortcut.source_role_id = Some("a".to_owned());
         assert!(runtime.press(shortcut).is_err());
-    }
-
-    #[test]
-    fn suppresses_only_keys_that_can_match_an_enabled_role_shortcut() {
-        let definitions = [
-            MacroDefinition {
-                execution_mode: None,
-                id: "matching".to_owned(),
-                enabled: true,
-                activation_mode: Some(MacroActivationMode::Press),
-                name: "Matching".to_owned(),
-                role_ids: vec!["r1".to_owned()],
-                shortcut_source_scope: Default::default(),
-                trigger: Some(crate::model::MacroTrigger::Keyboard {
-                    code: "KeyE".to_owned(),
-                    ctrl: false,
-                    alt: false,
-                    shift: false,
-                    meta: false,
-                }),
-                repeat: MacroRepeat::Once,
-                steps: Vec::new(),
-            },
-            MacroDefinition {
-                execution_mode: None,
-                id: "other-role".to_owned(),
-                enabled: true,
-                activation_mode: Some(MacroActivationMode::Press),
-                name: "Other".to_owned(),
-                role_ids: vec!["r2".to_owned()],
-                shortcut_source_scope: Default::default(),
-                trigger: Some(crate::model::MacroTrigger::Keyboard {
-                    code: "KeyY".to_owned(),
-                    ctrl: false,
-                    alt: false,
-                    shift: false,
-                    meta: false,
-                }),
-                repeat: MacroRepeat::Once,
-                steps: Vec::new(),
-            },
-        ]
-        .into_iter()
-        .map(|definition| (definition.id.clone(), definition))
-        .collect::<HashMap<_, _>>();
-
-        assert!(should_suppress_overlay_shortcut_for_macros(
-            &definitions,
-            "r1",
-            "KeyE",
-            &[]
-        ));
-        assert!(!should_suppress_overlay_shortcut_for_macros(
-            &definitions,
-            "r1",
-            "KeyY",
-            &[]
-        ));
-        assert!(!should_suppress_overlay_shortcut_for_macros(
-            &definitions,
-            "r1",
-            "Digit1",
-            &[]
-        ));
     }
 
     fn triggered_delay_request() -> MacroStartRequest {

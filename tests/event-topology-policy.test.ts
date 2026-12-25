@@ -114,6 +114,34 @@ describe("event topology source policy", () => {
   });
 });
 
+describe("event topology source scope", () => {
+  it("covers every shipped Electron layer and Rust crate", async () => {
+    const directories = async (parent: string) =>
+      (await readdir(new URL(`../${parent}/`, import.meta.url), { withFileTypes: true }))
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => `${parent}/${entry.name}`);
+    // src/electron/e2e is instrumentation; production builds exclude it.
+    const layers = (await directories("src/electron")).filter((path) => path !== "src/electron/e2e");
+    const crates = await directories("crates");
+    expect(layers.length).toBeGreaterThan(1);
+    expect(crates.length).toBeGreaterThan(1);
+
+    const failures = scanEventTopologySources([
+      ...layers.map((layer) => ({ path: `${layer}/example.ts`, source: "setInterval(refresh, 1000);" })),
+      ...crates.map((crate) => ({ path: `${crate}/src/example.rs`, source: "let watchdog = start_repair();" })),
+      {
+        path: "crates/rion-appkit/native/macos/Example.mm",
+        source: "[self startWatchdog]; // watchdog"
+      }
+    ], emptyLedger);
+    expect(failures.map((failure) => failure.split(":")[0])).toEqual([
+      ...layers.map((layer) => `${layer}/example.ts`),
+      ...crates.map((crate) => `${crate}/src/example.rs`),
+      "crates/rion-appkit/native/macos/Example.mm"
+    ]);
+  });
+});
+
 describe("event topology architecture contract", () => {
   it("documents event-bound completion as the default and contract version 22", async () => {
     const [agents, policy, runtimeContract, runtimeOperations] = await Promise.all([

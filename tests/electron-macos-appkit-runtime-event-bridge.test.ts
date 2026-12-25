@@ -1005,69 +1005,43 @@ describe("macOS AppKit privileged runtime event bridge", () => {
     ]);
   });
 
-  it("fences a cross-window drop by drag session and both native generations", async () => {
-    const commands: Extract<CoreCommand, {
-      type: "browserAppKitRuntimeEvent";
-    }>[] = [];
+  it("hands native drag phases to their one session owner instead of the Core event lane", async () => {
+    const invoke = vi.fn();
     const onError = vi.fn();
+    const onTabDrag = vi.fn();
     const bridge = new MacosAppKitRuntimeEventBridge({
-      core: {
-        invoke: async (command) => {
-          const eventCommand = command as Extract<CoreCommand, {
-            type: "browserAppKitRuntimeEvent";
-          }>;
-          commands.push(eventCommand);
-          return receipt(eventCommand) as never;
-        },
-        subscribeCoreEvents: () => () => undefined
-      },
-      onError
+      core: { invoke, subscribeCoreEvents: () => () => undefined },
+      onError,
+      onTabDrag
     });
     const source = primaryObservation();
-    const targetIdentity = {
-      logicalWindowId: "window-2",
-      launchGeneration: "launch-window-2",
-      nativeGeneration: 4
-    };
     const target = observation("window-2", 4);
 
     bridge.receiveAction({
       identity,
       hosts: [source],
       action: {
-        type: "tabDragStart",
-        sourceWindowId: "window-1",
-        sessionId: "drag-1",
-        tabId: "tab-1"
+        type: "tabDragStart", sourceWindowId: "window-1", sessionId: "drag-1", tabId: "tab-1",
+        screenX: 10, screenY: 20, grabRatioX: 0.5, grabRatioY: 0.25
       }
     });
     bridge.receiveAction({
-      identity: targetIdentity,
+      identity: target.identity,
       hosts: [target, source],
       action: {
-        type: "tabDragDrop",
-        sourceWindowId: "window-1",
-        targetWindowId: "window-2",
-        sessionId: "drag-1",
-        tabId: "tab-1",
-        orderedTabIds: ["tab-2", "tab-1"]
+        type: "tabDragDrop", sourceWindowId: "window-1", targetWindowId: "window-2",
+        sessionId: "drag-1", tabId: "tab-1", orderedTabIds: ["tab-2", "tab-1"],
+        screenX: 30, screenY: 40
       }
     });
     await bridge.dispose();
 
-    expect(commands).toHaveLength(1);
-    expect(commands[0]!.event.action).toEqual({
-      type: "move",
-      sessionId: "drag-1",
-      tabId: "tab-1",
-      sourceWindowId: "window-1",
-      targetWindowId: "window-2",
-      orderedTabIds: ["tab-2", "tab-1"],
-      phase: "drop"
-    });
-    expect(commands[0]!.event.hosts.map((host) =>
-      host.identity.logicalWindowId
-    )).toEqual(["window-2", "window-1"]);
+    expect(onTabDrag.mock.calls.map(([input]) => input)).toEqual([
+      { phase: "start", sessionId: "drag-1", tabId: "tab-1", sourceWindowId: "window-1",
+        point: { x: 10, y: 20 }, ratio: { x: 0.5, y: 0.25 } },
+      { phase: "end", sessionId: "drag-1", point: { x: 30, y: 40 } }
+    ]);
+    expect(invoke).not.toHaveBeenCalled();
     expect(onError).not.toHaveBeenCalled();
   });
 

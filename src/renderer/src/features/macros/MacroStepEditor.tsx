@@ -1,7 +1,7 @@
 // Focused implementation extracted from MacroModal.tsx.
 import { Copy, GripVertical, Trash2 } from "lucide-react";
 
-import { type ClipboardEvent, type JSX, type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
+import { type ClipboardEvent, type JSX, memo, type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 
@@ -17,7 +17,7 @@ import { convertMacroCoordinateToOffset, DEFAULT_MACRO_CLICK_ANCHOR, findNearest
 
 import { DEFAULT_MACRO_KEY_HOLD_DURATION_MS, MACRO_KEY_HOLD_DURATION_MIN_MS } from "../../../../shared/macroSettings";
 
-import type { MacroActivationMode, MacroCallMode, MacroClickAnchor, MacroClickUnit, MacroKeyAction, MacroKeyModifier, MacroMouseButton, MacroStep } from "../../../../shared/types";
+import type { MacroCallMode, MacroClickAnchor, MacroClickUnit, MacroKeyAction, MacroKeyModifier, MacroMouseButton, MacroStep } from "../../../../shared/types";
 
 import { createClientId, formatMacroCode, formatMacroKeyCombination,
   formatMacroModifierLabel, isMacroKeyCodeSupportedForCreation,
@@ -37,17 +37,19 @@ interface MacroStepEditorProps {
   isMindMapTarget?: boolean;
   isSaving: boolean;
   macroTargetOptions: MacroTargetOption[];
-  onRemove: () => void;
-  onReorderPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
+  onRemove: (stepId: string) => void;
+  onReorderPointerDown: (event: ReactPointerEvent<HTMLElement>, stepId: string) => void;
   /** Keyboard reorder from the grip handle: -1 moves up, 1 moves down. */
-  onMove?: (delta: -1 | 1) => void;
-  onDuplicate: () => void;
+  onMove: (stepId: string, delta: -1 | 1) => void;
+  onDuplicate: (stepId: string) => void;
   onUpdate: (step: MacroStep) => void;
   step: MacroStep;
   t: Translator;
 }
 
-export function MacroStepEditor({
+// A key step alone renders over a hundred select options, so an edit elsewhere in
+// the form must not re-render every step: callers pass callbacks that stay stable.
+export const MacroStepEditor = memo(function MacroStepEditor({
   canDuplicate = true,
   index,
   isDragging,
@@ -80,15 +82,14 @@ export function MacroStepEditor({
         variant="ghost"
         size="icon"
         aria-label={t("macroForm.dragStep")}
-        aria-keyshortcuts={onMove ? "ArrowUp ArrowDown" : undefined}
-        title={onMove ? `${t("macroForm.dragStep")} (↑ ${t("macroForm.moveUp")} / ↓ ${t("macroForm.moveDown")})`
-          : t("macroForm.dragStep")}
+        aria-keyshortcuts="ArrowUp ArrowDown"
+        title={`${t("macroForm.dragStep")} (↑ ${t("macroForm.moveUp")} / ↓ ${t("macroForm.moveDown")})`}
         data-macro-step-reorder-handle=""
-        onPointerDown={onReorderPointerDown}
+        onPointerDown={(event) => onReorderPointerDown(event, step.id)}
         onKeyDown={(event) => {
-          if (!onMove || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+          if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
           event.preventDefault();
-          onMove(event.key === "ArrowUp" ? -1 : 1);
+          onMove(step.id, event.key === "ArrowUp" ? -1 : 1);
         }}
         disabled={isSaving}
       >
@@ -137,7 +138,7 @@ export function MacroStepEditor({
           variant="ghost"
           size="icon"
           title={t("macros.copy")}
-          onClick={onDuplicate}
+          onClick={() => onDuplicate(step.id)}
           disabled={isSaving || !canDuplicate}
         >
           <Copy size={14} />
@@ -147,7 +148,7 @@ export function MacroStepEditor({
           variant="ghost"
           size="icon"
           title={t("macroForm.removeStep")}
-          onClick={onRemove}
+          onClick={() => onRemove(step.id)}
           disabled={isSaving}
         >
           <Trash2 size={14} />
@@ -155,7 +156,7 @@ export function MacroStepEditor({
       </div>
     </div>
   );
-}
+});
 
 const macroStepTypeOrder: Array<MacroStep["type"]> = ["key", "click", "delay", "macro"];
 
@@ -287,9 +288,6 @@ function getMacroTargetOptionLabel(
     case "cycle":
       details.push(t("macroForm.macroTargetCreatesCycle"));
       break;
-    case "missing":
-      details.push(t("macroForm.macroTargetUnavailable"));
-      break;
   }
   return details.length > 0
     ? `${option.macro.name} (${details.join(" · ")})`
@@ -396,11 +394,7 @@ function MacroStepFields({
             isRecording={isRecording}
             t={t}
             onRecordingChange={setIsRecording}
-            onRecord={({ code, modifiers: recordedModifiers }) => {
-              if (isMacroKeyCodeSupportedForCreation(code)) {
-                updateKeyInput(code, recordedModifiers);
-              }
-            }}
+            onRecord={({ code, modifiers: recordedModifiers }) => updateKeyInput(code, recordedModifiers)}
           />
           <Select
             disabled={isSaving}
@@ -746,7 +740,7 @@ function KeyRecorder({
         onRecordingChange(false);
         return;
       }
-      if (isPureModifierCode(event.code)) {
+      if (!isMacroKeyCodeSupportedForCreation(event.code)) {
         return;
       }
 
@@ -783,8 +777,7 @@ export function createStep(
   type: MacroStep["type"],
   id = createClientId(),
   macroId = "",
-  activationMode: MacroActivationMode = "press",
-  keyAction?: MacroKeyAction
+  keyAction: MacroKeyAction = "tap"
 ): MacroStep {
   switch (type) {
     case "key":
@@ -792,7 +785,7 @@ export function createStep(
         id,
         type: "key",
         code: "Tab",
-        action: keyAction ?? (activationMode === "hold" ? "hold_until_stop" : "tap"),
+        action: keyAction,
         ...(keyAction === "hold_for_duration"
           ? { durationMs: DEFAULT_MACRO_KEY_HOLD_DURATION_MS }
           : {}),

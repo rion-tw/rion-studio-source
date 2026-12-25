@@ -269,6 +269,20 @@ export function swapWorkspaceSlotRoles(
   });
 }
 
+/**
+ * A role deleted while the editor is open already shows its slot as empty; Core
+ * rejects a save that still names it (WORKSPACE_ROLE_INVALID).
+ */
+export function clearMissingWorkspaceRoles(
+  slots: LaunchWorkspaceSlot[],
+  roles: Role[]
+): LaunchWorkspaceSlot[] {
+  const roleIds = new Set(roles.map((role) => role.id));
+  return slots.map((slot) =>
+    slot.roleId && !roleIds.has(slot.roleId) ? withWorkspaceSlotRole(slot, undefined) : slot
+  );
+}
+
 function withWorkspaceSlotRole(
   slot: LaunchWorkspaceSlot,
   roleId: string | undefined,

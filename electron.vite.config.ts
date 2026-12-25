@@ -13,9 +13,11 @@ import { defineConfig } from "electron-vite";
 const repositoryRoot = import.meta.dirname;
 // Bundle provenance includes tracked edits and new source files during development.
 const sourceCommit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repositoryRoot, encoding: "utf8" }).trim();
-const sourceDiff = execFileSync("git", ["diff", "HEAD", "--", "."], { cwd: repositoryRoot });
+// A worktree's diff has no useful size limit; the 1 MiB default fails the build.
+const sourceDiff = execFileSync("git", ["diff", "HEAD", "--", "."],
+  { cwd: repositoryRoot, maxBuffer: Infinity });
 const newSources = execFileSync("git", ["ls-files", "--others", "--exclude-standard", "-z"],
-  { cwd: repositoryRoot, encoding: "utf8" }).split("\0").filter(Boolean);
+  { cwd: repositoryRoot, encoding: "utf8", maxBuffer: Infinity }).split("\0").filter(Boolean);
 const sourceHash = createHash("sha256").update(sourceDiff);
 for (const path of newSources.sort()) {
   sourceHash.update(path);

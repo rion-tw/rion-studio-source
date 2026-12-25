@@ -140,6 +140,14 @@ code. At startup:
   `UPDATE_INSTALL_VERSION_UNCHANGED` and the release remains eligible for a
   fresh verified download.
 - An interrupted pre-drain transaction becomes `UPDATE_INSTALL_INTERRUPTED`.
+- If the running version already passed the target, or equals it while the journal
+  never reached the drain, there is no handoff to attest: a manual installation
+  or a crash between the bundle replacement and the drain left the journal behind.
+  Rust removes it, writes no terminal receipt, reclaims that attempt's staging and
+  backup bundles beside the application, and starts idle.
+- A failure is recorded in memory even when the journal cannot be written, so the
+  attempt never stays active without an owner. Forward progress still requires
+  the durable phase; the older phase left on disk reconciles to a failure.
 - An unreadable, unsupported, or corrupt journal produces a stable recovery code;
   corrupt content is removed so it cannot trap every later launch.
 
@@ -170,7 +178,9 @@ after Rust revalidates the canonical directory, exact `restartPending` journal,
 handoff receipt, target version, ad-hoc bundle, and helper executable inode. The
 first target manager finalizes the handoff, backup, staging, pending payload,
 and preferences, commits the durable terminal receipt described above, and only
-then removes the source journal. AppKit game-window/tab ownership is unchanged;
+then removes the source journal. Finalization deletes the handoff record without
+authenticating it again: the target already runs, and reinstalling the same
+version by hand changes the helper inode without invalidating the update. AppKit game-window/tab ownership is unchanged;
 the updater replaces the application bundle, not the retained AppKit runtime
 model. Both relaunch stages resolve the exact regular `CFBundleExecutable` from
 the already verified `Info.plist` and spawn it directly. Handoff evidence

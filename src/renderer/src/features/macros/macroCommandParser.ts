@@ -7,7 +7,7 @@ import {
 
 import {
   commonMacroKeyCodes,
-  getMacroTargetUnavailableReason
+  getMacroTargetOptions
 } from "./macroUtils";
 
 export const MACRO_COMMAND_MAX_STEPS = 100;
@@ -175,12 +175,9 @@ export function parseMacroCommand(
         return;
       }
 
-      const unavailableReason = getMacroTargetUnavailableReason(
-        macros,
-        options.currentMacroId,
-        target.id
-      );
-      if (unavailableReason) {
+      const targetOption = getMacroTargetOptions(macros, options.currentMacroId)
+        .find((option) => option.macro.id === target.id);
+      if (targetOption?.unavailableReason) {
         issues.push({ code: "unavailableMacro", detail: argument, token });
         return;
       }

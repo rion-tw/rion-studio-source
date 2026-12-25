@@ -533,6 +533,13 @@ describe("ChromiumRuntimeRolePlaceholderRegistry", () => {
     await expect(Promise.resolve(subject.invoke(subject.views[0]!.webContents, { type: "ready" })))
       .rejects.toMatchObject({ message: expect.stringContaining("state=quarantined") });
     expect(subject.claim).not.toHaveBeenCalled();
+
+    // The next exact projection makes the slot claimable again.
+    await subject.registry.reconcile([subject.descriptor(9)]);
+    expect(subject.registry.readEvidence(subject.descriptor().placeholderId))
+      .toMatchObject({ topologyRevision: 9, nativeHostId: subject.host.id });
+    await expect(Promise.resolve(subject.invoke(subject.views[0]!.webContents, { type: "ready" })))
+      .resolves.toMatchObject({ topologyRevision: 9 });
     await subject.registry.dispose();
   });
 });

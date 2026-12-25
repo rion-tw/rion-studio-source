@@ -445,7 +445,7 @@ describe("Electron Chromium runtime effect executor", () => {
     expect(subject.resolvePaths).not.toHaveBeenCalled();
     expect(subject.createSurface).not.toHaveBeenCalled();
     expect(subject.createWebSurface).toHaveBeenCalledWith({
-      onAttached: expect.any(Function),
+      onAttached: expect.any(Function), onAudibleChange: expect.any(Function),
       attemptGeneration: "web-tab-1-attempt-1", surfaceId: "web-surface-1",
       slotId: "web-slot-1",
       generation: 1,

@@ -262,6 +262,15 @@ static BOOL RionRuntimeIsMacroKeyEvent(NSEvent *event) {
       event, NSSelectorFromString(@"rionStudioMacroKeyEvent"));
 }
 
+static BOOL RionRuntimeModifierEventIsRelease(
+    NSEvent *event, NSArray<NSNumber *> *pressedModifiers) {
+  // flagsChanged has no direction. Sided modifiers are tracked per key; Caps
+  // Lock is a toggle whose own flag tells Chromium keydown from keyup.
+  return event.keyCode == 57
+      ? (event.modifierFlags & NSEventModifierFlagCapsLock) == 0
+      : ![pressedModifiers containsObject:@(event.keyCode)];
+}
+
 static BOOL RionRuntimeTabsOverflow(CGFloat contentWidth,
                                     CGFloat availableWidth) {
   return contentWidth - availableWidth > 1.0;

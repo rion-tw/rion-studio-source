@@ -13,14 +13,12 @@ export interface ChromiumRoleGameEffectsStart {
   readonly trace: boolean;
 }
 
-/** Main → role preload: live effect changes and transient runtime indicators. */
+/** Main → role preload: live effect changes and the transient zoom indicator. */
 export const CHROMIUM_ROLE_PAGE_PRESENTATION_CHANNEL = "rion-studio:role-page-presentation";
 
 export type ChromiumRolePagePresentationMessage =
   | Readonly<{ type: "effects"; settings: GameEffectRuntimeSettings }>
-  | Readonly<{ type: "zoomIndicator"; label: string }>
-  | Readonly<{ type: "resizeIndicator"; label: string }>
-  | Readonly<{ type: "resizeIndicatorHide" }>;
+  | Readonly<{ type: "zoomIndicator"; label: string }>;
 
 const LABEL_PATTERN = /^[0-9 .%×]{1,24}$/u;
 
@@ -34,11 +32,8 @@ export function isChromiumRolePagePresentationMessage(
     case "effects":
       return keys === "settings,type";
     case "zoomIndicator":
-    case "resizeIndicator":
       return keys === "label,type" && typeof record.label === "string" &&
         LABEL_PATTERN.test(record.label);
-    case "resizeIndicatorHide":
-      return keys === "type";
     default:
       return false;
   }

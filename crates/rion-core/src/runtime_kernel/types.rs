@@ -99,34 +99,6 @@ impl RuntimeLiveWindowRecord {
         self.tabs.iter().any(|tab| tab.id == tab_id)
     }
 
-    pub fn set_tab_hidden(&mut self, tab_id: &str, hidden: bool, revision: u64) -> bool {
-        if !self.contains_tab(tab_id) {
-            return false;
-        }
-        let changed = if hidden {
-            self.hidden_tab_ids.insert(tab_id.to_owned())
-        } else {
-            self.hidden_tab_ids.remove(tab_id)
-        };
-        if changed {
-            self.revision = revision;
-        }
-        changed
-    }
-
-    pub fn insert_tab(&mut self, tab: RuntimeLiveTabRecord, revision: u64, select: bool) {
-        let id = tab.id.clone();
-        if let Some(existing) = self.tabs.iter_mut().find(|existing| existing.id == id) {
-            *existing = tab;
-        } else {
-            self.tabs.push(tab);
-        }
-        self.revision = revision;
-        if select {
-            self.select(Some(id), revision);
-        }
-    }
-
     pub fn remove_tab(&mut self, tab_id: &str, revision: u64) -> bool {
         let existed = self.tabs.iter().any(|tab| tab.id == tab_id);
         self.tabs.retain(|tab| tab.id != tab_id);
@@ -146,29 +118,6 @@ impl RuntimeLiveWindowRecord {
         }
         self.revision = revision;
         self.selected_tab_id = tab_id;
-    }
-
-    pub fn update_metadata(
-        &mut self,
-        tab_id: &str,
-        source_id: &str,
-        tab_type: &str,
-        role_ids: &[String],
-        title: &str,
-    ) {
-        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == tab_id) {
-            tab.role_ids = role_ids.to_vec();
-            tab.source_id = source_id.to_owned();
-            tab.tab_type = tab_type.to_owned();
-            tab.title = title.to_owned();
-        }
-    }
-
-    pub fn tab_title(&self, tab_id: &str) -> Option<String> {
-        self.tabs
-            .iter()
-            .find(|tab| tab.id == tab_id)
-            .map(|tab| tab.title.clone())
     }
 
     pub fn reorder_known_tabs(&mut self, ordered_tab_ids: &[String]) {
@@ -228,20 +177,6 @@ pub enum RuntimeIntent {
     CommitTopology(RuntimeTopologyCommitInput),
     CommitPlacement(RuntimeWindowPlacementCommitInput),
     InitializeWindowContext(RuntimeWindowContextInitializeInput),
-    EnsureWindow {
-        operation_id: String,
-        window_id: String,
-    },
-    SetWindowGeneration {
-        generation: u64,
-        operation_id: String,
-        window_id: String,
-    },
-    SetPersistedName {
-        name: Option<String>,
-        operation_id: String,
-        window_id: String,
-    },
     SetTabAudioMuted {
         audio_muted: bool,
         expected_revision: Option<u64>,
@@ -306,12 +241,6 @@ pub enum RuntimeIntent {
         phase: RuntimeTabActivationPhaseRecord,
         tab_id: RuntimeTabId,
     },
-    ReplaceWindow {
-        expected_revision: Option<u64>,
-        operation_id: String,
-        source: String,
-        window: RuntimeLiveWindowRecord,
-    },
     RemoveWindow {
         operation_id: String,
         window_id: String,
@@ -348,10 +277,7 @@ impl RuntimeIntent {
             Self::CommitTopology(input) => Some(&input.commit_id),
             Self::CommitPlacement(input) => Some(&input.operation_id),
             Self::InitializeWindowContext(input) => Some(&input.operation_id),
-            Self::EnsureWindow { operation_id, .. }
-            | Self::SetWindowGeneration { operation_id, .. }
-            | Self::SetPersistedName { operation_id, .. }
-            | Self::SetTabAudioMuted { operation_id, .. }
+            Self::SetTabAudioMuted { operation_id, .. }
             | Self::SetRoleZoom { operation_id, .. }
             | Self::ReplaceTabRoleSlots { operation_id, .. }
             | Self::ReplaceTabWorkspaceSlots { operation_id, .. }
@@ -359,7 +285,6 @@ impl RuntimeIntent {
             | Self::SetWindowZoomFactor { operation_id, .. }
             | Self::SeedDormantTabs { operation_id, .. }
             | Self::SetTabActivationPhase { operation_id, .. }
-            | Self::ReplaceWindow { operation_id, .. }
             | Self::RemoveWindow { operation_id, .. } => Some(operation_id),
             Self::BeginOperation(operation) => Some(operation.operation_id.as_str()),
             Self::BeginTabActivation { operation_id, .. }
@@ -407,7 +332,6 @@ pub struct RuntimeSnapshot {
     pub operations: HashMap<String, RuntimeOperationRecord>,
     pub revision: u64,
     pub tab_activations: HashMap<String, RuntimeTabActivationRecord>,
-    pub trace: Vec<RuntimeOperationTraceRecord>,
     pub tombstones: HashMap<String, RuntimeTabTombstone>,
     pub windows: HashMap<String, RuntimeLiveWindowRecord>,
 }
@@ -431,23 +355,6 @@ pub struct RuntimeInvariantAudit {
     pub revision: u64,
     pub tombstone_count: usize,
     pub trace: Vec<RuntimeOperationTraceRecord>,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum RuntimeLaunchDisposition {
-    Existing,
-    Admitted,
-    Joined,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RuntimeLaunchAdmission {
-    pub attempt_id: LaunchAttemptId,
-    pub disposition: RuntimeLaunchDisposition,
-    pub operation_id: OperationId,
-    pub tab_id: RuntimeTabId,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

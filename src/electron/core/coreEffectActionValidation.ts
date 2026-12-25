@@ -285,8 +285,7 @@ function isClosedKnownBrowserAction(value: unknown, type: BrowserActionType): bo
           "ShiftLeft", "ShiftRight", "MetaLeft", "MetaRight"
         ))),
         modifierOwnership: oneOf("synthetic", "physical-pass-through"),
-        ownerId: identity,
-        suppressOverlayShortcut: bool
+        ownerId: identity
       });
     case "click":
       return closed(value, {

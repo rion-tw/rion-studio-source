@@ -14,6 +14,11 @@ fn chromium_fonts_use_the_shell_inventory_and_keep_rust_cache_and_fallback() {
         let (_directory, fallback_core) = core_for_platform_contract(platform, 23);
         let fallback = fallback_core.invoke(command(json!({ "type": "systemFontsList" }))).unwrap();
         assert_eq!(fallback, serde_json::to_value(crate::system_fonts::normalize_or_fallback(Vec::new())).unwrap(), "{platform}");
+        // A renderer that could not enumerate yet must not pin the fallback.
+        let recovered = fallback_core.invoke(command(json!({
+            "type": "systemFontsList", "families": ["Installed Family"]
+        }))).unwrap();
+        assert_eq!(recovered, json!([{ "family": "Installed Family", "label": "Installed Family" }]), "{platform}");
         fallback_core.shutdown();
     }
 }

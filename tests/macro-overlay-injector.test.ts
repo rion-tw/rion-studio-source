@@ -103,20 +103,24 @@ describe("Tauri macro overlay injector", () => {
     expect(css).toMatch(/\.active-badge-shortcut\{[^}]*min-height:var\(--space-4\);min-width:var\(--space-4\);padding:0 var\(--space-1\);/);
   });
 
-  it("provides light and dark liquid-glass badge materials with an opaque accessibility fallback", async () => {
+  it("keeps the elements that stay over the game free of backdrop filters in both themes", async () => {
     const { css } = await overlaySources();
 
     expect(css).toContain(':host([data-theme="light"])');
     expect(css).toContain(':host([data-theme="dark"])');
-    expect(css).toMatch(/\.active-badge\{[^}]*backdrop-filter:blur\(var\(--blur-popover\)\) saturate\(1\.65\);/);
+    // Each resident filter would blur the game canvas again on every frame.
+    const resident = [...css.matchAll(/([^{}]+)\{([^{}]*backdrop-filter:blur[^{}]*)\}/g)]
+      .flatMap((rule) => rule[1].split(",")).map((selector) => selector.trim());
+    expect(resident).toEqual([".action-menu", ".coordinate-readout", ".coordinate-hint"]);
+    expect(css).toMatch(/\.trigger\{[^}]*,hsl\(var\(--popover\)\);/);
     expect(css).toMatch(/\.active-badge\{[^}]*radial-gradient\([^}]*var\(--macro-badge-surface\)/);
     expect(css).toMatch(/\.active-badge\{[^}]*box-shadow:inset 0 1px 0 var\(--macro-badge-highlight\)[^}]*var\(--macro-badge-depth-shadow\)/);
     expect(css).toMatch(/:host\(\[data-theme="light"\]\)\{[^}]*--macro-badge-highlight:hsl\(var\(--media-white\)\/\.18\)/);
     expect(css).toMatch(/:host\(\[data-theme="light"\]\)\{[^}]*--macro-badge-depth-shadow:0 2px 8px var\(--macro-badge-shadow\)/);
     expect(css).toMatch(/:host\(\[data-theme="dark"\]\)\{[^}]*--macro-badge-highlight:hsl\(var\(--media-white\)\/\.1\)/);
     expect(css).toMatch(/:host\(\[data-theme="dark"\]\)\{[^}]*--macro-badge-depth-shadow:0 2px 8px var\(--macro-badge-shadow\)/);
-    expect(css).toContain(".active-badge{background:var(--macro-badge-solid);}");
-    expect(css).toContain(".active-badge-shortcut{background:var(--macro-badge-shortcut-solid);}");
+    expect(css).toMatch(/:host\(\[data-theme="light"\]\)\{[^}]*--macro-badge-surface:hsl\(var\(--media-white\)\/\.9\)/);
+    expect(css).toMatch(/:host\(\[data-theme="dark"\]\)\{[^}]*--macro-badge-surface:hsl\(var\(--media-black\)\/\.88\)/);
   });
 
   it("installs once per System WebView document and reinstalls after navigation", async () => {
@@ -384,7 +388,7 @@ describe("Tauri macro overlay injector", () => {
     await controller.refresh();
 
     expect(overlayRoot()?.querySelector(".trigger")?.getAttribute("title"))
-      .toBe("Rion Studio マクロを開く (Ctrl+Shift+M)");
+      .toBe("Rion Studio マクロを開く (Ctrl+Shift+M)\nドラッグで移動");
   });
 
   it("disposes page-owned state and rejects late refresh work", async () => {

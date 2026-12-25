@@ -6,7 +6,7 @@ static const int32_t kRionAppKitWindowResolutionNotMainThread = 2;
 static const int32_t kRionAppKitWindowResolutionDetachedView = 3;
 
 uint32_t rion_appkit_runtime_tabs_abi_version(void) {
-  return 11;
+  return 12;
 }
 
 int32_t rion_appkit_resolve_electron_native_view_window(
@@ -346,67 +346,6 @@ bool rion_runtime_tabs_desktop_e2e_drag(
   }
 }
 
-static void RionDesktopE2EPostKey(CGKeyCode keyCode) {
-  CGEventRef down = CGEventCreateKeyboardEvent(NULL, keyCode, true);
-  CGEventRef up = CGEventCreateKeyboardEvent(NULL, keyCode, false);
-  if (down) CGEventPost(kCGHIDEventTap, down);
-  if (up) CGEventPost(kCGHIDEventTap, up);
-  if (down) CFRelease(down);
-  if (up) CFRelease(up);
-}
-
-static id _Nullable RionDesktopE2EMenuTrackingObserver = nil;
-
-static bool RionDesktopE2EPostMenuSelection(
-    int action, unsigned long targetRank) {
-  RionDesktopE2EPostKey(115);  // Home
-  unsigned long downCount = 0;
-  if (action == 0) downCount = 4;       // Hide
-  else if (action == 1) downCount = 2;  // Move to New Window
-  else if (action == 2) {               // Move to Game Window submenu
-    RionDesktopE2EPostKey(125);
-    RionDesktopE2EPostKey(124);
-    downCount = targetRank;
-  } else {
-    return false;
-  }
-  for (unsigned long index = 0; index < downCount; ++index) {
-    RionDesktopE2EPostKey(125);
-  }
-  RionDesktopE2EPostKey(36);  // Return
-  return true;
-}
-
-bool rion_runtime_tabs_desktop_e2e_select_menu_item(
-    int action, unsigned long targetRank) {
-  @autoreleasepool {
-    if (action < 0 || action > 2) return false;
-    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-    @synchronized(center) {
-      if (RionDesktopE2EMenuTrackingObserver) {
-        [center removeObserver:RionDesktopE2EMenuTrackingObserver];
-        RionDesktopE2EMenuTrackingObserver = nil;
-      }
-      __weak NSNotificationCenter *weakCenter = center;
-      RionDesktopE2EMenuTrackingObserver =
-          [center addObserverForName:NSMenuDidBeginTrackingNotification
-                              object:nil
-                               queue:nil
-                          usingBlock:^(__unused NSNotification *notification) {
-        NSNotificationCenter *callbackCenter = weakCenter;
-        if (!callbackCenter) return;
-        @synchronized(callbackCenter) {
-          id observer = RionDesktopE2EMenuTrackingObserver;
-          RionDesktopE2EMenuTrackingObserver = nil;
-          if (observer) [callbackCenter removeObserver:observer];
-        }
-        RionDesktopE2EPostMenuSelection(action, targetRank);
-      }];
-      return RionDesktopE2EMenuTrackingObserver != nil;
-    }
-  }
-}
-
 int rion_runtime_tabs_desktop_e2e_status_presentation(
     void * _Nullable rawController) {
   @autoreleasepool {
@@ -436,13 +375,6 @@ bool rion_runtime_tabs_desktop_e2e_fullscreen_toolbar_state(
   }
 }
 #endif
-
-void rion_runtime_tabs_hide_status(void * _Nullable rawController) {
-  @autoreleasepool {
-    if (!rawController) return;
-    [(__bridge RionRuntimeTabsController *)rawController hideStatus];
-  }
-}
 
 bool rion_runtime_tabs_ensure(void * _Nullable rawController,
                               const char *tabIdentifier,
@@ -478,24 +410,6 @@ bool rion_runtime_tabs_matches_phases(void * _Nullable rawController,
   }
 }
 
-void rion_runtime_tabs_reserve(void * _Nullable rawController,
-                               const char *tabIdentifier,
-                               const char *name, const char *type,
-                               const char * _Nullable workspaceTemplate,
-                               const char *windowIdentifier) {
-  @autoreleasepool {
-    if (!rawController || !tabIdentifier || !name || !type ||
-        !windowIdentifier) return;
-    RionRuntimeTabsController *controller =
-        (__bridge RionRuntimeTabsController *)rawController;
-    [controller reserveTabIdentifier:RionStringFromUTF8(tabIdentifier)
-                                name:RionStringFromUTF8(name)
-                                type:RionStringFromUTF8(type)
-                   workspaceTemplate:RionStringFromUTF8(workspaceTemplate)
-                    windowIdentifier:RionStringFromUTF8(windowIdentifier)];
-  }
-}
-
 void rion_runtime_tabs_remove(
     void * _Nullable rawController, const char *tabIdentifier,
     const char * _Nullable activeTabIdentifier) {
@@ -527,7 +441,7 @@ void rion_runtime_tabs_reorder(void * _Nullable rawController,
     }
     RionRuntimeTabsController *controller =
         (__bridge RionRuntimeTabsController *)rawController;
-    [controller reorderTabIdentifiers:identifiers];
+    [controller commitTabIdentifiers:identifiers];
   }
 }
 
@@ -620,63 +534,6 @@ bool rion_runtime_tabs_matches_workspace_divider_projection(
     if (!projection) return false;
     return [(__bridge RionRuntimeTabsController *)rawController
         matchesWorkspaceDividerProjection:projection];
-  }
-}
-
-void rion_runtime_tabs_update_metadata(
-    void * _Nullable rawController, const RionRuntimeTabInput *input,
-    bool alwaysHideTabCloseButton, const char *audioMutedLabel,
-    const char *audioPlayingLabel, const char *closeLabel,
-    const char *addLabel, const char *scrollLeftLabel,
-    const char *scrollRightLabel) {
-  @autoreleasepool {
-    if (!rawController || !input || !input->identifier) return;
-    RionRuntimeTabModel *tab = [[RionRuntimeTabModel alloc] init];
-    tab.active = input->active;
-    tab.audible = input->audible;
-    tab.audioMuted = input->audioMuted;
-    tab.automaticInputPaused = input->automaticInputPaused;
-    tab.automaticInputRestartRequired =
-        input->automaticInputRestartRequired;
-    tab.identifier = RionStringFromUTF8(input->identifier) ?: @"";
-    tab.name = RionStringFromUTF8(input->name) ?: tab.identifier;
-    tab.phase = RionStringFromUTF8(input->phase) ?: @"ready";
-    tab.failureBody = RionStringFromUTF8(input->failureBody) ?: @"";
-    tab.failureTitle = RionStringFromUTF8(input->failureTitle) ?: @"";
-    tab.loadingAccessibilityLabel =
-        RionStringFromUTF8(input->loadingAccessibilityLabel) ?: @"";
-    tab.retryLabel = RionStringFromUTF8(input->retryLabel) ?: @"";
-    NSString *statusIdentityJSON = RionStringFromUTF8(input->statusIdentityJSON);
-    if (statusIdentityJSON.length > 0) {
-      NSData *data = [statusIdentityJSON dataUsingEncoding:NSUTF8StringEncoding];
-      id value = data ? [NSJSONSerialization JSONObjectWithData:data
-                                                        options:0
-                                                          error:nil]
-                      : nil;
-      if ([value isKindOfClass:NSDictionary.class]) {
-        tab.statusIdentity = value;
-      }
-    }
-    tab.tooltip = RionStringFromUTF8(input->tooltip) ?: tab.name;
-    tab.type = RionStringFromUTF8(input->type) ?: @"role";
-    tab.iconDataURL = RionStringFromUTF8(input->iconDataURL);
-    tab.workspaceTemplate = RionStringFromUTF8(input->workspaceTemplate);
-    RionRuntimeTabsController *controller =
-        (__bridge RionRuntimeTabsController *)rawController;
-    [controller
-          updateTabMetadata:tab
-         hideTabCloseButton:alwaysHideTabCloseButton
-                   addLabel:RionStringFromUTF8(addLabel) ?:
-                                @"Open role or workspace"
-                 closeLabel:RionStringFromUTF8(closeLabel) ?:
-                                @"Stop and close tab"
-          audioPlayingLabel:RionStringFromUTF8(audioPlayingLabel) ?:
-                                @"Playing audio"
-             audioMutedLabel:RionStringFromUTF8(audioMutedLabel) ?: @"Tab muted"
-            scrollLeftLabel:RionStringFromUTF8(scrollLeftLabel) ?:
-                                @"Scroll tabs left"
-           scrollRightLabel:RionStringFromUTF8(scrollRightLabel) ?:
-                                @"Scroll tabs right"];
   }
 }
 
@@ -1274,9 +1131,7 @@ bool rion_runtime_tabs_macro_fallback_event_self_test(void) {
 - (void)configureWithTab:(RionRuntimeTabModel *)tab
                     image:(NSImage *)image
       hideTabCloseButton:(BOOL)hideTabCloseButton
-               closeLabel:(NSString *)closeLabel
-        audioPlayingLabel:(NSString *)audioPlayingLabel
-           audioMutedLabel:(NSString *)audioMutedLabel
+                   labels:(NSDictionary<NSString *, NSString *> *)labels
              windowActive:(BOOL)windowActive;
 - (void)updateWindowActive:(BOOL)windowActive;
 - (void)setHideTabCloseButton:(BOOL)hideTabCloseButton;
@@ -1334,8 +1189,6 @@ bool rion_runtime_tabs_macro_fallback_event_self_test(void) {
 - (void)ensureStatusBackdrop;
 - (void)hideStatus;
 - (void)showLoadingStatusForTab:(RionRuntimeTabModel *)tab;
-- (void)retryFailedTab:(id)sender;
-- (void)showFailureStatusForTab:(RionRuntimeTabModel *)tab;
 - (void)updateStatusForActiveTab;
 - (void)closeTab:(NSString *)tabIdentifier;
 - (void)applyLiquidGlassTitlebarAppearance;

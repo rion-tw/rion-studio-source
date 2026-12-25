@@ -9,6 +9,8 @@ const runtimeSource = await readFile(
 );
 
 interface RuntimeDocumentFixture {
+  /** Injects the next payload and evaluates the runtime, as the role preload does. */
+  apply: () => Promise<unknown>;
   activateDocumentElement: () => void;
   addedFaces: unknown[];
   context: RuntimeContext;
@@ -102,7 +104,7 @@ function createFontStyleFixture(): {
 }
 
 function createRuntimeDocumentFixture(
-  invoke: (command: string) => Promise<unknown>,
+  readPayload: () => Promise<unknown>,
   FontFace: new (...args: never[]) => unknown,
   options: RuntimeFixtureOptions
 ): RuntimeDocumentFixture {
@@ -308,7 +310,6 @@ function createRuntimeDocumentFixture(
     Set,
     String,
     Uint8Array,
-    __TAURI_INTERNALS__: { invoke },
     atob,
     document
   };
@@ -316,6 +317,13 @@ function createRuntimeDocumentFixture(
   if (options.offscreenCanvas) context.OffscreenCanvasRenderingContext2D = OffscreenCanvasContext;
   vm.createContext(context);
   return {
+    apply: async () => {
+      Object.defineProperty(context, "__rionStudioBrowserFontsInjectedPayloadV1", {
+        configurable: true,
+        value: await readPayload()
+      });
+      return vm.runInContext(runtimeSource, context);
+    },
     activateDocumentElement: () => {
       currentDocumentElement = documentElement;
       for (const listener of documentListeners.get("readystatechange") ?? []) listener();
@@ -330,12 +338,12 @@ function createRuntimeDocumentFixture(
 
 describe("browser font document-start runtime", () => {
   it.each(["macos", "windows"] as const)("preserves UI monospace with a Canvas fallback on %s", async (platform) => {
-    const invoke = vi.fn(async () => ({
+    const readPayload = vi.fn(async () => ({
       settings: { mode: "custom", slots: { latin: { source: "system", family: "ui-monospace" } } },
       faces: []
     }));
-    const fixture = createRuntimeDocumentFixture(invoke, class UnusedFontFace {}, { canvas: true, platform });
-    vm.runInContext(runtimeSource, fixture.context);
+    const fixture = createRuntimeDocumentFixture(readPayload, class UnusedFontFace {}, { canvas: true, platform });
+    void fixture.apply();
     await vi.waitFor(() => expect(fixture.styles).toHaveLength(1));
     const canvas = fixture.createCanvasContext();
     canvas.font = "16px sans-serif";
@@ -344,16 +352,13 @@ describe("browser font document-start runtime", () => {
     expect(canvas.calls.at(-1)?.font).toContain("ui-monospace,monospace,sans-serif");
   });
 
-it("consumes one-shot Chromium payloads without exposing or calling the Tauri bridge", async () => {
+it("consumes one-shot Chromium payloads without exposing them to the page", async () => {
     class LoadedFontFace {
       async load(): Promise<this> {
         return this;
       }
     }
-    const invoke = vi.fn(async () => {
-      throw new Error("the injected runtime must not call Tauri");
-    });
-    const fixture = createRuntimeDocumentFixture(invoke, LoadedFontFace, {
+    const fixture = createRuntimeDocumentFixture(vi.fn(), LoadedFontFace, {
       platform: "macos"
     });
     Object.defineProperty(
@@ -385,7 +390,6 @@ it("consumes one-shot Chromium payloads without exposing or calling the Tauri br
       status: "applied",
       styleInstalled: true
     });
-    expect(invoke).not.toHaveBeenCalled();
     expect("__rionStudioBrowserFontsInjectedPayloadV1" in fixture.context).toBe(false);
     expect(fixture.styles).toHaveLength(1);
     const runtimeDescriptor = Object.getOwnPropertyDescriptor(
@@ -427,7 +431,6 @@ it("consumes one-shot Chromium payloads without exposing or calling the Tauri br
       styleInstalled: false
     });
     expect(fixture.styles).toHaveLength(0);
-    expect(invoke).not.toHaveBeenCalled();
   });
 
 it.each([
@@ -455,7 +458,7 @@ it.each([
         { canvas: true, platform }
       );
 
-      vm.runInContext(runtimeSource, fixture.context);
+      void fixture.apply();
       await vi.waitFor(() => expect(fixture.styles).toHaveLength(1));
       const canvas = fixture.createCanvasContext();
       canvas.fillText("platform text");
@@ -477,7 +480,7 @@ it("loads cached faces and routes numbers, Latin, CJK, monospace, and math separ
         return this;
       }
     }
-    const invoke = vi.fn(async () => ({
+    const readPayload = vi.fn(async () => ({
       settings: {
         mode: "custom",
         cjkVariant: "tc",
@@ -501,12 +504,11 @@ it("loads cached faces and routes numbers, Latin, CJK, monospace, and math separ
         }
       ]
     }));
-    const fixture = createRuntimeDocumentFixture(invoke, LoadedFontFace, { platform: "macos" });
+    const fixture = createRuntimeDocumentFixture(readPayload, LoadedFontFace, { platform: "macos" });
 
-    vm.runInContext(runtimeSource, fixture.context);
+    void fixture.apply();
     await vi.waitFor(() => expect(fixture.styles).toHaveLength(1));
 
-    expect(invoke).toHaveBeenCalledWith("rion_browser_font_payload");
     expect(fixture.addedFaces).toHaveLength(3);
     expect(fixture.styles[0].textContent).toContain("Rion Studio numeric inter");
     expect(fixture.styles[0].textContent).toContain("Rion Studio latin inter");
@@ -538,7 +540,7 @@ it("does not attach a stale face after a newer refresh wins", async () => {
         return this;
       }
     }
-    const invoke = vi
+    const readPayload = vi
       .fn()
       .mockResolvedValueOnce({
         settings: {
@@ -558,16 +560,16 @@ it("does not attach a stale face after a newer refresh wins", async () => {
         },
         faces: []
       });
-    const fixture = createRuntimeDocumentFixture(invoke, DeferredFontFace, { platform: "macos" });
+    const fixture = createRuntimeDocumentFixture(readPayload, DeferredFontFace, { platform: "macos" });
 
-    vm.runInContext(runtimeSource, fixture.context);
+    void fixture.apply();
     await loadStarted;
-    await fixture.context.__rionStudioBrowserFonts?.refresh();
+    await fixture.apply();
     resolveLoad?.();
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(readPayload).toHaveBeenCalledTimes(2);
     expect(fixture.addedFaces).toHaveLength(0);
     expect(fixture.styles).toHaveLength(0);
   });
@@ -664,7 +666,7 @@ it("routes Canvas 2D text while preserving font shorthand, page fallbacks, and c
         return this;
       }
     }
-    const invoke = vi.fn(async () => ({
+    const readPayload = vi.fn(async () => ({
       settings: {
         mode: "custom",
         cjkVariant: "tc",
@@ -679,12 +681,12 @@ it("routes Canvas 2D text while preserving font shorthand, page fallbacks, and c
       },
       faces: []
     }));
-    const fixture = createRuntimeDocumentFixture(invoke, LoadedFontFace, {
+    const fixture = createRuntimeDocumentFixture(readPayload, LoadedFontFace, {
       canvas: true,
       platform: "windows"
     });
 
-    vm.runInContext(runtimeSource, fixture.context);
+    void fixture.apply();
     await vi.waitFor(() => expect(fixture.styles).toHaveLength(1));
 
     const canvas = fixture.createCanvasContext();
@@ -752,7 +754,7 @@ it("skips native font rewrites when a game repeats the same font every frame", a
         return this;
       }
     }
-    const invoke = vi
+    const readPayload = vi
       .fn()
       .mockResolvedValueOnce({
         settings: {
@@ -772,12 +774,12 @@ it("skips native font rewrites when a game repeats the same font every frame", a
         },
         faces: []
       });
-    const fixture = createRuntimeDocumentFixture(invoke, LoadedFontFace, {
+    const fixture = createRuntimeDocumentFixture(readPayload, LoadedFontFace, {
       canvas: true,
       platform: "windows"
     });
 
-    vm.runInContext(runtimeSource, fixture.context);
+    void fixture.apply();
     await vi.waitFor(() => expect(fixture.styles).toHaveLength(1));
     const canvas = fixture.createCanvasContext();
     const requestedFont = '16px "Game UI", sans-serif';
@@ -793,7 +795,7 @@ it("skips native font rewrites when a game repeats the same font every frame", a
     expect(canvas.calls).toHaveLength(120);
     expect(canvas.calls.at(-1)?.font).toContain("system-ui");
 
-    await fixture.context.__rionStudioBrowserFonts?.refresh();
+    await fixture.apply();
     canvas.font = requestedFont;
     expect(canvas.fontSetCount).toBeGreaterThan(firstSetCount);
     canvas.fillText("refreshed");
@@ -831,17 +833,17 @@ it("applies refreshes on the next Canvas draw without reloading or hiding the pa
             ]
           : []
     });
-    const invoke = vi
+    const readPayload = vi
       .fn()
       .mockResolvedValueOnce(payload("inter", "custom", true))
       .mockResolvedValueOnce(payload("roboto", "custom", true))
       .mockResolvedValueOnce(payload("unused", "default", false));
-    const fixture = createRuntimeDocumentFixture(invoke, LoadedFontFace, {
+    const fixture = createRuntimeDocumentFixture(readPayload, LoadedFontFace, {
       canvas: true,
       platform: "windows"
     });
 
-    vm.runInContext(runtimeSource, fixture.context);
+    void fixture.apply();
     await vi.waitFor(() => expect(fixture.styles).toHaveLength(1));
     const canvas = fixture.createCanvasContext();
     canvas.font = '16px "Game UI", sans-serif';
@@ -850,13 +852,13 @@ it("applies refreshes on the next Canvas draw without reloading or hiding the pa
     expect(canvas.calls.at(-1)?.fontKerning).toBe("normal");
     expect(canvas.calls.at(-1)?.textRendering).toBe("optimizeLegibility");
 
-    await fixture.context.__rionStudioBrowserFonts?.refresh();
+    await fixture.apply();
     expect(canvas.font).toBe('16px "Game UI", sans-serif');
     canvas.fillText("second");
     expect(canvas.calls.at(-1)?.font).toContain('"Rion Studio latin roboto"');
     expect(canvas.calls.at(-1)?.font).not.toContain('"Rion Studio latin inter"');
 
-    await fixture.context.__rionStudioBrowserFonts?.refresh();
+    await fixture.apply();
     canvas.fillText("default");
     expect(canvas.calls.at(-1)?.font).toBe('16px "Game UI", sans-serif');
     expect(canvas.calls.at(-1)?.fontKerning).toBe("auto");
@@ -871,7 +873,7 @@ it("toggles font replacement and text quality independently on the next Canvas o
         return this;
       }
     }
-    const invoke = vi
+    const readPayload = vi
       .fn()
       .mockResolvedValueOnce({
         settings: {
@@ -900,12 +902,12 @@ it("toggles font replacement and text quality independently on the next Canvas o
         },
         faces: []
       });
-    const fixture = createRuntimeDocumentFixture(invoke, LoadedFontFace, {
+    const fixture = createRuntimeDocumentFixture(readPayload, LoadedFontFace, {
       canvas: true,
       platform: "windows"
     });
 
-    vm.runInContext(runtimeSource, fixture.context);
+    void fixture.apply();
     await vi.waitFor(() => expect(fixture.styles).toHaveLength(1));
     expect(fixture.styles[0].textContent).toContain("font-family:");
     expect(fixture.styles[0].textContent).not.toContain("font-kerning:");
@@ -919,7 +921,7 @@ it("toggles font replacement and text quality independently on the next Canvas o
     expect(canvas.calls.at(-1)?.fontKerning).toBe("none");
     expect(canvas.calls.at(-1)?.textRendering).toBe("optimizeSpeed");
 
-    await fixture.context.__rionStudioBrowserFonts?.refresh();
+    await fixture.apply();
     expect(fixture.styles).toHaveLength(1);
     expect(fixture.styles[0].textContent).not.toContain("font-family:");
     expect(fixture.styles[0].textContent).toContain("font-kerning:normal!important");
@@ -930,7 +932,7 @@ it("toggles font replacement and text quality independently on the next Canvas o
     expect(canvas.fontKerning).toBe("none");
     expect(canvas.textRendering).toBe("optimizeSpeed");
 
-    await fixture.context.__rionStudioBrowserFonts?.refresh();
+    await fixture.apply();
     expect(fixture.styles).toHaveLength(0);
     canvas.strokeText("native");
     expect(canvas.calls.at(-1)?.font).toBe('16px "Game UI", sans-serif');

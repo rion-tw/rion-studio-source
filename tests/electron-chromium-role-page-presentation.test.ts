@@ -13,7 +13,7 @@ import { createElectronRolePagePresentation } from "../src/electron/main/electro
 import { rememberedLaunchGeometry } from "../src/electron/main/chromiumRuntimeLaunchMemory";
 import { fitMainWindowMemory, trackMainWindowMemory } from "../src/electron/main/electronMainWindowMemory";
 import type { ChromiumRuntimeExecutorSnapshot } from "../src/electron/main/chromiumRuntimeSnapshot";
-import { assembleRuntimeIndicatorScript, installChromiumRolePagePresentation } from
+import { assembleZoomIndicatorScript, installChromiumRolePagePresentation } from
   "../src/electron/preload/installChromiumRolePagePresentation";
 
 function snapshot(): ChromiumRuntimeExecutorSnapshot {
@@ -189,7 +189,7 @@ describe("Chromium role page preload", () => {
     expect(worldId).toBe(1004);
     expect(scripts[0]!.code).toContain("__rionStudioZoomIndicator?.(\"125%\")");
     expect(scripts[0]!.code).not.toContain("__RION_STUDIO_RUNTIME_INDICATOR_CSS__");
-    expect(() => new Function(assembleRuntimeIndicatorScript({ type: "resizeIndicatorHide" }))).not.toThrow();
+    expect(() => new Function(assembleZoomIndicatorScript("125%"))).not.toThrow();
   });
 });
 
@@ -233,6 +233,18 @@ describe("window memory geometry", () => {
       .toEqual({ x: 40, y: 50, width: 1200, height: 800 });
     expect(fitMainWindowMemory({ bounds: { x: 4000, y: 50, width: 1200, height: 800 }, maximized: false }, areas, minimum))
       .toBeNull();
+  });
+
+  it("restores a spanning main window onto the display that showed most of it", () => {
+    const areas = [
+      { x: 0, y: 0, width: 1920, height: 1040 },
+      { x: 1920, y: 0, width: 1920, height: 1040 }
+    ];
+    const memory = { bounds: { x: 1780, y: 80, width: 1440, height: 900 }, maximized: false };
+    expect(fitMainWindowMemory(memory, areas, { width: 960, height: 640 }))
+      .toEqual({ x: 1920, y: 80, width: 1440, height: 900 });
+    expect(fitMainWindowMemory(memory, [...areas].reverse(), { width: 960, height: 640 }))
+      .toEqual({ x: 1920, y: 80, width: 1440, height: 900 });
   });
 
   it("records only completed native frame changes outside full screen", () => {

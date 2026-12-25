@@ -264,7 +264,7 @@ fn ensure_unique_game_window_name(
     Ok(())
 }
 
-fn normalize_game_window(mut window: StateGameWindowRecord) -> CoreResult<StateGameWindowRecord> {
+pub(crate) fn normalize_game_window(mut window: StateGameWindowRecord) -> CoreResult<StateGameWindowRecord> {
     window.id = Uuid::parse_str(window.id.trim())
         .map_err(|_| domain("GAME_WINDOW_ID_INVALID", "Game window id is invalid."))?
         .to_string();
@@ -931,7 +931,7 @@ pub fn clear_macro_role(macros: &mut [StateMacroRecord], role_id: &str) -> Vec<u
     changed_indexes
 }
 
-fn normalize_workspace_template(value: Option<&str>) -> CoreResult<String> {
+pub(crate) fn normalize_workspace_template(value: Option<&str>) -> CoreResult<String> {
     let value = value.unwrap_or("two_columns");
     if matches!(
         value,

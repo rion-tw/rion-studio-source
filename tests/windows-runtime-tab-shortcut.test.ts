@@ -6,7 +6,7 @@ function harness() {
     topologyRevision: 9, activeTabId: "b", tabIds: ["a", "c", "hidden", "b"], visible: true, focused: true };
   const logical = { windowId: "window", windowGeneration: 3, revision: 9, activeTabId: "b",
     tabs: [{ id: "a", hidden: false }, { id: "c", hidden: false }, { id: "hidden", hidden: true }, { id: "b", hidden: false }] };
-  const invoke = vi.fn(async (command: { type: string }) => command.type === "appSnapshot"
+  const invoke = vi.fn(async (command: { type: string }) => command.type === "runtimeTopologySnapshot"
     ? { logicalWindows: [logical] } : { status: "applied" });
   const focusedWindow = { id: 7, isDestroyed: () => false };
   const run = (direction: "next" | "previous" = "next") => executeWindowsRuntimeTabShortcut({

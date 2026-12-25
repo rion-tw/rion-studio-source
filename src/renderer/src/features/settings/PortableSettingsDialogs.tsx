@@ -5,11 +5,13 @@ import { type JSX } from "react";
 
 import { updateErrorReasonKey } from "../../app/errorUtils";
 
+import { ModalDialog } from "../../components/ModalDialog";
+
 import { Button } from "../../components/ui/button";
 
 import { Checkbox } from "../../components/ui/checkbox";
 
-import { StatusCallout, Surface } from "../../components/ui/patterns";
+import { StatusCallout } from "../../components/ui/patterns";
 
 import { type TranslationKey, type Translator } from "../../i18n";
 
@@ -43,39 +45,11 @@ export function PortableExportDialog({
   onConfirm
 }: PortableExportDialogProps): JSX.Element {
   return (
-    <div className="app-modal-backdrop app-no-drag fixed inset-0 z-[var(--layer-modal)] grid place-items-center p-5">
-      <Surface
-        className="flex max-h-[calc(100vh-2.5rem)] w-full max-w-[560px] flex-col overflow-hidden"
-        radius="lg"
-        variant="modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="portable-export-title"
-      >
-        <div className="glass-divider border-b px-5 py-4">
-          <h2 id="portable-export-title" className="text-heading font-semibold text-foreground">
-            {t("settings.exportSelectionTitle")}
-          </h2>
-          <p className="mt-1 text-control text-muted-foreground">
-            {t("settings.exportSelectionDescription")}
-          </p>
-        </div>
-
-        <div className="grid gap-4 overflow-y-auto px-5 py-4">
-          <PortableDataSelectionControls
-            availability={availability}
-            counts={counts}
-            disabled={isBusy}
-            selection={selection}
-            t={t}
-            onChange={onChange}
-          />
-          <p className="rounded-sm border border-border/40 bg-background/25 px-3 py-2 text-caption text-muted-foreground">
-            {t("settings.portableSafetyNotice")}
-          </p>
-        </div>
-
-        <div className="glass-divider flex justify-end gap-2 border-t px-5 py-4">
+    <ModalDialog
+      title={t("settings.exportSelectionTitle")}
+      description={t("settings.exportSelectionDescription")}
+      actions={(
+        <>
           <Button type="button" variant="outline" disabled={isBusy} onClick={onCancel}>
             {t("settings.importCancel")}
           </Button>
@@ -87,9 +61,22 @@ export function PortableExportDialog({
             <FileJson size={14} />
             {t("settings.exportJson")}
           </Button>
-        </div>
-      </Surface>
-    </div>
+        </>
+      )}
+      onClose={isBusy ? undefined : onCancel}
+    >
+      <PortableDataSelectionControls
+        availability={availability}
+        counts={counts}
+        disabled={isBusy}
+        selection={selection}
+        t={t}
+        onChange={onChange}
+      />
+      <p className="rounded-sm border border-border/40 bg-background/25 px-3 py-2 text-caption text-muted-foreground">
+        {t("settings.portableSafetyNotice")}
+      </p>
+    </ModalDialog>
   );
 }
 
@@ -141,111 +128,11 @@ export function PortableImportDialog({
   }
 
   return (
-    <div className="app-modal-backdrop app-no-drag fixed inset-0 z-[var(--layer-modal)] grid place-items-center p-5">
-      <Surface
-        className="flex max-h-[calc(100vh-2.5rem)] w-full max-w-[560px] flex-col overflow-hidden"
-        radius="lg"
-        variant="modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="portable-import-title"
-      >
-        <div className="glass-divider border-b px-5 py-4">
-          <h2 id="portable-import-title" className="text-heading font-semibold text-foreground">
-            {t("settings.importPreview")}
-          </h2>
-          <p className="mt-1 text-control text-muted-foreground">{t("settings.importPreviewDescription")}</p>
-        </div>
-
-        <div className="grid gap-4 overflow-y-auto px-5 py-4">
-          <PortableDataSelectionControls
-            availability={availability}
-            counts={preview}
-            disabled={isBusy}
-            selection={selection}
-            t={t}
-            onChange={onChange}
-          />
-
-          <PortableImportOperationsSummary
-            operations={preview.operations}
-            selection={selection}
-            t={t}
-          />
-
-          {selection.macros && preview.conflicts.length > 0 ? (
-            <StatusCallout className="grid gap-3 px-3 py-3" tone="warning">
-              <div>
-                <p className="text-control font-semibold text-foreground">{t("settings.importConflictsTitle")}</p>
-                <p className="text-caption text-muted-foreground">
-                  {t("settings.importConflictsDescription")}
-                </p>
-              </div>
-              {preview.conflicts.map((conflict) => {
-                const resolution = resolutions.find((item) => item.conflictId === conflict.id);
-                const value = resolution?.action === "update"
-                  ? `update:${resolution.targetMacroId}`
-                  : resolution?.action ?? "";
-                return (
-                  <label key={conflict.id} className="grid gap-1.5">
-                    <span className="text-control font-semibold text-foreground">
-                      {conflict.name} · {conflict.roleNames.join(", ")}
-                    </span>
-                    <select
-                      className="h-[var(--control-height)] rounded-sm border border-border/50 bg-background px-2 text-control text-foreground"
-                      disabled={isBusy}
-                      value={value}
-                      onChange={(event) => updateConflictResolution(conflict.id, event.target.value)}
-                    >
-                      <option value="">{t("settings.importConflictChoose")}</option>
-                      {conflict.candidates.map((candidate) => (
-                        <option key={candidate.id} value={`update:${candidate.id}`}>
-                          {t("settings.importConflictOverwrite")
-                            .replace("{name}", () => candidate.name)
-                            .replace("{steps}", String(candidate.stepCount))
-                            .replace("{date}", new Date(candidate.updatedAt).toLocaleString())}
-                        </option>
-                      ))}
-                      <option value="copy">{t("settings.importConflictCopy")}</option>
-                      <option value="skip">{t("settings.importConflictSkip")}</option>
-                    </select>
-                  </label>
-                );
-              })}
-            </StatusCallout>
-          ) : null}
-
-          <div className="min-w-0 rounded-sm border border-border/40 bg-background/25 px-3 py-2">
-            <p className="truncate text-caption font-medium text-muted-foreground">{preview.filePath}</p>
-            <p className="mt-1 text-caption text-muted-foreground">
-              {formatPortableSource(preview, t)}
-            </p>
-          </div>
-
-          {selectedWarnings.length > 0 ? (
-            <div className="grid gap-2">
-              <p className="text-control font-semibold text-foreground">
-                {t("settings.importWarnings").replace("{count}", String(selectedWarnings.length))}
-              </p>
-              <ul className="app-scroll-region max-h-36 space-y-1 overflow-auto text-control text-muted-foreground">
-                {selectedWarnings.map((warning, index) => (
-                  // Core repeats code + itemName (one per same-named tab or role), so
-                  // the position keeps sibling keys unique; the rows hold no state.
-                  <li key={`${index}-${warning.code}-${warning.itemName ?? ""}`}>
-                    {formatPortableWarning(warning, t)}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : (
-            <p className="text-control text-muted-foreground">{t("settings.importNoWarnings")}</p>
-          )}
-          <p className="rounded-sm border border-border/40 bg-background/25 px-3 py-2 text-caption text-muted-foreground">
-            {t("settings.importMergeSafetyNotice")}
-          </p>
-        </div>
-
-        <div className="glass-divider flex justify-end gap-2 border-t px-5 py-4">
+    <ModalDialog
+      title={t("settings.importPreview")}
+      description={t("settings.importPreviewDescription")}
+      actions={(
+        <>
           <Button type="button" variant="outline" disabled={isBusy} onClick={onCancel}>
             {t("settings.importCancel")}
           </Button>
@@ -257,9 +144,96 @@ export function PortableImportDialog({
             <Upload size={14} />
             {t("settings.importConfirm")}
           </Button>
+        </>
+      )}
+      onClose={isBusy ? undefined : onCancel}
+    >
+      <PortableDataSelectionControls
+        availability={availability}
+        counts={preview}
+        disabled={isBusy}
+        selection={selection}
+        t={t}
+        onChange={onChange}
+      />
+
+      <PortableImportOperationsSummary
+        operations={preview.operations}
+        selection={selection}
+        t={t}
+      />
+
+      {selection.macros && preview.conflicts.length > 0 ? (
+        <StatusCallout className="grid gap-3 px-3 py-3" tone="warning">
+          <div>
+            <p className="text-control font-semibold text-foreground">{t("settings.importConflictsTitle")}</p>
+            <p className="text-caption text-muted-foreground">
+              {t("settings.importConflictsDescription")}
+            </p>
+          </div>
+          {preview.conflicts.map((conflict) => {
+            const resolution = resolutions.find((item) => item.conflictId === conflict.id);
+            const value = resolution?.action === "update"
+              ? `update:${resolution.targetMacroId}`
+              : resolution?.action ?? "";
+            return (
+              <label key={conflict.id} className="grid gap-1.5">
+                <span className="text-control font-semibold text-foreground">
+                  {conflict.name} · {conflict.roleNames.join(", ")}
+                </span>
+                <select
+                  className="h-[var(--control-height)] rounded-sm border border-border/50 bg-background px-2 text-control text-foreground"
+                  disabled={isBusy}
+                  value={value}
+                  onChange={(event) => updateConflictResolution(conflict.id, event.target.value)}
+                >
+                  <option value="">{t("settings.importConflictChoose")}</option>
+                  {conflict.candidates.map((candidate) => (
+                    <option key={candidate.id} value={`update:${candidate.id}`}>
+                      {t("settings.importConflictOverwrite")
+                        .replace("{name}", () => candidate.name)
+                        .replace("{steps}", String(candidate.stepCount))
+                        .replace("{date}", new Date(candidate.updatedAt).toLocaleString())}
+                    </option>
+                  ))}
+                  <option value="copy">{t("settings.importConflictCopy")}</option>
+                  <option value="skip">{t("settings.importConflictSkip")}</option>
+                </select>
+              </label>
+            );
+          })}
+        </StatusCallout>
+      ) : null}
+
+      <div className="min-w-0 rounded-sm border border-border/40 bg-background/25 px-3 py-2">
+        <p className="truncate text-caption font-medium text-muted-foreground">{preview.filePath}</p>
+        <p className="mt-1 text-caption text-muted-foreground">
+          {formatPortableSource(preview, t)}
+        </p>
+      </div>
+
+      {selectedWarnings.length > 0 ? (
+        <div className="grid gap-2">
+          <p className="text-control font-semibold text-foreground">
+            {t("settings.importWarnings").replace("{count}", String(selectedWarnings.length))}
+          </p>
+          <ul className="app-scroll-region max-h-36 space-y-1 overflow-auto text-control text-muted-foreground">
+            {selectedWarnings.map((warning, index) => (
+              // Core repeats code + itemName (one per same-named tab or role), so
+              // the position keeps sibling keys unique; the rows hold no state.
+              <li key={`${index}-${warning.code}-${warning.itemName ?? ""}`}>
+                {formatPortableWarning(warning, t)}
+              </li>
+            ))}
+          </ul>
         </div>
-      </Surface>
-    </div>
+      ) : (
+        <p className="text-control text-muted-foreground">{t("settings.importNoWarnings")}</p>
+      )}
+      <p className="rounded-sm border border-border/40 bg-background/25 px-3 py-2 text-caption text-muted-foreground">
+        {t("settings.importMergeSafetyNotice")}
+      </p>
+    </ModalDialog>
   );
 }
 

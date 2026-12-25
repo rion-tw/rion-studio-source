@@ -109,6 +109,30 @@ describe("AI context router", () => {
     expect(report.platforms.required).toEqual(expect.arrayContaining(["linux", "macos", "windows"]));
   });
 
+  it.each([
+    ["third_party/electron-chrome-extensions/src/rion-preload.ts", "system-runtime-native"],
+    ["patches/electron/dnr-session-allocation.patch", "system-runtime-native"],
+    [".github/workflows/electron-production-terminal-promotion.yml", "updater-release"],
+    [".github/workflows/restore-public-latest.yml", "updater-release"],
+    ["scripts/electronProductionPublicationCli.mjs", "updater-release"],
+    ["build/icon.ico", "build-ci"],
+    ["vitest.native-integration.config.mjs", "build-ci"],
+    ["electron-builder.ecs-prototype.config.mjs", "build-ci"]
+  ])("routes shipped and release-critical source %s to %s", async (path, area) => {
+    const report = await analyzeContext({
+      root: repositoryRoot, paths: [path], changeKind: "internal-only", hostPlatform: "darwin"
+    });
+    expect(report.areas.map(({ id }) => id)).toContain(area);
+  });
+
+  it("rejects an unclassified path in every directory that holds shipped source", async () => {
+    const contextMap = { ...await loadContextMap(repositoryRoot), areas: [] };
+    for (const path of ["build/icon.ico", "patches/electron/README.md", "third_party/new/index.ts"]) {
+      await expect(analyzeContext({ root: repositoryRoot, contextMap, paths: [path] }), path)
+        .rejects.toThrow(`unclassified repository path ${path}`);
+    }
+  });
+
   it.each(["darwin", "win32"] as const)("preserves mixed task gates on %s", async (hostPlatform) => {
     const report = await analyzeContext({
       root: repositoryRoot,

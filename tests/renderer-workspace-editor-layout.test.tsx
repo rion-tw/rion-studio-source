@@ -568,6 +568,55 @@ describe("workspace editor role picker layout", () => {
     expect(frames.size).toBe(0);
   });
 
+  it("moves a focused divider with the arrow keys and stops at the smallest slot size", async () => {
+    const { container, onSave } = renderSavedWorkspace();
+    const user = userEvent.setup();
+    const resizeHandle = screen.getByRole("button", { name: "Resize column divider 1" });
+    const firstSlotWidth = (): number => Number.parseFloat(
+      container.querySelector<HTMLElement>("[data-workspace-slot-index='0']")?.parentElement?.style.width ?? ""
+    );
+
+    resizeHandle.focus();
+    await user.keyboard("{ArrowRight}{ArrowRight}{ArrowLeft}{ArrowUp}");
+    expect(firstSlotWidth()).toBeCloseTo(51);
+    expect(document.activeElement).toBe(resizeHandle);
+
+    await user.keyboard("{ArrowLeft>60/}");
+    expect(firstSlotWidth()).toBeCloseTo(20);
+
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+    expect(onSave.mock.calls[0][0].slots.map((slot: LaunchWorkspace["slots"][number]) => slot.rect.width))
+      .toEqual([expect.closeTo(0.2), expect.closeTo(0.8)]);
+  });
+
+  it("locks the dividers while the workspace is being saved", () => {
+    const { container } = renderSavedWorkspace({ isSaving: true });
+    const preview = container.querySelector<HTMLElement>("[data-workspace-layout-preview]");
+    const resizeHandle = screen.getByRole<HTMLButtonElement>("button", { name: "Resize column divider 1" });
+    if (!preview) throw new Error("Expected workspace preview.");
+    setBounds(preview, 0, 0, 1000, 500);
+
+    expect(resizeHandle.disabled).toBe(true);
+    fireEvent.pointerDown(resizeHandle, { button: 0, clientX: 500, clientY: 250, pointerId: 7 });
+    fireEvent.pointerMove(window, { clientX: 700, clientY: 250, pointerId: 7 });
+    fireEvent.pointerUp(window, { clientX: 700, clientY: 250, pointerId: 7 });
+    expect(container.querySelector<HTMLElement>("[data-workspace-slot-index='0']")?.parentElement?.style.width)
+      .toBe("50%");
+  });
+
+  it("saves the slot of a role that was deleted meanwhile as the empty slot it shows", async () => {
+    const { container, onSave } = renderSavedWorkspace({ roles: [role(1)] });
+    expect(container.querySelector("[data-workspace-slot-index='1']")?.textContent).toBe("Slot 2Empty");
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+    expect(onSave.mock.calls[0][0].slots).toEqual([
+      workspace().slots[0],
+      { id: "slot-2", rect: workspace().slots[1].rect }
+    ]);
+  });
+
   it("shows content-aware help and keeps an empty workspace saveable", async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     const router = createMemoryRouter(
@@ -616,6 +665,32 @@ describe("workspace editor role picker layout", () => {
 });
 
 const t: Translator = (key) => en[key];
+
+function renderSavedWorkspace({ isSaving = false, roles = [role(1), role(2)] } = {}) {
+  const onSave = vi.fn().mockResolvedValue(undefined);
+  const router = createMemoryRouter([
+    {
+      path: "/workspaces/:id/edit",
+      element: (
+        <WorkspaceEditorRoute
+          games={[game()]}
+          isSaving={isSaving}
+          roles={roles}
+          statusByRole={new Map()}
+          t={t}
+          workspaces={[workspace()]}
+          onSave={onSave}
+        />
+      )
+    }
+  ], { initialEntries: ["/workspaces/workspace-1/edit"] });
+  const { container } = render(
+    <ConfirmationProvider>
+      <RouterProvider router={router} />
+    </ConfirmationProvider>
+  );
+  return { container, onSave };
+}
 
 function game(): Game {
   return {

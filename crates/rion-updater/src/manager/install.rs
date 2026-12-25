@@ -96,8 +96,7 @@ impl ChromiumUpdateManager {
                 None,
                 Some(false),
             ) {
-                state.prepare_in_flight = false;
-                self.completion.notify_all();
+                let _ = self.record_prepare_failure_locked(&mut state, error.code());
                 return Err(error);
             }
             request
@@ -145,14 +144,28 @@ impl ChromiumUpdateManager {
         {
             return Err(UpdateManagerError::InvalidInstallAttempt);
         }
-        let attempt = self.transition_install_locked(
+        match self.transition_install_locked(
             &mut state,
             InstallPhase::Draining,
             "draining",
             None,
             Some(false),
-        )?;
-        Ok(InstallDrainReceipt { attempt })
+        ) {
+            Ok(attempt) => Ok(InstallDrainReceipt { attempt }),
+            Err(error) => {
+                // Nothing drained, but the replacement may already be applied.
+                // Withdraw its evidence before releasing the lock so no other
+                // caller can start draining while the backup is restored.
+                state.prepare_evidence = None;
+                drop(state);
+                let code = match self.installer.rollback(attempt_id) {
+                    Ok(()) => error.code(),
+                    Err(_) => "UPDATE_INSTALL_ROLLBACK_FAILED",
+                };
+                let _ = self.finish_prepare_failure(attempt_id, code);
+                Err(error)
+            }
+        }
     }
 
     pub fn fail_install_after_drain(
@@ -298,10 +311,19 @@ impl ChromiumUpdateManager {
             .lock()
             .map_err(|_| UpdateManagerError::StateUnavailable)?;
         matching_attempt(&state, attempt_id)?;
+        self.record_prepare_failure_locked(&mut state, failure_code)
+    }
+
+    fn record_prepare_failure_locked(
+        &self,
+        state: &mut ManagerState,
+        failure_code: &'static str,
+    ) -> Result<(), UpdateManagerError> {
         state.prepare_in_flight = false;
+        state.prepare_evidence = None;
         state.prepare_failure_code = Some(failure_code);
         let result = self.transition_install_locked(
-            &mut state,
+            state,
             InstallPhase::FailedBeforeDrain,
             "install_failed",
             Some(failure_code),
@@ -365,26 +387,20 @@ fn matching_attempt(
 
 fn wait_for_prepare_completion<'a>(
     manager: &ChromiumUpdateManager,
-    mut state: MutexGuard<'a, ManagerState>,
+    state: MutexGuard<'a, ManagerState>,
 ) -> Result<MutexGuard<'a, ManagerState>, UpdateManagerError> {
-    while state.prepare_in_flight {
-        state = manager
-            .completion
-            .wait(state)
-            .map_err(|_| UpdateManagerError::StateUnavailable)?;
-    }
-    Ok(state)
+    manager
+        .completion
+        .wait_while(state, |state| state.prepare_in_flight)
+        .map_err(|_| UpdateManagerError::StateUnavailable)
 }
 
 fn wait_for_handoff_completion<'a>(
     manager: &ChromiumUpdateManager,
-    mut state: MutexGuard<'a, ManagerState>,
+    state: MutexGuard<'a, ManagerState>,
 ) -> Result<MutexGuard<'a, ManagerState>, UpdateManagerError> {
-    while state.handoff_in_flight {
-        state = manager
-            .completion
-            .wait(state)
-            .map_err(|_| UpdateManagerError::StateUnavailable)?;
-    }
-    Ok(state)
+    manager
+        .completion
+        .wait_while(state, |state| state.handoff_in_flight)
+        .map_err(|_| UpdateManagerError::StateUnavailable)
 }

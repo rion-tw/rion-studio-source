@@ -29,7 +29,7 @@ function harness(single = false) {
     commands.push(command);
     switch (command.type) {
       case "embeddedWindowsShow": return {};
-      case "appSnapshot": return { logicalWindows: windows };
+      case "runtimeTopologySnapshot": return { logicalWindows: windows };
       case "runtimeTabDrag":
         if (command.event.floatingWindowId) floating = command.event.floatingWindowId;
         return { sessionId: command.event.sessionId, sequence: command.event.sequence,
@@ -124,6 +124,18 @@ describe("Core-admitted live tab tearout", () => {
     h.sample("cancel"); release(); await h.controller.settle();
     expect(h.commands.some(c => c.type === "embeddedTabMove")).toBe(false);
     expect(h.windows.some(w => w.windowId === "floating")).toBe(false);
+    expect(h.errors).toEqual([]);
+  });
+  it("reads one Core snapshot for each motion of an already floating tab", async () => {
+    const h = harness(); h.start(); await h.controller.settle();
+    h.sample("move"); await h.controller.settle();
+    h.commands.length = 0;
+    h.sample("move", 500, 420); await h.controller.settle();
+    h.sample("move", 520, 440); await h.controller.settle();
+    expect(h.host("floating").position).toHaveBeenLastCalledWith("drag",
+      expect.objectContaining({ x: 420, y: 420 }), true);
+    expect(h.commands.filter(c => c.type === "runtimeTopologySnapshot")).toHaveLength(2);
+    expect(h.commands.some(c => c.type === "embeddedTabMove")).toBe(false);
     expect(h.errors).toEqual([]);
   });
   it("coalesces motion but preserves the terminal sample and ignores late callbacks", async () => {

@@ -35,7 +35,7 @@ import { formatWorkspaceResizeRatio, snapWorkspaceResizePosition } from "../../.
 
 import { workspaceTemplateIcons, workspaceTemplateLabelKeys } from "./workspaceConstants";
 
-import { applyWorkspaceSplits, applyWorkspaceTemplate, assignRoleToWorkspaceSlot, assignWebToWorkspaceSlot, createWorkspaceSlotBackground, getWorkspaceResizeAffectedSlotIndexes, getWorkspaceSplitRange, getWorkspaceSplits, mergeWorkspaceRuntimeOverrides, swapWorkspaceSlotRoles, type WorkspaceSplitAxis } from "./workspaceLayoutUtils";
+import { applyWorkspaceSplits, applyWorkspaceTemplate, assignRoleToWorkspaceSlot, assignWebToWorkspaceSlot, clearMissingWorkspaceRoles, createWorkspaceSlotBackground, getWorkspaceResizeAffectedSlotIndexes, getWorkspaceSplitRange, getWorkspaceSplits, mergeWorkspaceRuntimeOverrides, swapWorkspaceSlotRoles, type WorkspaceSplitAxis } from "./workspaceLayoutUtils";
 
 import { WorkspaceHelpSection, WorkspaceResizeHandles, WorkspaceSlotDropZone } from "./WorkspaceLayoutControls";
 
@@ -140,7 +140,7 @@ function WorkspaceEditor({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    const savedWorkspace = await onSave(form);
+    const savedWorkspace = await onSave({ ...form, slots: clearMissingWorkspaceRoles(form.slots, roles) });
     if (savedWorkspace) {
       allowNavigation();
       navigate("/workspaces", { replace: true });
@@ -202,6 +202,8 @@ export interface WorkspaceActiveResize {
   axis: WorkspaceSplitAxis;
   splitIndex: number;
 }
+
+const KEYBOARD_RESIZE_STEP = 0.01;
 
 type WorkspacePointerDragPayload =
   | { type: "role"; roleId: string }
@@ -328,12 +330,23 @@ function WorkspaceLayoutFormEditor({
     ));
   }
 
+  function nudgeSplit(axis: WorkspaceSplitAxis, splitIndex: number, direction: -1 | 1): void {
+    const splits = getWorkspaceSplits(form.template, slots);
+    const { max, min } = getWorkspaceSplitRange(form.template, splits, axis, splitIndex);
+    const position = Math.min(max, Math.max(min, splits[axis][splitIndex] + direction * KEYBOARD_RESIZE_STEP));
+    if (position === splits[axis][splitIndex]) {
+      return;
+    }
+    splits[axis][splitIndex] = position;
+    updateSlots(applyWorkspaceSplits(form.template, slots, splits));
+  }
+
   function startResize(
     event: ReactPointerEvent<HTMLButtonElement>,
     axis: WorkspaceSplitAxis,
     splitIndex: number
   ): void {
-    if (!previewRef.current) {
+    if (isSaving || !previewRef.current) {
       return;
     }
 
@@ -577,9 +590,11 @@ function WorkspaceLayoutFormEditor({
 
             <WorkspaceResizeHandles
               activeResize={activeResize}
+              disabled={isSaving}
               template={form.template}
               slots={slots}
               t={t}
+              onNudge={nudgeSplit}
               onResizeStart={startResize}
             />
           </div>

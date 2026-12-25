@@ -43,14 +43,11 @@ impl AppCore {
             },
         ))?;
 
-        let result = self.apply_embedded_runtime_command_inner(EmbeddedRuntimeTransition {
-            commands: Vec::new(),
-            target: Some(target),
-            reveal_window_ids: vec![window_id.clone()],
-            focus_window_ids: vec![window_id.clone()],
-            focus_tab_id: None,
-            parent_operation_id: None,
-        });
+        let result = self.present_embedded_windows(
+            Some(target),
+            vec![window_id.clone()],
+            vec![window_id.clone()],
+        );
         if result.is_err() && initialized {
             let _ = self.apply_runtime_intent(crate::RuntimeIntent::RemoveWindow {
                 operation_id: format!("{context_operation_id}:remove-failed-register"),
@@ -61,23 +58,18 @@ impl AppCore {
     }
 
     fn show_embedded_windows(&self, window_id: Option<String>) -> CoreResult<Value> {
+        let _window_sequence = self.embedded_window_sequence.acquire()?;
+        let _runtime_sequence = self.embedded_runtime_sequence.acquire()?;
         let (window_ids, focus_window_ids) = match window_id {
             Some(window_id) => (vec![window_id.clone()], vec![window_id]),
-            None => (
-                self.embedded_runtime_window_projections()?
-                    .into_iter()
-                    .map(|window| window.window_id)
-                    .collect(),
-                Vec::new(),
-            ),
+            None => {
+                let windows = self.browser_runtime.snapshot()?.windows;
+                let mut window_ids = windows.into_keys().collect::<Vec<_>>();
+                window_ids.sort();
+                (window_ids, Vec::new())
+            }
         };
-        serde_json::to_value(self.apply_embedded_runtime_command(
-            Vec::new(),
-            None,
-            window_ids,
-            focus_window_ids,
-            None,
-        )?)
+        serde_json::to_value(self.present_embedded_windows(None, window_ids, focus_window_ids)?)
         .map_err(|error| CoreError::Internal(error.to_string()))
     }
 }

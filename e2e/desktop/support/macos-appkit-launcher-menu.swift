@@ -6,7 +6,7 @@ private struct Input: Decodable {
   let phase: String?
   let actionLabel: String
   let groupLabel: String
-  let launcherLabels: [String]
+  let launcherLabel: String
   let processId: Int32
   let windowId: String
 }
@@ -75,7 +75,7 @@ guard CommandLine.arguments.count == 2,
       let input = try? JSONDecoder().decode(Input.self, from: data),
       input.processId > 0, !input.windowId.isEmpty,
       !input.groupLabel.isEmpty, !input.actionLabel.isEmpty,
-      !input.launcherLabels.isEmpty else {
+      !input.launcherLabel.isEmpty else {
   fail("invalid AppKit launcher input")
 }
 
@@ -91,8 +91,8 @@ if input.phase != "select" {
     let identifier = text($0, kAXIdentifierAttribute as CFString)
     let label = text($0, kAXDescriptionAttribute as CFString)
     return text($0, kAXRoleAttribute as CFString) == "AXButton" &&
-      (identifier == "com.rionstudio.runtime.appkit-launcher.v1" ||
-        input.launcherLabels.contains(label))
+      identifier == "com.rionstudio.runtime.appkit-launcher.v1" &&
+      label == input.launcherLabel
   }
   guard buttons.count == 1, enabled(buttons[0]),
         let position = attribute(buttons[0], kAXPositionAttribute as CFString),

@@ -60,13 +60,17 @@ impl ChromeProfileImportRuntime {
         let source_fingerprints = profiles
             .iter()
             .map(|profile| {
-                rion_platform::chrome_profile_source_fingerprint(&path, &profile.directory_name)
-                    .map(|fingerprint| (profile.id.clone(), fingerprint))
-                    .map_err(|_| {
-                        domain("PROFILE_INVALID", "Chrome profile data could not be read.")
-                    })
+                // Running Chrome on Windows holds its cookie database without
+                // read sharing. An empty fingerprint matches no source, so the
+                // profile imports only after the released source is rebound.
+                let fingerprint = rion_platform::chrome_profile_source_fingerprint(
+                    &path,
+                    &profile.directory_name,
+                )
+                .unwrap_or_default();
+                (profile.id.clone(), fingerprint)
             })
-            .collect::<CoreResult<HashMap<_, _>>>()?;
+            .collect::<HashMap<_, _>>();
         let import_id = Uuid::new_v4().to_string();
         while self.pending.len() >= MAX_PENDING_IMPORTS {
             self.pending.pop_front();
@@ -97,7 +101,7 @@ impl ChromeProfileImportRuntime {
     /// Chrome rewrites Local State, its cookie database, and LocalStorage while
     /// quitting, so fingerprints taken while it ran can never match afterward.
     /// The import identity and profile list stay unchanged, which keeps the
-    /// user's selections; only profiles that were fingerprinted are rebound.
+    /// user's selections; only previewed profiles are rebound.
     pub fn rebind_released_source(
         &mut self,
         import_id: &str,
@@ -458,6 +462,39 @@ mod tests {
             runtime
                 .rebind_released_source("missing-import", HashMap::new())
                 .is_err_and(|error| error.code() == "IMPORT_NOT_FOUND")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_profile_locked_by_running_chrome_is_previewed_and_rebound_after_exit() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let source = tempdir().unwrap();
+        fs::create_dir_all(source.path().join("Default/Network")).unwrap();
+        fs::write(source.path().join("Local State"), "{}").unwrap();
+        let cookies = source.path().join("Default/Network/Cookies");
+        fs::write(&cookies, b"exclusively locked").unwrap();
+        fs::write(source.path().join("SingletonLock"), b"chrome-host-1").unwrap();
+        fs::set_permissions(&cookies, fs::Permissions::from_mode(0o000)).unwrap();
+
+        let mut runtime = ChromeProfileImportRuntime::default();
+        let preview = runtime.preview(source.path().to_str().unwrap()).unwrap();
+        assert!(preview.source_in_use);
+        assert_eq!(preview.profiles.len(), 1);
+        let previewed = runtime.get(&preview.import_id).unwrap();
+        let profile_id = &preview.profiles[0].id;
+        assert_eq!(previewed.source_fingerprints[profile_id], "");
+
+        fs::set_permissions(&cookies, fs::Permissions::from_mode(0o600)).unwrap();
+        fs::remove_file(source.path().join("SingletonLock")).unwrap();
+        let released = released_source_fingerprints(&previewed).unwrap();
+        runtime
+            .rebind_released_source(&preview.import_id, released)
+            .unwrap();
+        assert_eq!(
+            runtime.get(&preview.import_id).unwrap().source_fingerprints[profile_id],
+            rion_platform::chrome_profile_source_fingerprint(source.path(), "Default").unwrap()
         );
     }
 

@@ -529,6 +529,16 @@ fn app_snapshot_projects_state_statuses_and_logical_topology_in_one_envelope() {
     assert_eq!(first.browser_runtime.windows[0].tab_ids, ["tab-a"]);
     assert_eq!(first.browser_runtime.tabs[0].window_id, "window-a");
     assert_eq!(first.state.revision, first.state_revision);
+
+    // The lightweight read is the same projection, without the saved state.
+    let topology = core.invoke(CoreCommand::RuntimeTopologySnapshot).unwrap();
+    assert_eq!(
+        topology,
+        serde_json::json!({
+            "runtimeRevision": second.runtime_revision,
+            "logicalWindows": serde_json::to_value(&second.logical_windows).unwrap(),
+        })
+    );
     core.shutdown();
 }
 
@@ -537,25 +547,34 @@ fn app_snapshot_is_linearized_by_the_runtime_authority_barrier() {
     let (_directory, core) = core_for_platform("darwin");
     let barrier = core.runtime_authority_barrier();
     let write_guard = barrier.write().unwrap();
-    let snapshot_core = Arc::clone(&core);
-    let (finished, completion) = std::sync::mpsc::sync_channel(1);
-    let worker = std::thread::spawn(move || {
-        let result = snapshot_core.app_snapshot();
-        finished.send(result.is_ok()).unwrap();
+    let (finished, completion) = std::sync::mpsc::sync_channel(2);
+    let workers = [false, true].map(|topology_only| {
+        let snapshot_core = Arc::clone(&core);
+        let finished = finished.clone();
+        std::thread::spawn(move || {
+            let succeeded = if topology_only {
+                snapshot_core.runtime_topology_snapshot().is_ok()
+            } else {
+                snapshot_core.app_snapshot().is_ok()
+            };
+            finished.send(succeeded).unwrap();
+        })
     });
 
     assert!(
         completion
             .recv_timeout(std::time::Duration::from_millis(50))
             .is_err(),
-        "AppSnapshot must not cross an in-flight state/runtime commit"
+        "a snapshot must not cross an in-flight state/runtime commit"
     );
     drop(write_guard);
-    assert!(
-        completion
-            .recv_timeout(std::time::Duration::from_secs(2))
-            .unwrap()
-    );
-    worker.join().unwrap();
+    for worker in workers {
+        assert!(
+            completion
+                .recv_timeout(std::time::Duration::from_secs(2))
+                .unwrap()
+        );
+        worker.join().unwrap();
+    }
     core.shutdown();
 }

@@ -1480,6 +1480,21 @@ describe("Electron Chromium role-surface registry", () => {
     expect(subject.registry.activeCount).toBe(0);
   });
 
+  it("reports the sound of its exact contents until they are destroyed", async () => {
+    const subject = harness();
+    const onAudibleChange = vi.fn();
+    const creation = subject.registry.create(subject.input("role-1", { onAudibleChange }));
+    const contents = subject.views[0].webContents;
+    contents.emit("audio-state-changed", { audible: true });
+    contents.finish("https://game.test/launch");
+    await creation;
+    expect(onAudibleChange.mock.calls).toEqual([[true]]);
+    const close = subject.registry.closeRole("role-1", 1);
+    contents.destroy();
+    await close;
+    expect(onAudibleChange.mock.calls).toEqual([[true], [false]]);
+  });
+
   it("allows an exact close retry when the cookie flush fails", async () => {
     const flushCookies = vi.fn()
       .mockRejectedValueOnce(new Error("flush failed"))

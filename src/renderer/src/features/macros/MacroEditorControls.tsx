@@ -426,12 +426,13 @@ export function TimeUnitSelect({
 }
 
 interface ShortcutRecorderProps {
+  disabled: boolean;
   onChange: (trigger: MacroTrigger | undefined) => void;
   t: Translator;
   trigger: MacroTrigger | undefined;
 }
 
-export function ShortcutRecorder({ onChange, t, trigger }: ShortcutRecorderProps): JSX.Element {
+export function ShortcutRecorder({ disabled, onChange, t, trigger }: ShortcutRecorderProps): JSX.Element {
   const [isRecording, setIsRecording] = useExclusiveRecording();
   const selectedCode = trigger && "code" in trigger ? trigger.code : "";
   const selectedInput = trigger && "button" in trigger ? "MouseMiddle" : selectedCode;
@@ -528,7 +529,7 @@ export function ShortcutRecorder({ onChange, t, trigger }: ShortcutRecorderProps
       <Select
         value={selectedModifierValue}
         onValueChange={(value) => updateShortcut(selectedInput, parseModifierComboValue(value))}
-        disabled={isRecording || !selectedInput || mainKeyIsModifier}
+        disabled={disabled || isRecording || !selectedInput || mainKeyIsModifier}
       >
         <SelectTrigger className="w-full min-w-0" aria-label={t("macroForm.modifiers")}>
           <SelectValue />
@@ -544,7 +545,7 @@ export function ShortcutRecorder({ onChange, t, trigger }: ShortcutRecorderProps
       <Select
         value={selectedInput}
         onValueChange={(code) => updateShortcut(code, selectedModifiers)}
-        disabled={isRecording}
+        disabled={disabled || isRecording}
       >
         <SelectTrigger className="w-full min-w-0" aria-label={t("macro.step.key")}>
           <SelectValue
@@ -562,6 +563,7 @@ export function ShortcutRecorder({ onChange, t, trigger }: ShortcutRecorderProps
         </SelectContent>
       </Select>
       <RecordingButton
+        disabled={disabled}
         isRecording={isRecording}
         t={t}
         onRecordingChange={setIsRecording}
@@ -573,7 +575,7 @@ export function ShortcutRecorder({ onChange, t, trigger }: ShortcutRecorderProps
           setIsRecording(false);
           onChange(undefined);
         }}
-        disabled={!trigger}
+        disabled={disabled || !trigger}
       >
         <X size={14} />
         {t("macroForm.clearShortcut")}

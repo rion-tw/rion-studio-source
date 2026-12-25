@@ -155,12 +155,14 @@ function harness(appKit = false) {
       setZoomFactor: vi.fn()
     }
   } as unknown as ChromiumRuntimeEffectExecutorInput;
+  const webSurfaces = new Map();
   const input = {
     ports,
     windows,
     tabs,
     roles,
-    webSurfaces: new Map(),
+    webSurfaces,
+    liveSurfaces: () => ({ roles, webSurfaces }),
     quarantineWindows
   };
   return {
@@ -190,6 +192,45 @@ describe("Windows Chromium runtime topology projection", () => {
     expect(subject.windows.get("window-2")!.tabIds).toEqual(["tab-2"]);
     expect(cancel).toHaveBeenCalledOnce();
     expect(subject.firstHost.close).not.toHaveBeenCalled();
+  });
+
+  it("reapplies nothing to a surface that already has its projected state", async () => {
+    const subject = harness();
+    await applyChromiumRuntimeWindowsProjection({
+      ...subject.input, projections: [projection("window-1", ["tab-1"], "tab-1")]
+    });
+    expect(subject.setZoomFactor).not.toHaveBeenCalled();
+    expect(subject.setBounds).not.toHaveBeenCalled();
+    expect(subject.setVisible).not.toHaveBeenCalled();
+    await applyChromiumRuntimeWindowsProjection({
+      ...subject.input, projections: [projection("window-1", ["tab-1"], undefined)]
+    });
+    expect(subject.setVisible).toHaveBeenCalledWith("role-1", 1, false);
+    expect(subject.setBounds).not.toHaveBeenCalled();
+  });
+
+  it("resolves every projected tab layout together", async () => {
+    const subject = harness();
+    const resolveLayout = subject.input.ports.layout.resolveWorkspaceLayout!;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const started: string[] = [];
+    vi.mocked(resolveLayout).mockImplementation(async (tab) => {
+      started.push(tab.tabId);
+      await gate;
+      return { contentBounds: { x: 0, y: 0, width: 900, height: 600 }, dividers: [], visible: true,
+        roles: new Map([[tab.tabId === "tab-1" ? "role-1" : "role-2",
+          { x: 0, y: 0, width: 900, height: 600 }]]) };
+    });
+    const projected = applyChromiumRuntimeWindowsProjection({
+      ...subject.input, projections: [
+        projection("window-1", ["tab-1"], "tab-1"), projection("window-2", ["tab-2"], "tab-2")
+      ]
+    });
+    await vi.waitFor(() => expect(started.length).toBeGreaterThan(0));
+    expect(started).toEqual(["tab-1", "tab-2"]);
+    release();
+    await projected;
   });
 
   it("retains admitted move targets outside a scoped projection", async () => {

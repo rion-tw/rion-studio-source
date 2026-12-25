@@ -223,9 +223,7 @@ export class ChromiumRuntimeNativeWindowController {
     current: "fullscreen" | "maximized" | "normal" | undefined
   ): "fullscreen" | "maximized" | "normal" {
     if (current === "fullscreen") {
-      const restored = this.#presentationBeforeFullscreen.get(windowId) ?? "normal";
-      this.#presentationBeforeFullscreen.delete(windowId);
-      return restored;
+      return this.#presentationBeforeFullscreen.get(windowId) ?? "normal";
     }
     this.#presentationBeforeFullscreen.set(windowId, current === "maximized" ? "maximized" : "normal");
     return "fullscreen";
@@ -267,7 +265,7 @@ export class ChromiumRuntimeNativeWindowController {
     if (target) {
       this.#requireExplicitWindowTarget(target, target.topologyRevision, scope);
     }
-    const core = await this.#core.invoke({ type: "appSnapshot" });
+    const core = await this.#core.invoke({ type: "runtimeTopologySnapshot" });
     if (target) this.#requireExplicitWindowTarget(target, target.topologyRevision, scope);
     const logical = core.logicalWindows.find((window) => window.windowId === windowId);
     const native = this.#readNativeSnapshot().windows.find(
@@ -300,6 +298,7 @@ export class ChromiumRuntimeNativeWindowController {
         "Core did not terminalize the exact native presentation as applied."
       );
     }
+    if (presentation !== "fullscreen") this.#presentationBeforeFullscreen.delete(windowId);
     if (target) {
       if (!Number.isSafeInteger(summary.topologyRevision)) {
         throw controlError(
@@ -316,7 +315,12 @@ export class ChromiumRuntimeNativeWindowController {
     target: ChromiumRuntimeWindowActionTarget,
     action: "in" | "out" | "reset"
   ): Promise<RuntimeWindowZoomReceiptRecord> {
-    const admitted = this.#requireExplicitWindowTarget(target);
+    // An earlier queued zoom advances the revision of the same window; every
+    // other captured fence still has to match.
+    const topologyRevision = Math.max(target.topologyRevision,
+      this.#readNativeSnapshot().windows.find((window) =>
+        window.windowId === target.windowId)?.topologyRevision ?? 0);
+    const admitted = this.#requireExplicitWindowTarget(target, topologyRevision);
     const admittedZoomFactor = admitted.windowZoomFactor ?? 1;
     const operationId = randomUUID();
     const receipt = await this.#core.invoke({
@@ -324,17 +328,17 @@ export class ChromiumRuntimeNativeWindowController {
       operationId,
       windowId: target.windowId,
       windowGeneration: target.windowGeneration,
-      topologyRevision: target.topologyRevision,
+      topologyRevision,
       action
     });
     if (
       receipt.operationId !== operationId || receipt.windowId !== target.windowId ||
       receipt.windowGeneration !== target.windowGeneration ||
-      receipt.sourceTopologyRevision !== target.topologyRevision ||
+      receipt.sourceTopologyRevision !== topologyRevision ||
       receipt.action !== action || receipt.status !== "applied" ||
       receipt.failureCode !== undefined ||
       !Number.isSafeInteger(receipt.topologyRevision) ||
-      receipt.topologyRevision < target.topologyRevision ||
+      receipt.topologyRevision < topologyRevision ||
       receipt.previousZoomFactor !== admittedZoomFactor ||
       !Number.isFinite(receipt.nextZoomFactor) ||
       receipt.nextZoomFactor < 0.25 || receipt.nextZoomFactor > 5

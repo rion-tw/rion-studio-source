@@ -1,4 +1,5 @@
 import { extractDominantColorFromImageData } from "../../../../shared/roleCoverColor";
+import { loadImageFile } from "../games/imagePick";
 
 const COVER_IMAGE_MAX_DIMENSION = 900;
 const COVER_IMAGE_QUALITY = 0.82;
@@ -14,7 +15,7 @@ export async function createCoverImageDataUrl(file: File): Promise<ProcessedCove
     throw new Error("Role cover image must be an image file.");
   }
 
-  const image = await loadImage(file);
+  const image = await loadImageFile(file, "Unable to process role cover image.");
   const sourceWidth = image.naturalWidth;
   const sourceHeight = image.naturalHeight;
 
@@ -57,21 +58,4 @@ export async function createCoverImageDataUrl(file: File): Promise<ProcessedCove
     coverImageDataUrl: dataUrl,
     coverImageDominantColor
   };
-}
-
-function loadImage(file: File): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const objectUrl = URL.createObjectURL(file);
-    const image = new Image();
-
-    image.onload = () => {
-      URL.revokeObjectURL(objectUrl);
-      resolve(image);
-    };
-    image.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
-      reject(new Error("Unable to process role cover image."));
-    };
-    image.src = objectUrl;
-  });
 }

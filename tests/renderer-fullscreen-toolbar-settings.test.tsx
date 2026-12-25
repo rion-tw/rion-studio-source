@@ -53,7 +53,6 @@ describe("fullscreen toolbar settings", () => {
     fireEvent.click(control);
 
     expect(onRuntimeWindowPreferencesChange).toHaveBeenCalledWith({
-      ...preferences,
       alwaysShowToolbarInFullScreen: true
     });
     expect((control as HTMLButtonElement).disabled).toBe(true);
@@ -72,7 +71,7 @@ describe("fullscreen toolbar settings", () => {
 
 function renderSettings(
   onRuntimeWindowPreferencesChange: (
-    value: RuntimeWindowPreferences
+    patch: Partial<RuntimeWindowPreferences>
   ) => Promise<RuntimeWindowPreferences>
 ): void {
   document.documentElement.dataset.platform = "windows";

@@ -12,11 +12,14 @@ import type {
 
 export interface QuarantineChromiumRuntimeWindowsInput {
   readonly ports: ChromiumRuntimeEffectExecutorInput;
-  readonly roles: Map<string, ChromiumRuntimeRoleRecord>;
+  readonly roles: ReadonlyMap<string, ChromiumRuntimeRoleRecord>;
   readonly tabs: Map<string, ChromiumRuntimeTabRecord>;
-  readonly webSurfaces: Map<string, ChromiumRuntimeWebSurfaceRecord>;
+  readonly webSurfaces: ReadonlyMap<string, ChromiumRuntimeWebSurfaceRecord>;
   readonly windows: Map<string, ChromiumRuntimeWindowRecord>;
   readonly windowIds: readonly string[];
+  /** Releases a retired surface from its live owner; the maps above can be copies. */
+  readonly forgetRole: (role: ChromiumRuntimeRoleRecord) => void;
+  readonly forgetWebSurface: (surface: ChromiumRuntimeWebSurfaceRecord) => void;
 }
 
 function quarantineError(code: string, message: string): RionBridgeError {
@@ -66,13 +69,12 @@ export async function quarantineChromiumRuntimeWindows(
     const role = ownedRoles[index]!;
     if (result.status !== "fulfilled" || result.value !== true) continue;
     input.ports.overlays?.retire(role.roleId, role.generation);
-    if (input.roles.get(role.roleId) === role) input.roles.delete(role.roleId);
+    input.forgetRole(role);
   }
   for (const [index, result] of webResults.entries()) {
     const surface = ownedWebSurfaces[index]!;
-    if (result.status === "fulfilled" && result.value === true &&
-      input.webSurfaces.get(surface.surfaceId) === surface) {
-      input.webSurfaces.delete(surface.surfaceId);
+    if (result.status === "fulfilled" && result.value === true) {
+      input.forgetWebSurface(surface);
     }
   }
   const surfaceFailure = [...roleResults, ...webResults].find(

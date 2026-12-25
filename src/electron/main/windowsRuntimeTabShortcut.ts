@@ -17,7 +17,7 @@ export async function executeWindowsRuntimeTabShortcut(input: {
     message: "The native tab shortcut lost its exact focused Core/window fence." });
   if (candidates.length !== 1) throw stale();
   const source = candidates[0]!;
-  const snapshot = await input.core.invoke({ type: "appSnapshot" });
+  const snapshot = await input.core.invoke({ type: "runtimeTopologySnapshot" });
   const logical = snapshot.logicalWindows.find(window => window.windowId === source.windowId);
   const current = input.native().windows.find(window => window.windowId === source.windowId);
   if (!logical || !current?.visible || !current.focused || input.focusedWindow?.isDestroyed() ||

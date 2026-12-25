@@ -26,7 +26,7 @@ export const EXPECTED_ECS_PROTOTYPE_RUNTIME = Object.freeze({
   node: "24.19.0"
 });
 export const EXPECTED_PACKAGE_ELECTRON_SPEC = "45.5.0";
-export const EXPECTED_APPKIT_RUNTIME_ABI = 11;
+export const EXPECTED_APPKIT_RUNTIME_ABI = 12;
 
 export function assertElectronRuntimeProbe(
   probe,

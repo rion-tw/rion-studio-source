@@ -46,6 +46,11 @@ export interface MacosAppKitRuntimeHostRecord
   controllerDetached: boolean;
   controllerIdentityValidated: boolean;
   nativeProjectionRevision: number;
+  /** The tabs, labels, and audio of the last verified native commit. */
+  nativeTabPresentation: string;
+  /** Advances only when Core's tabs do, so an audio or language update never fences a projection. */
+  tabStateRevision: number;
+  unsubscribeLanguage: (() => void) | null;
   readonly projectedTabs: Map<string, AppKitRuntimeTabProjectionRecord>;
   readonly workspaceDividerProjection: MacosAppKitWorkspaceDividerProjectionState;
   readonly presentationGate: MacosAppKitRuntimeHostPresentationGate;

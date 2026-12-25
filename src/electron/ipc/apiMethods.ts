@@ -160,6 +160,7 @@ export const RION_API_EVENT_METHODS = {
   onExtensionStoreChanged: true,
   onRoleStatusChanged: true,
   onAppSnapshotChanged: true,
+  onRuntimeWindowPreferencesChanged: true,
   onGraphicsSettingsChanged: true,
   onGraphicsStatusChanged: true,
   onApplicationQuitRequested: true,

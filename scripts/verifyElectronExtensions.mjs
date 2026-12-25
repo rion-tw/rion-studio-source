@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -7,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 import { classifyElectronDevOutput } from "./diagnoseElectronDevOutput.mjs";
+import { runNativeProbe } from "./nativeProbeProcess.mjs";
 
 if (!["darwin", "win32"].includes(process.platform)) throw new Error("Extensions verification requires macOS or Windows");
 const require = createRequire(import.meta.url);
@@ -14,12 +14,11 @@ const executable = process.env.RION_EXTENSION_PROBE_EXECUTABLE ?? require("elect
 const root = await mkdtemp(join(tmpdir(), "rion-extensions-native-"));
 try {
   for (const phase of ["seed", "restart"]) {
-    const child = spawn(executable, [fileURLToPath(new URL("./electronExtensionsProbe.cjs", import.meta.url))], {
-      env: { ...process.env, RION_EXTENSIONS_PROBE_DIR: root, RION_EXTENSIONS_PROBE_PHASE: phase }, stdio: "inherit"
-    });
-    await new Promise((resolve, reject) => {
-      child.once("error", reject);
-      child.once("exit", (code, signal) => code === 0 ? resolve() : reject(new Error(`Extension ${phase} probe failed: ${code ?? signal}`)));
+    await runNativeProbe({
+      entry: fileURLToPath(new URL("./electronExtensionsProbe.cjs", import.meta.url)),
+      env: { RION_EXTENSIONS_PROBE_DIR: root, RION_EXTENSIONS_PROBE_PHASE: phase },
+      executable,
+      label: `Extension ${phase}`
     });
   }
   const compatibilityMain = join(root, "electron-extension-compatibility-probe.cjs");
@@ -34,9 +33,9 @@ try {
     target: "node24"
   });
   for (const workerType of ["classic", "module"]) {
-    const compatibility = spawn(executable, [compatibilityMain], {
+    const compatibilityOutput = await runNativeProbe({
+      entry: compatibilityMain,
       env: {
-        ...process.env,
         RION_EXTENSION_COMPAT_WORKER_TYPE: workerType,
         RION_EXTENSION_COMPAT_PRELOAD: fileURLToPath(new URL("../out/preload/extensionCompat.cjs", import.meta.url)),
         RION_EXTENSION_COMPAT_PROBE_DIR: root,
@@ -45,24 +44,8 @@ try {
           import.meta.url
         ))
       },
-      stdio: ["ignore", "pipe", "pipe"]
-    });
-    let compatibilityOutput = "";
-    for (const [stream, target] of [
-      [compatibility.stdout, process.stdout],
-      [compatibility.stderr, process.stderr]
-    ]) {
-      stream.setEncoding("utf8");
-      stream.on("data", (chunk) => {
-        target.write(chunk);
-        compatibilityOutput = `${compatibilityOutput}${chunk}`.slice(-1024 * 1024);
-      });
-    }
-    await new Promise((resolve, reject) => {
-      compatibility.once("error", reject);
-      compatibility.once("exit", (code, signal) => code === 0
-        ? resolve()
-        : reject(new Error(`Extension compatibility probe failed: ${code ?? signal}`)));
+      executable,
+      label: `Extension compatibility ${workerType}`
     });
     const completion = compatibilityOutput.split("\n")
       .find(line => line.startsWith("RION_EXTENSION_COMPAT_PROBE="));
@@ -89,21 +72,15 @@ try {
     outfile: bootstrapMain, platform: "node", target: "node24"
   });
   for (const phase of ["seed", "restart"]) {
-    const bootstrap = spawn(executable, [bootstrapMain], {
+    const bootstrapOutput = await runNativeProbe({
+      entry: bootstrapMain,
       env: {
-        ...process.env, RION_EXTENSION_BOOTSTRAP_PROBE_DIR: root,
+        RION_EXTENSION_BOOTSTRAP_PROBE_DIR: root,
         RION_EXTENSION_BOOTSTRAP_PROBE_PHASE: phase,
         RION_EXTENSION_COMPAT_PRELOAD: fileURLToPath(new URL("../out/preload/extensionCompat.cjs", import.meta.url))
-      }, stdio: ["ignore", "pipe", "pipe"]
-    });
-    let bootstrapOutput = "";
-    bootstrap.stdout.setEncoding("utf8");
-    bootstrap.stdout.on("data", chunk => { bootstrapOutput += chunk; process.stdout.write(chunk); });
-    bootstrap.stderr.pipe(process.stderr);
-    await new Promise((resolve, reject) => {
-      bootstrap.once("error", reject);
-      bootstrap.once("exit", (code, signal) => code === 0 ? resolve()
-        : reject(new Error(`Extension bootstrap ${phase} probe failed: ${code ?? signal}`)));
+      },
+      executable,
+      label: `Extension bootstrap ${phase}`
     });
     for (const kind of ["failure", "success"]) {
       if (!bootstrapOutput.includes(`"phase":"${phase}","kind":"${kind}"`)) {

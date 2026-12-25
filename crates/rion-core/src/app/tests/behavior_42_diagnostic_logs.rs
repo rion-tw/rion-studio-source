@@ -129,3 +129,64 @@ fn log_level_change_is_audited_and_debug_status_proves_debug_capture() {
     assert_eq!(status["infoEntryCount"], 1);
     assert!(status["newestDebugTimestamp"].is_string());
 }
+
+#[test]
+fn diagnostics_export_reports_the_kernel_audit_that_only_core_owns() {
+    let (directory, core) = core();
+    core.browser_runtime
+        .apply(crate::RuntimeIntent::RemoveWindow {
+            operation_id: "audited-operation".to_owned(),
+            window_id: "audited-window".to_owned(),
+        })
+        .unwrap();
+    let audit = core.browser_runtime.audit().unwrap();
+    let path = directory.path().join("kernel-audit.zip");
+
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(core.invoke_async(command(json!({
+        "type": "diagnosticsExport",
+        "path": path,
+        "snapshot": {
+            "applicationName": "Rion Studio",
+            "applicationVersion": "test",
+            "packaged": false,
+            "engine": "chromium",
+            "engineVersion": "test",
+            "shell": "electron",
+            "shellVersion": "test",
+            "locale": "en",
+            "systemVersion": "test",
+            "displays": [],
+            "gpuFeatureStatusRawJson": "{}",
+            "nativeRuntime": {
+                "contractVersion": 23,
+                "platform": "macos",
+                "healthy": false,
+                "snapshotComplete": true,
+                "collectionErrorCodes": [],
+                "nativeCreationLimit": 0,
+                "recentFailures": []
+            }
+        }
+    }))))
+    .unwrap();
+
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    let diagnostics =
+        serde_json::from_reader::<_, Value>(archive.by_name("diagnostics.json").unwrap()).unwrap();
+    let native_runtime = &diagnostics["browserEngines"]["nativeRuntime"];
+    assert_eq!(native_runtime["runtimeKernelRevision"], json!(audit.revision));
+    assert_eq!(native_runtime["runtimeKernelPendingOperationCount"], json!(0));
+    assert_eq!(native_runtime["snapshotComplete"], json!(true));
+    let traced = native_runtime["recentRuntimeKernelOperations"]
+        .as_array()
+        .unwrap();
+    assert_eq!(traced.len(), audit.trace.len());
+    assert!(traced.iter().any(|entry| {
+        entry["intentKind"] == "removeWindow" && entry["operationId"] == "audited-operation"
+    }));
+    core.shutdown();
+}

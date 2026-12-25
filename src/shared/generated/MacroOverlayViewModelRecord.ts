@@ -4,5 +4,6 @@ import type { MacroDefinition } from "./MacroDefinition";
 import type { MacroOverlaySettingsRecord } from "./MacroOverlaySettingsRecord";
 import type { MacroOverlayStartSummaryRecord } from "./MacroOverlayStartSummaryRecord";
 import type { MacroRunStatus } from "./MacroRunStatus";
+import type { MacroToolButtonPositionRecord } from "./MacroToolButtonPositionRecord";
 
-export type MacroOverlayViewModelRecord = { detached: boolean, language?: "en" | "zh-TW" | "zh-CN" | "ja", macroBadgePosition: MacroBadgePositionRecord, macroOverlay: MacroOverlaySettingsRecord, macros: Array<MacroDefinition>, shortcutMacroIds: Array<string>, shortcutStatuses: Array<MacroRunStatus>, resolvedTheme: "light" | "dark", startSummary?: MacroOverlayStartSummaryRecord, statuses: Array<MacroRunStatus>, };
+export type MacroOverlayViewModelRecord = { detached: boolean, language?: "en" | "zh-TW" | "zh-CN" | "ja", macroBadgePosition: MacroBadgePositionRecord, macroToolButtonPosition: MacroToolButtonPositionRecord, macroOverlay: MacroOverlaySettingsRecord, macros: Array<MacroDefinition>, shortcutMacroIds: Array<string>, shortcutStatuses: Array<MacroRunStatus>, resolvedTheme: "light" | "dark", startSummary?: MacroOverlayStartSummaryRecord, statuses: Array<MacroRunStatus>, };

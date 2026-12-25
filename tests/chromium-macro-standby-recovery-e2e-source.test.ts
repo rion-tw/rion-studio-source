@@ -180,7 +180,6 @@ describe("Chromium Macro standby recovery exact replacement source", () => {
           modifierOwnership: "synthetic",
           ownerId,
           phase,
-          suppressOverlayShortcut: true,
           type: "key"
         },
         deadlineMs: sequence * 10 + 5,

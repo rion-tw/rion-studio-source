@@ -76,6 +76,32 @@ describe("Electron Core addon client", () => {
     });
   });
 
+  it("keeps the newest app snapshot for diagnostics without cloning each read", async () => {
+    const invoke = vi.fn<RawNodeApiCoreBinding["invoke"]>();
+    const binding: RawNodeApiCoreBinding = {
+      invoke, subscribeCoreEvents: vi.fn(),
+      dispatchCoreEffectResults: vi.fn(async () => "{}"),
+      readRoleSessionTransferVaultInternal: vi.fn(async () => Buffer.from("{}")),
+      ...chromeImportBindingStubs(), shutdown: vi.fn(async () => undefined)
+    };
+    const client = await CoreAddonClient.create({ createAppCore: () => binding }, {});
+    expect(client.readDiagnosticSnapshot()).toBeNull();
+    const clone = vi.spyOn(globalThis, "structuredClone");
+    try {
+      invoke.mockResolvedValueOnce(JSON.stringify({ revision: 5, roleStatuses: [] }));
+      const live = await client.invoke({ type: "appSnapshot" });
+      (live as { revision: number }).revision = 99;
+      invoke.mockResolvedValueOnce(JSON.stringify({ revision: 4, roleStatuses: [] }));
+      await client.invoke({ type: "appSnapshot" });
+      expect(clone).not.toHaveBeenCalled();
+    } finally {
+      clone.mockRestore();
+    }
+    const cached = client.readDiagnosticSnapshot();
+    expect(cached?.snapshot).toEqual({ revision: 5, roleStatuses: [] });
+    expect(client.readDiagnosticSnapshot()?.snapshot).not.toBe(cached?.snapshot);
+  });
+
   it("parses only the closed Chrome-profile recovery result and decodes Core failures", async () => {
     const stubs = chromeImportBindingStubs();
     const recover = vi.mocked(stubs.recoverPendingChromeProfileImportsInternal);

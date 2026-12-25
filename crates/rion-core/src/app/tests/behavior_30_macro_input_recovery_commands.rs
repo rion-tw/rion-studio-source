@@ -223,11 +223,7 @@ fn failed_input_recovery_makes_ready_surface_automation_unavailable() {
         None,
     );
     assert!(launch.is_ok(), "{launch:?}");
-    let (ready, _) = drive_command(
-        Arc::clone(&core),
-        CoreCommand::EmbeddedSystemSurfaceRecovered { role_id: role_id.clone() },
-        None,
-    );
+    let ready = mark_tab_surfaces_ready(&core, &role_id);
     assert!(ready.is_ok());
     assert_eq!(core.browser_statuses().unwrap()[0].automation_state.as_deref(), Some("ready"));
     let ticket = core.ensure_macro_input_recovery("receipt-mismatch", &role_id).unwrap();

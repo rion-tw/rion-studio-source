@@ -9,7 +9,8 @@ import type {
   DiscardSavedGameWindowsInput,
   RestoreSavedGameWindowsInput
 } from "../../shared/types";
-import { RionBridgeError } from "../ipc/errors";
+import { normalizeRionBridgeError, RionBridgeError } from "../ipc/errors";
+import { recordRuntimeTransition } from "./runtimeOperationJournal";
 import type { ChromiumSavedWindowActionPort } from
   "./chromiumRuntimeActionBackend";
 import type { ChromiumRuntimeRestoreSessionMutationPort } from
@@ -131,7 +132,16 @@ implements ChromiumSavedWindowActionPort {
           await this.#markRestored(windowId);
           continue;
         }
-        await this.#input.launches.restoreSavedGameWindow(window);
+        try {
+          await this.#input.launches.restoreSavedGameWindow(window);
+        } catch (error) {
+          // Startup awaits this resume. The retained in-progress identity offers
+          // the window for recovery; it must not keep the application from opening.
+          recordRuntimeTransition({ operationId: `resume-saved-window:${windowId}`,
+            action: "resumeSavedWindow", targetKind: "window", targetId: windowId,
+            stage: "failed", errorCode: normalizeRionBridgeError(error).code });
+          continue;
+        }
         await this.#markRestored(windowId);
       }
     });
@@ -163,12 +173,20 @@ implements ChromiumSavedWindowActionPort {
   ): Promise<void> {
     const session = await this.#input.restoreSession.inspect();
     const windows = this.#selectWindows(snapshot, session, input);
+    const failures: unknown[] = [];
     for (const window of windows) {
       await this.#markRestoring(session, window);
-      // Failure deliberately leaves the persisted in-progress identity for resume.
-      await this.#input.launches.restoreSavedGameWindow(window, foreground);
+      try {
+        await this.#input.launches.restoreSavedGameWindow(window, foreground);
+      } catch (error) {
+        // Failure deliberately leaves the persisted in-progress identity for
+        // resume, and never withholds the other selected windows.
+        failures.push(error);
+        continue;
+      }
       await this.#markRestored(window.id);
     }
+    if (failures.length > 0) throw failures[0];
   }
 
   #selectWindows(

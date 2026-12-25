@@ -54,6 +54,7 @@ import {
   validateGeneration,
   validateOverlayRefreshId,
   validateTabId,
+  zoomReadbackError,
   validateZoomFactor
 } from "./chromiumRoleSurfaceRegistrySupport";
 import { CHROMIUM_ROLE_PAGE_PRESENTATION_CHANNEL } from "../ipc/chromiumRolePagePresentationProtocol";
@@ -74,7 +75,8 @@ import type {
   CreateChromiumRoleSurfaceInput
 } from "./chromiumRoleSurfaceRegistryTypes";
 import type { ChromiumCdpInputBinding } from "./chromiumCdpInputTransport";
-import { sameChromiumZoomFactor } from "./chromiumZoomFactor";
+import { ChromiumPageZoom } from "./chromiumZoomFactor";
+import { observeChromiumSurfaceAudibility } from "./chromiumSurfaceAudibility";
 import {
   installChromiumRoleSurfaceListeners,
   removeChromiumRoleSurfaceListeners,
@@ -739,6 +741,7 @@ export class ChromiumRoleSurfaceRegistry {
     let configurationStep: RoleCreationConfigurationStep = "security-policy";
     try {
       this.#installSecurityPolicy(record);
+      observeChromiumSurfaceAudibility(contents, input.onAudibleChange);
       configurationStep = "bounds-set";
       view.setBounds({ ...input.bounds });
       configurationStep = "bounds-readback";
@@ -861,7 +864,7 @@ export class ChromiumRoleSurfaceRegistry {
     return Object.freeze({
       bounds: Object.freeze({ ...view.getBounds() }),
       visible: view.getVisible(),
-      zoomFactor: record.contents.getZoomFactor()
+      zoomFactor: record.zoom.read()
     });
   }
 
@@ -963,7 +966,7 @@ export class ChromiumRoleSurfaceRegistry {
   }
 
   audioMuted(roleId: string, generation: number): boolean {
-    return this.#activeRecord(roleId, generation).contents.isAudioMuted();
+    return this.#activeRecord(roleId, generation, true).contents.isAudioMuted();
   }
 
   isCurrentlyAudible(roleId: string, generation: number): boolean {
@@ -995,7 +998,7 @@ export class ChromiumRoleSurfaceRegistry {
   }
 
   setAudioMuted(roleId: string, generation: number, muted: boolean): void {
-    const contents = this.#activeRecord(roleId, generation).contents;
+    const contents = this.#activeRecord(roleId, generation, true).contents;
     contents.setAudioMuted(muted);
     if (contents.isAudioMuted() !== muted) {
       fail(
@@ -1037,16 +1040,9 @@ export class ChromiumRoleSurfaceRegistry {
 
   setZoomFactor(roleId: string, generation: number, zoomFactor: number): void {
     validateZoomFactor(zoomFactor);
-    const record = this.#activeRecord(roleId, generation, true);
-    const contents = record.contents;
-    contents.setZoomFactor(zoomFactor);
-    if (!sameChromiumZoomFactor(contents.getZoomFactor(), zoomFactor)) {
-      fail(
-        "ELECTRON_ROLE_SURFACE_ZOOM_READBACK_FAILED",
-        "The Chromium role surface did not acknowledge its requested zoom factor."
-      );
+    if (!this.#activeRecord(roleId, generation, true).zoom.set(zoomFactor)) {
+      throw zoomReadbackError();
     }
-    record.pendingZoomFactor = null;
   }
 
   closeRole(roleId: string, generation: number): Promise<boolean> {
@@ -1127,7 +1123,8 @@ export class ChromiumRoleSurfaceRegistry {
       attached: false,
       destroyed: contents.isDestroyed(),
       loadSettled: false,
-      pendingZoomFactor: input.zoomFactor,
+      zoom: new ChromiumPageZoom(contents, input.zoomFactor),
+      documentLoad: "none",
       activeMainFrameFailureReported: false,
       closePromise: null,
       releasePromise: null,
@@ -1185,13 +1182,12 @@ export class ChromiumRoleSurfaceRegistry {
         }
       },
       didNavigate: () => {
-        if (record.state === "opening") {
-          this.#applyInitialZoom(record);
-          return;
-        }
+        record.documentLoad = "committed";
+        this.#projectCommittedZoom(record);
         this.#commitActiveDocument(record);
       },
       didFinishLoad: () => {
+        record.documentLoad = "none";
         if (record.state === "opening") {
           this.#finishInitialLoad(record);
           return;
@@ -1226,8 +1222,11 @@ export class ChromiumRoleSurfaceRegistry {
         isMainFrame
       ) => {
         if (!isMainFrame) return;
+        if (errorCode === -3) {
+          if (record.documentLoad === "committed") record.documentLoad = "stopped";
+          return;
+        }
         if (record.state === "opening") {
-          if (errorCode === -3) return;
           this.#failInitialLoad(record);
           return;
         }
@@ -1242,6 +1241,9 @@ export class ChromiumRoleSurfaceRegistry {
       // EventBound: a reload or start that never commits ends here (see
       // ChromiumRoleNavigationLifecycleOwner.loadingStopped).
       didStopLoading: () => {
+        // A page that ended its own load emits only ERR_ABORTED and this stop;
+        // its committed document keeps running, so this is its finish.
+        if (record.documentLoad === "stopped") record.listeners.didFinishLoad();
         if (record.state === "opening") {
           // EventBound: a main-frame load that reaches a document terminal emits
           // did-finish-load or did-fail-load before did-stop-loading. A cancelled
@@ -1255,7 +1257,10 @@ export class ChromiumRoleSurfaceRegistry {
       didFailProvisionalLoad: (event, code, text, url, isMainFrame, ...frameIds) => {
         // Electron emits this only after an error page has committed, which
         // replaces the main-frame document exactly like did-navigate.
-        if (isMainFrame) this.#commitActiveDocument(record);
+        if (isMainFrame) {
+          this.#projectCommittedZoom(record);
+          this.#commitActiveDocument(record);
+        }
         record.listeners.didFailLoad(event, code, text, url, isMainFrame, ...frameIds);
       },
       destroyed: () => this.#onDestroyed(record),
@@ -1337,20 +1342,17 @@ export class ChromiumRoleSurfaceRegistry {
     }));
   }
 
-  #applyInitialZoom(record: SurfaceRecord): void {
-    if (record.state !== "opening" || record.destroyed ||
-        this.#recordsByRole.get(record.roleId) !== record || record.pendingZoomFactor === null) return;
-    try {
-      // Chromium ignores setZoomFactor before the first main-frame commit.
-      this.setZoomFactor(record.roleId, record.generation, record.pendingZoomFactor);
-    } catch (error) {
-      this.#failInitialLoad(record, error);
-      this.#observeTerminalClose(record);
-    }
+  #projectCommittedZoom(record: SurfaceRecord): void {
+    if (record.destroyed || this.#recordsByRole.get(record.roleId) !== record ||
+        (record.state !== "opening" && record.state !== "active")) return;
+    // A running page keeps its document; the next Core zoom fence reads it back.
+    if (record.zoom.documentCommitted() || record.state === "active") return;
+    this.#failInitialLoad(record, zoomReadbackError());
+    this.#observeTerminalClose(record);
   }
 
   #finishInitialLoad(record: SurfaceRecord): void {
-    this.#applyInitialZoom(record);
+    this.#projectCommittedZoom(record);
     if (record.state !== "opening" || record.loadSettled) return;
     let loadedUrl: string;
     try {

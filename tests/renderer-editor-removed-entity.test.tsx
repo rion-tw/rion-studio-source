@@ -70,7 +70,6 @@ function ProjectionHost({ initialRoles }: { initialRoles: Role[] }): JSX.Element
   removeEntity = () => setRoles([]);
   return (
     <RoleEditorRoute
-      busyRoleIds={new Set()}
       games={[game]}
       isSaving={false}
       roles={roles}

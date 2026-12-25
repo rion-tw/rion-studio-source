@@ -12,6 +12,7 @@ import type { ChromiumRuntimeEffectExecutorInput } from
   "./chromiumRuntimeEffectExecutor";
 import type { ChromiumRuntimeHostProjection } from "./chromiumRuntimeHostPorts";
 import type {
+  ChromiumRuntimeLiveSurfaces,
   ChromiumRuntimeRoleRecord,
   ChromiumRuntimeTabRecord,
   ChromiumRuntimeWebSurfaceRecord,
@@ -214,17 +215,17 @@ export function bindChromiumRuntimeWindowLayout(input: {
   readonly ports: ChromiumRuntimeEffectExecutorInput;
   readonly record: ChromiumRuntimeWindowRecord;
   readonly tabs: Map<string, ChromiumRuntimeTabRecord>;
-  readonly roles: Map<string, ChromiumRuntimeRoleRecord>;
-  readonly webSurfaces: Map<string, ChromiumRuntimeWebSurfaceRecord>;
+  /** The binding outlives the effect that made it, so it must never hold a copy. */
+  readonly surfaces: ChromiumRuntimeLiveSurfaces;
 }): void {
   const { record } = input;
   if (!record.host.bindRuntimeWindowLayout) return;
   record.host.bindRuntimeWindowLayout(async () => {
     const workspaceDividers: WindowsRuntimeWorkspaceDividerProjection[] = [];
     const contentBounds = Object.freeze({ ...record.host.getContentBounds() });
-    for (const tabId of record.tabIds) {
+    const layouts = await Promise.all(record.tabIds.map(async (tabId) => {
       const tab = input.tabs.get(tabId);
-      if (!tab || tab.windowId !== record.host.logicalWindowId) continue;
+      if (!tab || tab.windowId !== record.host.logicalWindowId) return null;
       const layout = input.ports.layout.resolveWorkspaceLayout
         ? await input.ports.layout.resolveWorkspaceLayout(
             tab.specification,
@@ -232,10 +233,14 @@ export function bindChromiumRuntimeWindowLayout(input: {
             contentBounds
           )
         : null;
-      const bounds = layout?.roles ?? await input.ports.layout.resolveRoleBounds(
+      return { bounds: layout?.roles ?? await input.ports.layout.resolveRoleBounds(
           tab.specification,
           record.host
-        );
+        ), layout, tab, tabId };
+    }));
+    for (const resolved of layouts) {
+      if (!resolved || resolved.tab.windowId !== record.host.logicalWindowId) continue;
+      const { bounds, layout, tab, tabId } = resolved;
       projectWorkspaceSlotLoads(tab, record, bounds);
       if (layout) {
         const attemptGeneration = tab.specification.attemptGeneration;
@@ -252,12 +257,13 @@ export function bindChromiumRuntimeWindowLayout(input: {
           })));
         }
       }
-      for (const role of input.roles.values()) {
+      const { roles, webSurfaces } = input.surfaces();
+      for (const role of roles.values()) {
         if (role.tabId !== tabId || role.windowId !== record.host.logicalWindowId) continue;
         const next = bounds.get(role.roleId);
         if (next) input.ports.surfaces.setBounds(role.roleId, role.generation, next);
       }
-      for (const surface of input.webSurfaces.values()) {
+      for (const surface of webSurfaces.values()) {
         if (surface.tabId !== tabId || surface.windowId !== record.host.logicalWindowId) {
           continue;
         }

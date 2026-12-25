@@ -118,8 +118,8 @@ export function SelectionGroupOutlines({
   const [rects, setRects] = useState<SelectionRect[]>([]);
 
   useLayoutEffect(() => {
-    if (!container) {
-      setRects([]);
+    if (!container || selectedIds.size === 0) {
+      setRects((current) => current.length === 0 ? current : []);
       return;
     }
 

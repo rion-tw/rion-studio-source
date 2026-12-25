@@ -27,8 +27,9 @@ function mount(initial: RoleSessionRecoveryRecord) {
       return initial;
     })
   } as Pick<RionStudioApi, "onSessionMigrationRecovery" | "sessionMigrationRecovery"> as RionStudioApi;
-  render(<RoleSessionRecoveryDialog roleId={roleId} t={key => en[key]} onClose={vi.fn()} />);
-  return { commands, emit: (record: RoleSessionRecoveryRecord) => act(() => listener?.(record)), finish: (record: RoleSessionRecoveryRecord) => act(() => finish?.(record)) };
+  const onClose = vi.fn();
+  render(<RoleSessionRecoveryDialog roleId={roleId} t={key => en[key]} onClose={onClose} />);
+  return { commands, onClose, emit: (record: RoleSessionRecoveryRecord) => act(() => listener?.(record)), finish: (record: RoleSessionRecoveryRecord) => act(() => finish?.(record)) };
 }
 describe("preserve-session recovery UI", () => {
   it("shows the precise unsupported reason and never submits a recovery", async () => {
@@ -80,6 +81,22 @@ describe("preserve-session recovery UI", () => {
     fixture.finish({ ...progress, phase: "cancelled", revision: 4 });
     await screen.findByText("Migration cancelled.");
     expect(screen.queryByText(/Migration complete\./u)).toBeNull();
+  });
+  it("stays reachable when Chromium force-closes the dialog during a running recovery", async () => {
+    const initial = { ...inspection(), attemptId: "22222222-2222-4222-8222-222222222222", phase: "isolatedImport", revision: 3 };
+    const fixture = mount(initial);
+    await screen.findByRole("button", { name: "Cancel migration" });
+    const dialog = screen.getByRole("dialog") as HTMLDialogElement;
+    const forceClose = () => { dialog.removeAttribute("open"); fireEvent(dialog, new Event("close")); };
+
+    forceClose();
+    expect(dialog.open).toBe(true);
+    expect(fixture.onClose).not.toHaveBeenCalled();
+
+    fixture.emit({ ...initial, phase: "cancelled", revision: 4 });
+    await screen.findByRole("button", { name: "Close" });
+    forceClose();
+    expect(fixture.onClose).toHaveBeenCalledOnce();
   });
   it("reattaches to an active attempt and accepts only newer terminal events", async () => {
     const initial = { ...inspection(), attemptId: "22222222-2222-4222-8222-222222222222", phase: "isolatedImport", revision: 3 };

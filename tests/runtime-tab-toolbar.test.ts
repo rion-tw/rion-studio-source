@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRuntimeTabToolbar } from "../src/renderer/src/runtimeTabToolbar";
-import { runtimeTabStripLabels } from "../src/renderer/src/i18n";
+import { runtimeTabStripLabels } from "../src/shared/runtimeTabStripLabels";
 
 describe("Windows tab overflow controls", () => {
   afterEach(() => vi.unstubAllGlobals());

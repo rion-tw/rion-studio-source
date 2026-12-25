@@ -1,10 +1,8 @@
 import { allowsMacroSource } from "../../../../shared/macroExecution";
 // Focused implementation extracted from MacrosRoute.tsx.
-import { ArrowDown, ArrowUp, CircleAlert, Copy, type LucideIcon, Loader2, MoreHorizontal, Pause, Pencil, Play, ToggleLeft, ToggleRight, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, CircleAlert, Copy, Loader2, MoreHorizontal, Pause, Pencil, Play, ToggleLeft, ToggleRight, Trash2 } from "lucide-react";
 
-import { type CSSProperties, type JSX, useEffect, useLayoutEffect, useRef, useState } from "react";
-
-import { createPortal } from "react-dom";
+import type { JSX } from "react";
 
 import { RoleRunDot } from "../../components/RoleRunDot";
 
@@ -12,15 +10,17 @@ import { Badge } from "../../components/ui/badge";
 
 import { Button } from "../../components/ui/button";
 
-import { ContextMenuContent, ContextMenuItem } from "../../components/ui/context-menu";
+import { ContextMenuContent } from "../../components/ui/context-menu";
 
-import { Surface } from "../../components/ui/patterns";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../../components/ui/dropdown-menu";
 
 import { translateErrorMessage, type Translator } from "../../i18n";
 
 import { cn } from "../../lib/utils";
 
 import type { Macro, MacroRunStatus, Role, RoleStatus } from "../../../../shared/types";
+
+import { contextMenuParts, dropdownMenuParts, type MenuAction, MenuActionItems } from "../game-windows/menuParts";
 
 import { type MacroListSortKey, type MacroListSortState } from "./macroListUtils";
 
@@ -298,261 +298,55 @@ interface MacroActionMenuProps {
   t: Translator;
 }
 
-interface MacroActionMenuPosition {
-  left: number;
-  top: number;
-}
-
-interface MacroAction {
-  Icon: LucideIcon;
-  id: "copy" | "delete" | "edit" | "setEnabled";
-  isDestructive?: boolean;
-  isDisabled: boolean;
-  label: string;
-  onSelect: () => void;
-  showLoading?: boolean;
-}
-
-export function MacroActionMenu({
-  busyMacroIds,
-  isActive,
-  macro,
-  onCopy,
-  onDelete,
-  onEdit,
-  onSetEnabled,
-  t
-}: MacroActionMenuProps): JSX.Element {
-  const [isOpen, setIsOpen] = useState(false);
-  const [menuPosition, setMenuPosition] = useState<MacroActionMenuPosition | null>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const isMutationBusy = busyMacroIds.has(macro.id);
-  const actions = createMacroActions({
-    isActive,
-    isMutationBusy,
-    macro,
-    onCopy,
-    onDelete,
-    onEdit,
-    onSetEnabled,
-    t
-  });
-
-  useLayoutEffect(() => {
-    if (!isOpen) {
-      setMenuPosition(null);
-      return;
-    }
-
-    function updateMenuPosition(): void {
-      const triggerBounds = triggerRef.current?.getBoundingClientRect();
-
-      if (!triggerBounds) {
-        return;
-      }
-
-      const viewportPadding = 8;
-      const menuGap = 4;
-      const menuWidth = menuRef.current?.offsetWidth ?? 128;
-      const menuHeight = menuRef.current?.offsetHeight ?? (onSetEnabled ? 120 : 92);
-      const maxLeft = Math.max(viewportPadding, window.innerWidth - menuWidth - viewportPadding);
-      const left = Math.min(Math.max(viewportPadding, triggerBounds.right - menuWidth), maxLeft);
-      const belowTop = triggerBounds.bottom + menuGap;
-      const top =
-        belowTop + menuHeight <= window.innerHeight - viewportPadding
-          ? belowTop
-          : Math.max(viewportPadding, triggerBounds.top - menuHeight - menuGap);
-
-      setMenuPosition((current) =>
-        current?.left === left && current.top === top
-          ? current
-          : { left, top }
-      );
-    }
-
-    let frameId: number | undefined;
-    function scheduleMenuPositionUpdate(): void {
-      if (frameId !== undefined) {
-        return;
-      }
-      frameId = window.requestAnimationFrame(() => {
-        frameId = undefined;
-        updateMenuPosition();
-      });
-    }
-
-    updateMenuPosition();
-    scheduleMenuPositionUpdate();
-
-    window.addEventListener("resize", scheduleMenuPositionUpdate);
-    window.addEventListener("scroll", scheduleMenuPositionUpdate, {
-      capture: true,
-      passive: true
-    });
-
-    return () => {
-      if (frameId !== undefined) {
-        window.cancelAnimationFrame(frameId);
-      }
-      window.removeEventListener("resize", scheduleMenuPositionUpdate);
-      window.removeEventListener("scroll", scheduleMenuPositionUpdate, true);
-    };
-  }, [isOpen, onSetEnabled]);
-
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-
-    function handlePointerDown(event: PointerEvent): void {
-      const target = event.target as Node;
-
-      if (triggerRef.current?.contains(target) || menuRef.current?.contains(target)) {
-        return;
-      }
-
-      setIsOpen(false);
-    }
-
-    function handleKeyDown(event: KeyboardEvent): void {
-      if (event.key === "Escape") {
-        setIsOpen(false);
-      }
-    }
-
-    window.addEventListener("pointerdown", handlePointerDown);
-    window.addEventListener("keydown", handleKeyDown);
-
-    return () => {
-      window.removeEventListener("pointerdown", handlePointerDown);
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [isOpen]);
-
-  function run(action: () => void): void {
-    setIsOpen(false);
-    action();
-  }
-
-  const menuStyle: CSSProperties | undefined = menuPosition
-    ? {
-        left: menuPosition.left,
-        position: "fixed",
-        top: menuPosition.top
-      }
-    : undefined;
-
-  const menu =
-    isOpen && menuPosition
-      ? createPortal(
-          <Surface
-            ref={menuRef}
-            className="z-[var(--layer-popover)] min-w-32 overflow-hidden text-popover-foreground"
-            padding="xs"
-            variant="popover"
-            role="menu"
-            style={menuStyle}
-          >
-            {actions.map(({ Icon, id, isDestructive, isDisabled, label, onSelect, showLoading }) => (
-              <button
-                key={id}
-                className={cn(
-                  "flex h-7 w-full items-center gap-1.5 rounded-sm px-2 text-left text-xs font-medium transition-colors disabled:pointer-events-none disabled:opacity-50",
-                  isDestructive
-                    ? "text-destructive hover:bg-destructive/10"
-                    : "text-foreground hover:bg-accent/45 hover:text-accent-foreground"
-                )}
-                type="button"
-                role="menuitem"
-                onClick={() => run(onSelect)}
-                disabled={isDisabled}
-              >
-                <Icon className={showLoading ? "spin" : undefined} size={14} />
-                <span>{label}</span>
-              </button>
-            ))}
-          </Surface>,
-          document.body
-        )
-      : null;
-
+export function MacroActionMenu(props: MacroActionMenuProps): JSX.Element {
+  const { t } = props;
   return (
-    <div className="relative flex shrink-0 items-center">
-      <Button
-        ref={triggerRef}
-        className="h-5 w-5"
-        type="button"
-        variant="ghost"
-        size="icon"
-        title={t("macros.actions")}
-        aria-label={t("macros.actions")}
-        aria-haspopup="menu"
-        aria-expanded={isOpen}
-        onClick={() => setIsOpen((current) => !current)}
-      >
-        <MoreHorizontal size={10} />
-      </Button>
-      {menu}
-    </div>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          className="h-5 w-5"
+          type="button"
+          variant="ghost"
+          size="icon"
+          title={t("macros.actions")}
+          aria-label={t("macros.actions")}
+        >
+          <MoreHorizontal size={10} />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <MenuActionItems actions={createMacroActions(props)} parts={dropdownMenuParts} />
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
-export function MacroContextMenuContent({
-  busyMacroIds,
-  isActive,
-  macro,
-  onCopy,
-  onDelete,
-  onEdit,
-  onSetEnabled,
-  t
-}: MacroActionMenuProps): JSX.Element {
-  const actions = createMacroActions({
-    isActive,
-    isMutationBusy: busyMacroIds.has(macro.id),
-    macro,
-    onCopy,
-    onDelete,
-    onEdit,
-    onSetEnabled,
-    t
-  });
-
+export function MacroContextMenuContent(props: MacroActionMenuProps): JSX.Element {
   return (
     <ContextMenuContent>
-      {actions.map(({ Icon, id, isDestructive, isDisabled, label, onSelect, showLoading }) => (
-        <ContextMenuItem
-          key={id}
-          className={cn("gap-1.5", isDestructive && "text-destructive")}
-          disabled={isDisabled}
-          onSelect={onSelect}
-        >
-          <Icon className={showLoading ? "spin" : undefined} size={14} />
-          <span>{label}</span>
-        </ContextMenuItem>
-      ))}
+      <MenuActionItems actions={createMacroActions(props)} parts={contextMenuParts} />
     </ContextMenuContent>
   );
 }
 
 function createMacroActions({
+  busyMacroIds,
   isActive,
-  isMutationBusy,
   macro,
   onCopy,
   onDelete,
   onEdit,
   onSetEnabled,
   t
-}: Omit<MacroActionMenuProps, "busyMacroIds"> & { isMutationBusy: boolean }): MacroAction[] {
+}: MacroActionMenuProps): MenuAction[] {
+  const isMutationBusy = busyMacroIds.has(macro.id);
   return [
     { Icon: Pencil, id: "edit", isDisabled: isActive, label: t("macros.edit"), onSelect: onEdit },
     { Icon: Copy, id: "copy", isDisabled: isMutationBusy, label: t("macros.copy"), onSelect: onCopy },
     ...(onSetEnabled
       ? [{
           Icon: macro.enabled ? ToggleLeft : ToggleRight,
-          id: "setEnabled" as const,
+          id: "setEnabled",
           isDisabled: isMutationBusy,
           label: t(macro.enabled ? "macros.disable" : "macros.enable"),
           onSelect: () => onSetEnabled(!macro.enabled)
@@ -564,8 +358,8 @@ function createMacroActions({
       isDestructive: true,
       isDisabled: isMutationBusy,
       label: t("macros.delete"),
-      onSelect: onDelete,
-      showLoading: isMutationBusy
+      isLoading: isMutationBusy,
+      onSelect: onDelete
     }
   ];
 }

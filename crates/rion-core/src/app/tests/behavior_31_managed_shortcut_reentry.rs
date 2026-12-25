@@ -130,7 +130,6 @@ fn managed_shortcut_reentry_is_blocked_until_the_exact_physical_cycle_releases()
                 code: Some(code),
                 exact_modifier_codes: Some(exact_modifier_codes),
                 modifier_ownership,
-                suppress_overlay_shortcut: true,
                 ..
             } if phase == "hold" && code == "Digit2" &&
                 exact_modifier_codes == &["ShiftLeft"] &&

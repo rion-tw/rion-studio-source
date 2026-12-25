@@ -5,8 +5,7 @@ import {
   findNearestMacroClickAnchor,
   formatMacroCoordinateClipboard,
   isValidMacroClickOffset,
-  parseMacroCoordinateClipboard,
-  resolveMacroClickOffset
+  parseMacroCoordinateClipboard
 } from "../src/shared/macroCoordinates";
 
 describe("macro coordinate clipboard format", () => {
@@ -148,35 +147,6 @@ describe("macro coordinate clipboard format", () => {
       yPx: 0,
       yReferencePx: 0
     }, "bottom-right", "reference-px")).toEqual({ x: -746, y: -540 });
-  });
-
-  it.each([
-    ["top-left", 12, 34, 12, 34],
-    ["top-center", 12, 34, 62, 34],
-    ["top-right", -12, 34, 88, 34],
-    ["center-left", 12, -16, 12, 34],
-    ["center", 12, -16, 62, 34],
-    ["center-right", -12, -16, 88, 34],
-    ["bottom-left", 12, -16, 12, 84],
-    ["bottom-center", 12, -16, 62, 84],
-    ["bottom-right", -12, -16, 88, 84]
-  ] as const)("resolves %s percent offsets against the viewport", (anchor, x, y, expectedX, expectedY) => {
-    expect(resolveMacroClickOffset({ anchor, unit: "percent", x, y }, { width: 1000, height: 800 }))
-      .toEqual({ x: expectedX, y: expectedY });
-  });
-
-  it("resolves pixel offsets from the current viewport", () => {
-    expect(resolveMacroClickOffset(
-      { anchor: "bottom-right", unit: "px", x: -24, y: -32 },
-      { width: 1024, height: 768 }
-    )).toEqual({ x: 1000, y: 736 });
-  });
-
-  it("resolves reference pixel offsets through the current page zoom", () => {
-    expect(resolveMacroClickOffset(
-      { anchor: "bottom-right", unit: "reference-px", x: -24, y: -30 },
-      { appliedPageZoom: 0.75, width: 1280, height: 720 }
-    )).toEqual({ x: 1248, y: 680 });
   });
 
   it.each([

@@ -29,18 +29,24 @@ const RETAINED_OPERATION_RECORDS: usize = 512;
 #[derive(Clone, Default)]
 struct RuntimeKernelState {
     drag: tab_drag::DragState,
-    applied_operation_ids: HashSet<String>,
-    operation_order: VecDeque<String>,
     operations: HashMap<String, RuntimeOperationRecord>,
     /// Insertion order of `operations` keys; each key appears exactly once.
     operation_record_order: VecDeque<String>,
     ownership: RoleOwnershipRuntime,
     revision: u64,
     tab_activations: HashMap<String, RuntimeTabActivationRecord>,
-    trace: VecDeque<RuntimeOperationTraceRecord>,
     tombstones: HashMap<String, RuntimeTabTombstone>,
     logical_surfaces: HashMap<String, RuntimeLogicalSurfaceRecord>,
     windows: HashMap<String, RuntimeLiveWindowRecord>,
+}
+
+/// Bookkeeping about committed intents. It is appended only after an intent
+/// commits, so it never joins the rollback copy an intent is applied to.
+#[derive(Default)]
+struct RuntimeKernelHistory {
+    applied_operation_ids: HashSet<String>,
+    operation_order: VecDeque<String>,
+    trace: VecDeque<RuntimeOperationTraceRecord>,
 }
 
 pub struct RuntimeKernel {
@@ -65,19 +71,20 @@ impl Default for RuntimeKernel {
             .name("rion-runtime-kernel".to_owned())
             .spawn(move || {
                 let mut state = RuntimeKernelState::default();
+                let mut history = RuntimeKernelHistory::default();
                 while let Ok(request) = receiver.recv() {
                     match request {
                         RuntimeKernelRequest::TabDrag(event, epoch, reply) => {
                             let _ = reply.send(tab_drag::apply(&mut state, event, epoch));
                         }
                         RuntimeKernelRequest::Apply(intent, reply) => {
-                            let _ = reply.send(apply_to_state(&mut state, *intent));
+                            let _ = reply.send(apply_to_state(&mut state, &mut history, *intent));
                         }
                         RuntimeKernelRequest::Snapshot(reply) => {
                             let _ = reply.send(snapshot_state(&state));
                         }
                         RuntimeKernelRequest::Audit(reply) => {
-                            let _ = reply.send(audit_state(&state));
+                            let _ = reply.send(audit_state(&state, &history));
                         }
                     }
                 }
@@ -155,13 +162,50 @@ impl RuntimeKernel {
 
 fn apply_to_state(
     state: &mut RuntimeKernelState,
+    history: &mut RuntimeKernelHistory,
     intent: RuntimeIntent,
 ) -> CoreResult<RuntimeCommit> {
-    let mut candidate = state.clone();
-    let commit = apply_to_candidate(&mut candidate, intent)?;
-    prune_terminal_operations(&mut candidate);
-    validate_state(&candidate)?;
-    *state = candidate;
+    // The most frequent request only reads: it needs no rollback copy, and
+    // tracing it would evict the mutations the trace exists to explain.
+    if matches!(
+        intent,
+        RuntimeIntent::BrowserRuntime(BrowserRuntimeCommand::Snapshot)
+    ) {
+        return apply_browser_runtime(state, BrowserRuntimeCommand::Snapshot);
+    }
+    let (intent_kind, event_source) = intent_trace_identity(&intent);
+    let trace_context = intent_trace_context(&intent);
+    let operation_id = intent.operation_id().map(str::to_owned);
+    let idempotency_key = intent.idempotency_key().map(str::to_owned);
+    let commit = if idempotency_key
+        .as_ref()
+        .is_some_and(|key| history.applied_operation_ids.contains(key))
+    {
+        RuntimeCommit {
+            desired_effects: Vec::new(),
+            membership_changed: false,
+            operation_id,
+            revision: state.revision,
+            status: RuntimeCommitStatus::Duplicate,
+            terminal_events: Vec::new(),
+            window_ids: Vec::new(),
+            browser_result: None,
+        }
+    } else {
+        let mut candidate = state.clone();
+        let mut commit = apply_to_candidate(&mut candidate, intent)?;
+        prune_terminal_operations(&mut candidate);
+        validate_state(&candidate)?;
+        *state = candidate;
+        commit.operation_id = operation_id;
+        if commit.status == RuntimeCommitStatus::Applied
+            && let Some(idempotency_key) = idempotency_key
+        {
+            remember_operation(history, idempotency_key);
+        }
+        commit
+    };
+    record_trace(history, &commit, intent_kind, event_source, trace_context);
     Ok(commit)
 }
 
@@ -169,107 +213,12 @@ fn apply_to_candidate(
     state: &mut RuntimeKernelState,
     intent: RuntimeIntent,
 ) -> CoreResult<RuntimeCommit> {
-    let (intent_kind, event_source) = intent_trace_identity(&intent);
-    let trace_context = intent_trace_context(&intent);
-    if let Some(idempotency_key) = intent.idempotency_key()
-        && state.applied_operation_ids.contains(idempotency_key)
-    {
-        let commit = RuntimeCommit {
-            desired_effects: Vec::new(),
-            membership_changed: false,
-            operation_id: intent.operation_id().map(str::to_owned),
-            revision: state.revision,
-            status: RuntimeCommitStatus::Duplicate,
-            terminal_events: Vec::new(),
-            window_ids: Vec::new(),
-            browser_result: None,
-        };
-        record_trace(state, &commit, intent_kind, event_source, trace_context);
-        return Ok(commit);
-    }
     let operation_id = intent.operation_id().map(str::to_owned);
-    let idempotency_key = intent.idempotency_key().map(str::to_owned);
-    let mut commit = match intent {
+    let commit = match intent {
         RuntimeIntent::BrowserRuntime(command) => apply_browser_runtime(state, command)?,
         RuntimeIntent::CommitTopology(input) => apply_topology(state, input)?,
         RuntimeIntent::CommitPlacement(input) => apply_placement(state, input)?,
         RuntimeIntent::InitializeWindowContext(input) => apply_window_context(state, input)?,
-        RuntimeIntent::EnsureWindow { window_id, .. } => {
-            let changed = !state.windows.contains_key(&window_id);
-            if changed {
-                let revision = next_revision(state);
-                state.windows.insert(
-                    window_id.clone(),
-                    RuntimeLiveWindowRecord {
-                        revision,
-                        window_id: window_id.clone(),
-                        ..RuntimeLiveWindowRecord::default()
-                    },
-                );
-            }
-            basic_commit(state, changed, vec![window_id])
-        }
-        RuntimeIntent::SetWindowGeneration {
-            generation,
-            window_id,
-            ..
-        } => {
-            let current = state
-                .windows
-                .get(&window_id)
-                .map(|window| window.window_generation)
-                .unwrap_or_default();
-            let changed = generation > current || !state.windows.contains_key(&window_id);
-            if changed {
-                let revision = next_revision(state);
-                let window = state.windows.entry(window_id.clone()).or_default();
-                window.window_id = window_id.clone();
-                window.window_generation = generation.max(current);
-                window.placement_sequence = 0;
-                window.revision = revision;
-                let next_generation = RuntimeWindowGeneration(window.window_generation);
-                let tab_ids = window
-                    .tabs
-                    .iter()
-                    .map(|tab| tab.id.clone())
-                    .collect::<Vec<_>>();
-                for tab_id in tab_ids {
-                    if let Some(activation) = state.tab_activations.get_mut(&tab_id)
-                        && activation.window_generation != next_generation
-                    {
-                        if matches!(
-                            activation.phase,
-                            RuntimeTabActivationPhaseRecord::Activating
-                                | RuntimeTabActivationPhaseRecord::Attaching
-                                | RuntimeTabActivationPhaseRecord::Loading
-                        ) {
-                            activation.phase = RuntimeTabActivationPhaseRecord::Failed;
-                        }
-                        activation.native_operation_id = None;
-                        activation.owner_window_id.clone_from(&window_id);
-                        activation.window_generation = next_generation;
-                    }
-                }
-            }
-            basic_commit(state, false, vec![window_id])
-        }
-        RuntimeIntent::SetPersistedName {
-            name, window_id, ..
-        } => {
-            let current = state
-                .windows
-                .get(&window_id)
-                .and_then(|window| window.persisted_name.clone());
-            let changed = current != name;
-            if changed {
-                let revision = next_revision(state);
-                let window = state.windows.entry(window_id.clone()).or_default();
-                window.window_id = window_id.clone();
-                window.persisted_name = name;
-                window.revision = revision;
-            }
-            basic_commit(state, false, vec![window_id])
-        }
         RuntimeIntent::SetTabAudioMuted {
             audio_muted,
             expected_revision,
@@ -507,44 +456,6 @@ fn apply_to_candidate(
             tab_id,
             ..
         } => set_tab_activation_phase(state, activation_attempt_id, tab_id, phase)?,
-        RuntimeIntent::ReplaceWindow {
-            expected_revision,
-            mut window,
-            ..
-        } => {
-            validate_window(&window)?;
-            if expected_revision.is_some_and(|expected| {
-                state
-                    .windows
-                    .get(&window.window_id)
-                    .map(|current| current.revision)
-                    != Some(expected)
-            }) {
-                RuntimeCommit {
-                    desired_effects: Vec::new(),
-                    membership_changed: false,
-                    operation_id: operation_id.clone(),
-                    revision: state.revision,
-                    status: RuntimeCommitStatus::Superseded,
-                    terminal_events: Vec::new(),
-                    window_ids: vec![window.window_id],
-                    browser_result: None,
-                }
-            } else {
-                let membership_changed = state
-                    .windows
-                    .get(&window.window_id)
-                    .is_none_or(|current| tab_set(current) != tab_set(&window));
-                let mut candidate = state.windows.clone();
-                candidate.insert(window.window_id.clone(), window.clone());
-                validate_candidate_ownership(&candidate, &HashSet::new())?;
-                let revision = next_revision(state);
-                window.revision = revision;
-                let window_id = window.window_id.clone();
-                state.windows.insert(window_id.clone(), window);
-                basic_commit(state, membership_changed, vec![window_id])
-            }
-        }
         RuntimeIntent::RemoveWindow { window_id, .. } => {
             let removed = state.windows.remove(&window_id);
             if removed.is_some() {
@@ -609,13 +520,6 @@ fn apply_to_candidate(
             terminal_code,
         } => terminalize_operation(state, operation_id, phase, terminal_code)?,
     };
-    commit.operation_id = operation_id.clone();
-    if commit.status == RuntimeCommitStatus::Applied
-        && let Some(idempotency_key) = idempotency_key
-    {
-        remember_operation(state, idempotency_key);
-    }
-    record_trace(state, &commit, intent_kind, event_source, trace_context);
     Ok(commit)
 }
 
@@ -627,13 +531,15 @@ fn snapshot_state(state: &RuntimeKernelState) -> CoreResult<RuntimeSnapshot> {
         operations: state.operations.clone(),
         revision: state.revision,
         tab_activations: state.tab_activations.clone(),
-        trace: state.trace.iter().cloned().collect(),
         tombstones: state.tombstones.clone(),
         windows: state.windows.clone(),
     })
 }
 
-fn audit_state(state: &RuntimeKernelState) -> CoreResult<RuntimeInvariantAudit> {
+fn audit_state(
+    state: &RuntimeKernelState,
+    history: &RuntimeKernelHistory,
+) -> CoreResult<RuntimeInvariantAudit> {
     validate_state(state)?;
     Ok(RuntimeInvariantAudit {
         live_tab_count: state.windows.values().map(|window| window.tabs.len()).sum(),
@@ -646,7 +552,7 @@ fn audit_state(state: &RuntimeKernelState) -> CoreResult<RuntimeInvariantAudit> 
             .count(),
         revision: state.revision,
         tombstone_count: state.tombstones.len(),
-        trace: state.trace.iter().cloned().collect(),
+        trace: history.trace.iter().cloned().collect(),
     })
 }
 
@@ -1402,13 +1308,14 @@ fn apply_topology(
         {
             continue;
         }
-        // A Core-admitted live Chromium gesture reuses the same document and
-        // launch attempt. Its readiness completion is attempt-fenced, not bound
-        // to a retired native attach operation. Legacy native callbacks retain
-        // their original generation fence and must still be cancelled below.
-        let live_drag_transfer =
-            state.drag.transfers_tab(tab_id) && activation.native_operation_id.is_none();
-        if !live_drag_transfer
+        // Moving a Chromium tab to another window, by gesture or by command,
+        // reuses the same document and launch attempt. Its readiness completion
+        // is attempt-fenced, not bound to a retired native attach operation.
+        // Legacy native callbacks retain their original generation fence and a
+        // recreated host loses the document; both must still be cancelled below.
+        let live_transfer = activation.native_operation_id.is_none()
+            && (state.drag.transfers_tab(tab_id) || activation.owner_window_id != *owner_window_id);
+        if !live_transfer
             && matches!(
                 activation.phase,
                 RuntimeTabActivationPhaseRecord::Activating
@@ -1435,7 +1342,6 @@ fn apply_topology(
         activation.owner_window_id.clone_from(owner_window_id);
         activation.window_generation = *window_generation;
     }
-    validate_state(state)?;
     Ok(RuntimeCommit {
         desired_effects: Vec::new(),
         membership_changed,
@@ -1608,14 +1514,14 @@ fn next_revision(state: &mut RuntimeKernelState) -> u64 {
     state.revision
 }
 
-fn remember_operation(state: &mut RuntimeKernelState, operation_id: String) {
-    if !state.applied_operation_ids.insert(operation_id.clone()) {
+fn remember_operation(history: &mut RuntimeKernelHistory, operation_id: String) {
+    if !history.applied_operation_ids.insert(operation_id.clone()) {
         return;
     }
-    state.operation_order.push_back(operation_id);
-    while state.operation_order.len() > RETAINED_OPERATION_IDS {
-        if let Some(expired) = state.operation_order.pop_front() {
-            state.applied_operation_ids.remove(&expired);
+    history.operation_order.push_back(operation_id);
+    while history.operation_order.len() > RETAINED_OPERATION_IDS {
+        if let Some(expired) = history.operation_order.pop_front() {
+            history.applied_operation_ids.remove(&expired);
         }
     }
 }

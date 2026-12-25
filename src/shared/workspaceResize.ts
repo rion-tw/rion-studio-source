@@ -13,10 +13,6 @@ interface WorkspaceResizeSnapOptions {
   previousPosition?: number;
 }
 
-type WorkspaceResizeIndicatorPayload =
-  | { type: "hide" }
-  | { label: string; type: "show" | "update" };
-
 export function snapWorkspaceResizePosition(
   requestedPosition: number,
   options: WorkspaceResizeSnapOptions
@@ -66,24 +62,6 @@ export function formatWorkspaceResizeRatio(rect: Pick<NormalizedRect, "height" |
 export function formatWorkspaceResizePercent(value: number): string {
   const percent = Math.round(value * 1_000) / 10;
   return `${Number.isInteger(percent) ? percent.toFixed(0) : percent.toFixed(1)}%`;
-}
-
-export function isWorkspaceResizeIndicatorPayload(value: unknown): value is WorkspaceResizeIndicatorPayload {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-
-  const payload = value as Partial<WorkspaceResizeIndicatorPayload>;
-  if (payload.type === "hide") {
-    return true;
-  }
-
-  return (
-    (payload.type === "show" || payload.type === "update") &&
-    typeof payload.label === "string" &&
-    payload.label.length > 0 &&
-    payload.label.length <= 40
-  );
 }
 
 function createWorkspaceResizeSnapCandidates(min: number, max: number, initialPosition: number): number[] {

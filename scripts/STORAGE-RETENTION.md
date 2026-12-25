@@ -10,7 +10,6 @@ It runs locally on demand, not through a background schedule. Housekeeping error
 | Generated output         | Expiry  | Size target |
 | ------------------------ | ------- | ----------- |
 | `.desktop-e2e-artifacts` | 14 days | 2 GiB       |
-| `test-results`           | 14 days | 2 GiB       |
 
 Expiry removes old candidates even if they are among the newest three. Size-based eviction otherwise keeps the newest three groups (two for isolated D1 state). Outputs modified in the last 24 hours are protected; Turbo cache has a one-hour grace period. These are soft size targets: in-use, recent or pinned data wins over the target, and excess is reported.
 

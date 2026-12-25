@@ -16,8 +16,10 @@ import type {
   ChromiumRuntimeEmptyHostIdentity,
   ChromiumRuntimeHostPort
 } from "./chromiumRuntimeEffectExecutor";
-import type { ChromiumRuntimeWindowStateObserver } from
-  "./chromiumRuntimeHostPorts";
+import type {
+  ChromiumRuntimeTabAudioReader,
+  ChromiumRuntimeWindowStateObserver
+} from "./chromiumRuntimeHostPorts";
 import type { ChromiumRuntimeAppKitProjectionTransaction } from
   "./chromiumRuntimeProjectionTransaction";
 import { readMacosAppKitFullscreenToolbar } from
@@ -66,8 +68,14 @@ import {
   initializeMacosAppKitWorkspaceBackground,
   prepareMacosAppKitWorkspaceDividerProjection,
 } from "./macosAppKitWorkspaceDividerProjection";
+import {
+  captureMacosAppKitTabProjection,
+  commitMacosAppKitTabProjection,
+  refreshMacosAppKitTabMetadata
+} from "./macosAppKitTabPresentation";
 import { applyMacosAppKitRuntimeWindowPreferences } from
   "./macosAppKitRuntimeWindowPreferences";
+import { MACOS_RUNTIME_TAB_DRAG_ACTIONS } from "./macosRuntimeTabDrag";
 import {
   bindMacosAppKitRuntimeWindowState,
   installMacosAppKitRuntimeWindowListeners,
@@ -79,6 +87,7 @@ import {
   snapshotMacosAppKitRuntimeHostObservation,
   type MacosAppKitCapturedWindowState
 } from "./macosAppKitRuntimeWindowState";
+import { subscribeWorkspaceWebLanguage } from "./workspaceStartPage";
 import type {
   AppKitRuntimeHostIdentity,
   ElectronBaseWindowConstructor,
@@ -103,7 +112,7 @@ export type {
   RawNativeAppKitRuntimeHost
 } from "./macosAppKitRuntimePorts";
 
-export const RION_APPKIT_RUNTIME_ABI_VERSION = 11;
+export const RION_APPKIT_RUNTIME_ABI_VERSION = 12;
 const MAX_NATIVE_EVENT_BYTES = 96 * 1024;
 function requireNativeController(
   record: HostRecord,
@@ -149,6 +158,7 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
   readonly #ownerByNativeId = new Map<number, HostRecord>();
   readonly #ownerByNativeWindow = new WeakMap<object, HostRecord>();
   readonly #lastNativeGeneration = new Map<string, number>();
+  #readTabAudio: ChromiumRuntimeTabAudioReader = () => null;
   #windowPreferences: RuntimeWindowPreferencesRecord = Object.freeze({
     alwaysHideTabCloseButton: false,
     alwaysShowToolbarInFullScreen: false,
@@ -218,6 +228,9 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
           MacosAppKitBaseWindowPort
       }
     });
+  }
+  bindTabAudio(read: ChromiumRuntimeTabAudioReader): void {
+    this.#readTabAudio = read;
   }
   applyWindowPreferences(preferences: RuntimeWindowPreferencesRecord): void {
     const hosts = [...this.#activeByLogicalWindow.values()]
@@ -494,6 +507,8 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
         );
       }
       record.state = "active";
+      record.unsubscribeLanguage = subscribeWorkspaceWebLanguage(
+        () => this.#refreshTabMetadata(record));
       if (!initialTab && (native.isVisible() || native.isFocused())) {
         fail(
           "ELECTRON_MACOS_APPKIT_EMPTY_HOST_VISIBLE",
@@ -531,6 +546,9 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
       controllerDetached: false,
       controllerIdentityValidated: false,
       nativeProjectionRevision: 0,
+      nativeTabPresentation: "",
+      tabStateRevision: 0,
+      unsubscribeLanguage: null,
       windowGeneration,
       topologyRevision,
       normalBounds: Object.freeze({ ...target.bounds }),
@@ -644,6 +662,7 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
         record as HostRecord,
         () => this.#initializeTab(record as HostRecord, tab)
       ),
+      refreshAppKitTabAudio: () => this.#refreshTabMetadata(record as HostRecord),
       releaseAppKitSurfaceAttachment: (tabId: string) => this.#withCurrent(
         record as HostRecord,
         () => {
@@ -754,7 +773,7 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
         event
       ),
       closed: () => this.#onClosed(record as HostRecord),
-      enteredFullScreen: () => this.#refreshLayout(record as HostRecord),
+      enteredFullScreen: () => this.#observeNativeLayout(record as HostRecord),
       hidden: () => this.#publishRuntimeWindowState(record as HostRecord, "hide"),
       leftFullScreen: () => {
         const current = record as HostRecord;
@@ -762,26 +781,22 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
           current.controller && current.state !== "closed" &&
           current.state !== "closing" && this.#isExactOwner(current)
         ) {
-          try {
-            // AppKit owns DidExitFullScreen and restores its windowed chrome.
-            // Re-preparing here mutates the style mask inside Electron's native
-            // notification and synchronously re-enters Rust layout readback
-            // while prepareFullscreen still holds the controller mutex.
-            this.#refreshLayout(current);
-          } catch (error) {
-            this.#poison(current, error);
-          }
+          // AppKit owns DidExitFullScreen and restores its windowed chrome.
+          // Re-preparing here mutates the style mask inside Electron's native
+          // notification and synchronously re-enters Rust layout readback
+          // while prepareFullscreen still holds the controller mutex.
+          this.#observeNativeLayout(current);
         }
       },
-      maximized: () => this.#refreshLayout(record as HostRecord),
+      maximized: () => this.#observeNativeLayout(record as HostRecord),
       minimized: () => this.#publishRuntimeWindowState(
         record as HostRecord,
         "minimize"
       ),
       moved: () => undefined,
-      resized: () => this.#refreshLayout(record as HostRecord),
+      resized: () => this.#observeNativeLayout(record as HostRecord),
       restored: () => {
-        this.#refreshLayout(record as HostRecord);
+        this.#observeNativeLayout(record as HostRecord);
         this.#publishRuntimeWindowState(record as HostRecord, "restore");
       },
       shown: () => this.#publishRuntimeWindowState(record as HostRecord, "show")
@@ -873,12 +888,12 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
     const previousActive = record.projectedActiveTabId;
     const previousTopologyRevision = record.topologyRevision;
     const previousAdapterSequence = record.lastAdapterSequence;
-    const previousNativeProjectionRevision = record.nativeProjectionRevision;
+    const previousTabStateRevision = record.tabStateRevision;
     const nativeTabProjectionChanged =
       previousActive !== projection.activeTabId ||
       !sameAppKitTabProjection(previousTabs, tabs);
     let state: "prepared" | "committed" | "rolled-back" | "failed" = "prepared";
-    let committedNativeProjectionRevision = 0;
+    let committedTabStateRevision = 0;
     let quarantineRequired = false;
 
     const restorePreviousJavaScriptProjection = (): void => {
@@ -891,7 +906,7 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
       record.lastAdapterSequence = previousAdapterSequence;
     };
     const previousProjectionStillCurrent = (): boolean =>
-      record.nativeProjectionRevision === previousNativeProjectionRevision &&
+      record.tabStateRevision === previousTabStateRevision &&
       record.topologyRevision === previousTopologyRevision &&
       record.lastAdapterSequence === previousAdapterSequence &&
       record.projectedActiveTabId === previousActive &&
@@ -909,34 +924,20 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
             "The prepared AppKit projection lost its exact prior native state."
           );
         }
+        const restoreNative = captureMacosAppKitTabProjection(record);
         record.projectedTabs.clear();
         for (const [tabId, tab] of tabs) record.projectedTabs.set(tabId, tab);
         record.projectedActiveTabId = projection.activeTabId;
         try {
           if (nativeTabProjectionChanged) this.#commitNativeProjection(record);
-          committedNativeProjectionRevision = record.nativeProjectionRevision;
+          committedTabStateRevision = record.tabStateRevision;
           record.topologyRevision = projection.topologyRevision;
           record.lastAdapterSequence = projection.adapterSequence;
           state = "committed";
         } catch (error) {
           restorePreviousJavaScriptProjection();
           state = "failed";
-          const restored = (() => {
-            try {
-              const receipt = record.controller?.restoreLastVerifiedTabProjection?.(
-                record.identity
-              );
-              return receipt?.projectionRevision ===
-                  String(previousNativeProjectionRevision) &&
-                receipt.tabCount === previousTabs.size &&
-                receipt.activeTabId === previousActive;
-            } catch {
-              return false;
-            }
-          })();
-          if (restored) {
-            record.nativeProjectionRevision = previousNativeProjectionRevision;
-          } else {
+          if (!restoreNative()) {
             quarantineRequired = true;
             this.#markProjectionPoisoned(record, error);
           }
@@ -959,7 +960,7 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
         }
         this.#withCurrent(record, () => {
           if (
-            record.nativeProjectionRevision !== committedNativeProjectionRevision ||
+            record.tabStateRevision !== committedTabStateRevision ||
             record.topologyRevision !== projection.topologyRevision ||
             record.lastAdapterSequence !== projection.adapterSequence
           ) {
@@ -1039,7 +1040,7 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
     }
     const previous = new Map(record.projectedTabs);
     const previousActive = record.projectedActiveTabId;
-    const previousNativeProjectionRevision = record.nativeProjectionRevision;
+    const restoreNative = captureMacosAppKitTabProjection(record);
     for (const tabId of visibleTabIds) {
       const current = record.projectedTabs.get(tabId)!;
       record.projectedTabs.set(tabId, Object.freeze({
@@ -1054,24 +1055,7 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
       record.projectedTabs.clear();
       for (const [tabId, tab] of previous) record.projectedTabs.set(tabId, tab);
       record.projectedActiveTabId = previousActive;
-      const restored = (() => {
-        try {
-          const receipt = record.controller?.restoreLastVerifiedTabProjection?.(
-            record.identity
-          );
-          return receipt?.projectionRevision ===
-              String(previousNativeProjectionRevision) &&
-            receipt.tabCount === previous.size &&
-            receipt.activeTabId === previousActive;
-        } catch {
-          return false;
-        }
-      })();
-      if (restored) {
-        record.nativeProjectionRevision = previousNativeProjectionRevision;
-      } else {
-        this.#markProjectionPoisoned(record, error);
-      }
+      if (!restoreNative()) this.#markProjectionPoisoned(record, error);
       throw error;
     }
     record.presentation.coreProjectionApplied({ topologyRevision: projection.topologyRevision,
@@ -1099,38 +1083,17 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
 
   #commitNativeProjection(record: HostRecord): void {
     const controller = requireNativeController(record, "a native tab projection");
-    const revision = record.nativeProjectionRevision + 1;
-    if (!Number.isSafeInteger(revision)) {
-      fail(
-        "ELECTRON_MACOS_APPKIT_PROJECTION_REVISION_EXHAUSTED",
-        "The native AppKit projection revision is exhausted."
-      );
-    }
-    record.nativeProjectionRevision = revision;
-    const tabs = [...record.projectedTabs.values()].map((tab) => ({
-      tabId: tab.tabId,
-      name: tab.name,
-      phase: tab.phase,
-      tabType: tab.tabType,
-      ...(tab.workspaceTemplate === undefined
-        ? {}
-        : { workspaceTemplate: tab.workspaceTemplate })
-    }));
-    const receipt = controller.applyTabProjection(
-      record.identity,
-      String(revision),
-      tabs,
-      record.projectedActiveTabId
-    );
-    if (
-      receipt.projectionRevision !== String(revision) ||
-      receipt.tabCount !== tabs.length ||
-      receipt.activeTabId !== record.projectedActiveTabId
-    ) {
-      fail(
-        "ELECTRON_MACOS_APPKIT_PROJECTION_RECEIPT_INVALID",
-        "The native AppKit controller returned a mismatched projection receipt."
-      );
+    record.tabStateRevision += 1;
+    commitMacosAppKitTabProjection(record, controller, this.#readTabAudio);
+  }
+
+  /** EventBound: an audio or language event updates only what the strip does not show yet. */
+  #refreshTabMetadata(record: HostRecord): void {
+    if (record.state !== "active" || !record.controller || !this.#isExactOwner(record)) return;
+    try {
+      refreshMacosAppKitTabMetadata(record, record.controller, this.#readTabAudio);
+    } catch (error) {
+      this.#input.onError(normalizeRionBridgeError(error, "ELECTRON_MACOS_APPKIT_TAB_METADATA_FAILED"));
     }
   }
 
@@ -1245,6 +1208,15 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
     }
   }
 
+  /** Native listeners have no caller: an escaped error is an uncaught exception. */
+  #observeNativeLayout(record: HostRecord): void {
+    try {
+      this.#refreshLayout(record);
+    } catch {
+      // #refreshLayout already reported the failure and retired this host.
+    }
+  }
+
   #publishRuntimeWindowState(record: HostRecord,
     source: "hide" | "minimize" | "restore" | "show"): void {
     if (record.state !== "active" || !this.#isExactOwner(record)) return;
@@ -1300,7 +1272,11 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
       );
     }
     const primary = this.#activeByLogicalWindow.get(primaryWindowId);
-    const source = this.#activeByLogicalWindow.get(sourceWindowId);
+    // The drag session owner tracks its own source and can retire that emptied
+    // window while the pointer still hovers this host, which must stay healthy.
+    const source = MACOS_RUNTIME_TAB_DRAG_ACTIONS.has(action.type)
+      ? primary
+      : this.#activeByLogicalWindow.get(sourceWindowId);
     if (!primary || !source || !this.#isExactOwner(primary) || !this.#isExactOwner(source)) {
       fail(
         "ELECTRON_MACOS_APPKIT_ACTION_HOST_STALE",
@@ -1474,6 +1450,7 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
       error?.code
     );
     removeMacosAppKitRuntimeWindowListeners(record.native, record.listeners);
+    record.unsubscribeLanguage?.();
     if (this.#activeByLogicalWindow.get(record.identity.logicalWindowId) === record) {
       this.#activeByLogicalWindow.delete(record.identity.logicalWindowId);
       this.#slotRetries.delete(record.identity.logicalWindowId);

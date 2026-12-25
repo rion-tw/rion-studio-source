@@ -80,9 +80,7 @@ interface SettingsViewProps {
   onGameBrowserSettingsPatch?: (patch: GameBrowserSettingsPatch) => Promise<GameBrowserSettings>;
   onMacroSettingsChange: (settings: MacroSettings) => Promise<MacroSettings>;
   onClearQuickAccessRecent?: () => Promise<void>;
-  onRuntimeWindowPreferencesChange: (
-    preferences: RuntimeWindowPreferences
-  ) => Promise<RuntimeWindowPreferences>;
+  onRuntimeWindowPreferencesChange: (patch: Partial<RuntimeWindowPreferences>) => Promise<unknown>;
   onLoadSystemFonts: () => Promise<SystemFontFamily[]>;
   onPreviewPortableImport: () => Promise<PortableImportPreview | null>;
   onApplyPortableImport: (input: PortableImportInput) => Promise<PortableImportResult>;
@@ -175,6 +173,7 @@ function SettingsViewBase({
     return onGameBrowserSettingsChange({
       ...normalizedSettings,
       ...(patch.macroBadgePosition ? { macroBadgePosition: patch.macroBadgePosition } : {}),
+      ...(patch.macroToolButtonPosition ? { macroToolButtonPosition: patch.macroToolButtonPosition } : {}),
       ...(patch.macroOverlay ? {
         macroOverlay: { ...normalizedSettings.macroOverlay, ...patch.macroOverlay }
       } : {}),
@@ -216,6 +215,13 @@ function SettingsViewBase({
     }))
       .catch(onError)
       .finally(() => setIsFontSmoothingSaving(false));
+  }
+
+  function saveRuntimeWindowPreference(patch: Partial<RuntimeWindowPreferences>): void {
+    setIsRuntimeWindowPreferencesSaving(true);
+    void onRuntimeWindowPreferencesChange(patch)
+      .catch(onError)
+      .finally(() => setIsRuntimeWindowPreferencesSaving(false));
   }
 
   function handleOpenPortableExport(): void {
@@ -450,15 +456,7 @@ function SettingsViewBase({
                     aria-label={t("settings.alwaysHideTabCloseButton")}
                     checked={runtimeWindowPreferences.alwaysHideTabCloseButton}
                     disabled={isRuntimeWindowPreferencesSaving}
-                    onCheckedChange={(alwaysHideTabCloseButton) => {
-                      setIsRuntimeWindowPreferencesSaving(true);
-                      void onRuntimeWindowPreferencesChange({
-                        ...runtimeWindowPreferences,
-                        alwaysHideTabCloseButton
-                      })
-                        .catch(onError)
-                        .finally(() => setIsRuntimeWindowPreferencesSaving(false));
-                    }}
+                    onCheckedChange={(alwaysHideTabCloseButton) => saveRuntimeWindowPreference({ alwaysHideTabCloseButton })}
                   />
                 }
               />
@@ -470,15 +468,7 @@ function SettingsViewBase({
                     aria-label={t("settings.alwaysShowToolbarInFullScreen")}
                     checked={runtimeWindowPreferences.alwaysShowToolbarInFullScreen}
                     disabled={isRuntimeWindowPreferencesSaving}
-                    onCheckedChange={(alwaysShowToolbarInFullScreen) => {
-                      setIsRuntimeWindowPreferencesSaving(true);
-                      void onRuntimeWindowPreferencesChange({
-                        ...runtimeWindowPreferences,
-                        alwaysShowToolbarInFullScreen
-                      })
-                        .catch(onError)
-                        .finally(() => setIsRuntimeWindowPreferencesSaving(false));
-                    }}
+                    onCheckedChange={(alwaysShowToolbarInFullScreen) => saveRuntimeWindowPreference({ alwaysShowToolbarInFullScreen })}
                   />
                 }
               />
@@ -491,15 +481,7 @@ function SettingsViewBase({
                     aria-label={t("settings.restoreGameWindowsOnStartup")}
                     checked={runtimeWindowPreferences.restoreGameWindowsOnStartup}
                     disabled={isRuntimeWindowPreferencesSaving}
-                    onCheckedChange={(restoreGameWindowsOnStartup) => {
-                      setIsRuntimeWindowPreferencesSaving(true);
-                      void onRuntimeWindowPreferencesChange({
-                        ...runtimeWindowPreferences,
-                        restoreGameWindowsOnStartup
-                      })
-                        .catch(onError)
-                        .finally(() => setIsRuntimeWindowPreferencesSaving(false));
-                    }}
+                    onCheckedChange={(restoreGameWindowsOnStartup) => saveRuntimeWindowPreference({ restoreGameWindowsOnStartup })}
                   />
                 }
               />

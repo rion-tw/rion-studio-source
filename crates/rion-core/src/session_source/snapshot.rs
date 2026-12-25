@@ -53,7 +53,9 @@ pub(crate) fn released(root: &Path, platform: rion_platform::Platform) -> Result
             // One native handle inventory under the held Core instance lock.
             // Remaining WebKit processes can outlive the shell and must not own the source.
             let output = rion_platform::background_command("/usr/sbin/lsof")
-                .args(["-n", "-P", "-F", "n"])
+                // `-w`: an unreachable network or FUSE volume elsewhere only
+                // prints a warning and says nothing about this local source.
+                .args(["-w", "-n", "-P", "-F", "n"])
                 .output()
                 .map_err(|_| "SOURCE_RELEASE_UNPROVEN")?;
             if !output.status.success() || !output.stderr.is_empty() {

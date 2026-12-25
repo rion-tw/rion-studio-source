@@ -53,6 +53,24 @@ fn actor_with_cancellations() -> (
     )
 }
 
+fn failed_result(
+    effect_id: String,
+    operation_id: String,
+    code: &str,
+    message: &str,
+) -> CoreEffectResult {
+    CoreEffectResult {
+        effect_id,
+        operation_id,
+        ok: false,
+        value_json: None,
+        error: Some(CoreErrorPayload {
+            code: code.to_owned(),
+            message: message.to_owned(),
+        }),
+    }
+}
+
 fn success(request: &CoreEffectRequest) -> CoreEffectResult {
     CoreEffectResult {
         effect_id: request.effect_id.clone(),
@@ -1054,4 +1072,123 @@ fn child_effect_keeps_its_operation_id_and_carries_the_tab_mutation_parent() {
     assert_ne!(request.operation_id, "native-tabMutation-7");
     actor.dispatch_results(vec![success(&request)]).unwrap();
     assert!(handle.outcome.blocking_recv().unwrap().error.is_none());
+}
+
+#[test]
+fn a_cancelled_operation_still_compensates_the_steps_that_committed() {
+    let (actor, effects, cancellations) = actor_with_cancellations();
+    let focus = |role_id: &str| CoreEffectAction::EmbeddedFocusRole {
+        role_id: role_id.to_owned(),
+        zoom_factor: None,
+    };
+    let handle = actor
+        .start(OperationPlan {
+            steps: vec![
+                OperationStep {
+                    effect: effect(focus("attached")),
+                    compensation: Some(effect(CoreEffectAction::EmbeddedDestroyRole {
+                        role_id: "attached".to_owned(),
+                    })),
+                },
+                OperationStep {
+                    effect: effect(focus("loading")),
+                    compensation: None,
+                },
+            ],
+        })
+        .unwrap();
+    let next = || {
+        effects
+            .recv_timeout(Duration::from_secs(1))
+            .unwrap()
+            .remove(0)
+    };
+    actor.dispatch_results(vec![success(&next())]).unwrap();
+    let loading = next();
+    assert!(actor.cancel(&loading.operation_id).unwrap());
+    cancellations.recv_timeout(Duration::from_secs(1)).unwrap();
+    actor
+        .dispatch_results(vec![failed_result(
+            loading.effect_id,
+            loading.operation_id,
+            "CHROMIUM_RUNTIME_EFFECT_CANCELLED",
+            "cancelled",
+        )])
+        .unwrap();
+
+    let compensation = next();
+    assert!(matches!(
+        &compensation.action,
+        CoreEffectAction::EmbeddedDestroyRole { role_id } if role_id == "attached"
+    ));
+    // Repeating the stop must not cancel the cleanup it is waiting for.
+    actor.cancel(&compensation.operation_id).unwrap();
+    assert!(matches!(
+        cancellations.try_recv(),
+        Err(mpsc::TryRecvError::Empty)
+    ));
+    actor
+        .dispatch_results(vec![success(&compensation)])
+        .unwrap();
+    let outcome = handle.outcome.blocking_recv().unwrap();
+    assert!(outcome.compensation_failures.is_empty());
+    assert_eq!(outcome.compensation_results.len(), 1);
+    assert_eq!(
+        outcome.error.map(|error| error.code).as_deref(),
+        Some("CHROMIUM_RUNTIME_EFFECT_CANCELLED")
+    );
+}
+
+#[test]
+fn a_result_after_the_deadline_is_compensated_as_an_indeterminate_commit() {
+    let (effect_sender, effects) = mpsc::channel();
+    // A blocked event queue holds the emitter past the wire deadline, so the
+    // result arrives late while the plan has not started its own timeout yet.
+    let actor = OperationActor::new(Arc::new(move |requests| {
+        let late = matches!(
+            requests[0].action,
+            CoreEffectAction::EmbeddedFocusRole { .. }
+        );
+        effect_sender.send(requests).unwrap();
+        if late {
+            thread::sleep(Duration::from_millis(150));
+        }
+    }));
+    let mut step = effect(CoreEffectAction::EmbeddedFocusRole {
+        role_id: "role-1".to_owned(),
+        zoom_factor: None,
+    });
+    step.timeout = Duration::from_millis(20);
+    step.compensate_on_rejected_result = false;
+    let handle = actor
+        .start(OperationPlan {
+            steps: vec![OperationStep {
+                effect: step,
+                compensation: Some(effect(CoreEffectAction::EmbeddedDestroyRole {
+                    role_id: "role-1".to_owned(),
+                })),
+            }],
+        })
+        .unwrap();
+    let late = effects
+        .recv_timeout(Duration::from_secs(1))
+        .unwrap()
+        .remove(0);
+    thread::sleep(Duration::from_millis(60));
+    let report = actor.dispatch_results(vec![success(&late)]).unwrap();
+    assert_eq!(report.late, [late.effect_id]);
+
+    let compensation = effects
+        .recv_timeout(Duration::from_secs(1))
+        .expect("a late commit must be reversed")
+        .remove(0);
+    actor
+        .dispatch_results(vec![success(&compensation)])
+        .unwrap();
+    let outcome = handle.outcome.blocking_recv().unwrap();
+    assert_eq!(
+        outcome.error.map(|error| error.code).as_deref(),
+        Some("CORE_EFFECT_TIMEOUT")
+    );
+    assert_eq!(outcome.compensation_results.len(), 1);
 }

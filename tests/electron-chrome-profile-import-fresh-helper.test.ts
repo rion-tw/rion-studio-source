@@ -129,7 +129,10 @@ function createNativeSessionStore() {
   return { cookies, factory, flushStorageData, localStorage, session };
 }
 
-function helper(store: ReturnType<typeof createNativeSessionStore>) {
+function helper(
+  store: ReturnType<typeof createNativeSessionStore>,
+  verify = vi.fn(async (): Promise<"authenticated"> => "authenticated")
+) {
   return new ChromeProfileImportFreshHelper({
     platform: "darwin",
     sessions: store.factory,
@@ -143,9 +146,7 @@ function helper(store: ReturnType<typeof createNativeSessionStore>) {
         return [...entries];
       })
     },
-    auth: {
-      verify: vi.fn(async (): Promise<"authenticated"> => "authenticated")
-    }
+    auth: { verify }
   });
 }
 
@@ -255,6 +256,50 @@ describe("fresh-process Chrome profile import helper", () => {
     });
     expect(receipt.verifierInstanceId).toMatch(/^[0-9a-f-]{36}$/u);
     expect(store.factory.fromPath).toHaveBeenCalledTimes(2);
+  });
+
+  it("proves the imported inventory before the authentication page rotates its cookies", async () => {
+    const store = createNativeSessionStore();
+    await helper(store).run(
+      request("apply", "applying", 3, payload.byteLength), Buffer.from(payload)
+    );
+    const probe = vi.fn(async (): Promise<"authenticated"> => {
+      store.cookies[0]!.value = "rotated-by-server";
+      return "authenticated";
+    });
+    const verify = await helper(store, probe).run(request(
+      "verify", "awaitingFreshVerification", 5, payload.byteLength,
+      {
+        parentExitEvidenceSha256: "b".repeat(64),
+        authProbe: {
+          verificationUrl: "https://game.example/profile",
+          authenticatedPath: "/profile",
+          loginPath: "/user/login"
+        }
+      }
+    ), Buffer.concat([Buffer.alloc(32, 7), payload]));
+    expect(probe).toHaveBeenCalledOnce();
+    expect(JSON.parse(verify.metadataBytes.toString())).toMatchObject({
+      authState: "authenticated",
+      inventorySha256: createHash("sha256").update(payload).digest("hex")
+    });
+    expect(verify.outcome).toBe("applied");
+  });
+
+  it("round-trips a cookie the source site set without a SameSite attribute", async () => {
+    const store = createNativeSessionStore();
+    const unspecified = Buffer.from(payload.toString().replace('"lax"', '"unspecified"'));
+    const apply = await helper(store).run(
+      request("apply", "applying", 3, unspecified.byteLength), Buffer.from(unspecified)
+    );
+    expect(apply.outcome).toBe("applied");
+    expect(store.session.cookies.set).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ name: "sid", sameSite: "unspecified" })
+    );
+    const snapshot = await helper(store).run(
+      request("snapshot", "prepared", 1, 0), Buffer.alloc(0)
+    );
+    expect(snapshot.secretBytes).toEqual(unspecified);
   });
 
   it("snapshots both an empty role and an exact existing role inventory", async () => {

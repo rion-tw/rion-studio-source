@@ -819,6 +819,33 @@ describe("ChromiumPopupLifecycleCoordinator", () => {
     await subject.coordinator.dispose();
   });
 
+  it("follows its owner's own zoom so the next window zoom still applies", async () => {
+    const subject = harness();
+    const { window } = createAllowedWindow(subject);
+    await eventually(() => window.visible);
+    window.webContents.commit(subject.details.url);
+    expect(window.webContents.zoomFactor).toBe(1.25);
+    subject.snapshot.current = {
+      ...subject.snapshot.current,
+      roles: [{ ...subject.snapshot.current.roles[0]!, zoomFactor: 1.5 }]
+    };
+    subject.coordinator.followOwnerZoom({ ownerKind: "role", ownerId: "role-2", nativeGeneration: 3 });
+    expect(window.webContents.zoomFactor).toBe(1.25);
+    subject.coordinator.followOwnerZoom({ ownerKind: "role", ownerId: "role-1", nativeGeneration: 3 });
+    expect(window.webContents.zoomFactor).toBe(1.5);
+    const transaction = await subject.coordinator.prepareWindowZoomTransaction({
+      nextZoomFactor: 1.2,
+      previousZoomFactor: 1,
+      topologyRevision: 9,
+      windowGeneration: 1,
+      windowId: "window-1"
+    });
+    transaction.apply();
+    transaction.commit();
+    expect(window.webContents.zoomFactor).toBeCloseTo(1.8);
+    await subject.coordinator.dispose();
+  });
+
   it("fails the popup when a committed document rejects its zoom", async () => {
     const subject = harness();
     const { window } = createAllowedWindow(subject);

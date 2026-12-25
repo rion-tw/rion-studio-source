@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -131,6 +131,7 @@ beforeEach(() => {
     getGameBrowserSettings: vi.fn().mockResolvedValue({}),
     getMacroSettings: vi.fn().mockResolvedValue({}),
     getRuntimeWindowPreferences: vi.fn().mockResolvedValue({}),
+    onRuntimeWindowPreferencesChanged: vi.fn(() => () => undefined),
     onMacroPageRequested: vi.fn().mockReturnValue(unsubscribe),
     onQuickAccessRequested: vi.fn().mockReturnValue(unsubscribe),
     presentQuickAccessRequest: vi.fn().mockResolvedValue(false),
@@ -160,5 +161,18 @@ describe("App first-run gate ordering", () => {
     expect(screen.getByText("First-run onboarding")).toBeTruthy();
     expect(screen.queryByText("Legal onboarding")).toBeNull();
     expect(screen.queryByText("App sidebar")).toBeNull();
+  });
+
+  it("builds Quick Access rows only while the palette is open", async () => {
+    state.legalAccepted = true;
+    state.onboardingVisible = false;
+    HTMLDialogElement.prototype.showModal = function showModal(): void { this.setAttribute("open", ""); };
+    render(<MemoryRouter><App /></MemoryRouter>);
+
+    const palette = screen.getByTestId("quick-access-palette");
+    expect(palette.querySelectorAll("[role='option']")).toHaveLength(0);
+    fireEvent.keyDown(window, { key: "k", code: "KeyK", ctrlKey: true });
+    expect(palette.hasAttribute("open")).toBe(true);
+    expect(palette.querySelectorAll("[role='option']").length).toBeGreaterThan(0);
   });
 });

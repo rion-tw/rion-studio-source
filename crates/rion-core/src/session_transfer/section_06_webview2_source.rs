@@ -44,10 +44,33 @@ fn pending_session_transfer_vault_evidence_with(
 /// Reads a stopped WebView2 profile's LocalStorage into the canonical Rust-only
 /// transfer contract. The caller must establish the browser-process release
 /// boundary first; this reader never opens a live store and never repairs or
-/// deletes source state.
+/// deletes source state. Any storage key the contract cannot represent rejects
+/// the whole inventory; see [`read_webview2_local_storage_subset`].
 pub fn read_webview2_local_storage_source_internal(
     profile_path: &Path,
 ) -> CoreResult<Vec<RoleSessionTransferLocalStorageOriginRecord>> {
+    let subset = read_webview2_local_storage_subset(profile_path)?;
+    if subset.skipped_unsupported_origins {
+        return Err(webview2_source_origin_error());
+    }
+    Ok(subset.origins)
+}
+
+pub(crate) struct WebView2LocalStorageSubset {
+    pub origins: Vec<RoleSessionTransferLocalStorageOriginRecord>,
+    pub skipped_unsupported_origins: bool,
+}
+
+/// First-upgrade variant: a storage key partitioned by a third-party frame, or
+/// owned by a non-web scheme, is left behind and reported instead of taking
+/// the game's own origin with it. Structural damage still fails the read.
+pub(crate) fn read_webview2_local_storage_subset(
+    profile_path: &Path,
+) -> CoreResult<WebView2LocalStorageSubset> {
+    let empty = WebView2LocalStorageSubset {
+        origins: Vec::new(),
+        skipped_unsupported_origins: false,
+    };
     if !profile_path.is_absolute() {
         return Err(webview2_source_layout_error());
     }
@@ -55,7 +78,7 @@ pub fn read_webview2_local_storage_source_internal(
     let local_storage_root = profile_path.join(WEBVIEW2_LOCAL_STORAGE_DIRECTORY);
     let root_metadata = match fs::symlink_metadata(&local_storage_root) {
         Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(empty),
         Err(_) => return Err(webview2_source_read_error()),
     };
     validate_real_source_directory_metadata(&root_metadata)?;
@@ -63,7 +86,7 @@ pub fn read_webview2_local_storage_source_internal(
 
     let mut root_entries = sorted_source_entries(&local_storage_root)?;
     if root_entries.is_empty() {
-        return Ok(Vec::new());
+        return Ok(empty);
     }
     if root_entries.len() != 1
         || root_entries[0].file_name() != WEBVIEW2_LOCAL_STORAGE_LEVELDB_DIRECTORY
@@ -161,7 +184,7 @@ fn snapshot_webview2_leveldb(path: &Path) -> CoreResult<MemEnv> {
 
 fn parse_webview2_local_storage(
     environment: MemEnv,
-) -> CoreResult<Vec<RoleSessionTransferLocalStorageOriginRecord>> {
+) -> CoreResult<WebView2LocalStorageSubset> {
     let options = Options {
         env: Rc::new(Box::new(environment)),
         create_if_missing: false,
@@ -179,6 +202,7 @@ fn parse_webview2_local_storage(
     iterator.seek_to_first();
 
     let mut saw_version = false;
+    let mut skipped_unsupported_origins = false;
     let mut metadata_origins = BTreeSet::new();
     let mut access_origins = BTreeSet::new();
     let mut inventory = BTreeMap::<String, BTreeMap<Vec<u16>, Vec<u16>>>::new();
@@ -194,20 +218,30 @@ fn parse_webview2_local_storage(
             }
             saw_version = true;
         } else if let Some(origin) = key.as_ref().strip_prefix(b"META:") {
-            let origin = parse_exact_web_origin(origin)?;
-            if !metadata_origins.insert(origin) {
-                return Err(webview2_source_incomplete_error());
+            if let Some(origin) = parse_exact_web_origin(origin) {
+                if !metadata_origins.insert(origin) {
+                    return Err(webview2_source_incomplete_error());
+                }
+            } else {
+                skipped_unsupported_origins = true;
             }
         } else if let Some(origin) = key.as_ref().strip_prefix(b"METAACCESS:") {
-            let origin = parse_exact_web_origin(origin)?;
-            if !access_origins.insert(origin) {
-                return Err(webview2_source_incomplete_error());
+            if let Some(origin) = parse_exact_web_origin(origin) {
+                if !access_origins.insert(origin) {
+                    return Err(webview2_source_incomplete_error());
+                }
+            } else {
+                skipped_unsupported_origins = true;
             }
         } else if let Some(storage_key) = key.as_ref().strip_prefix(b"_") {
             let Some(separator) = storage_key.iter().position(|byte| *byte == 0) else {
                 return Err(webview2_source_layout_error());
             };
-            let origin = parse_exact_web_origin(&storage_key[..separator])?;
+            let Some(origin) = parse_exact_web_origin(&storage_key[..separator]) else {
+                skipped_unsupported_origins = true;
+                iterator.advance();
+                continue;
+            };
             let script_key = decode_chromium_code_units(&storage_key[separator + 1..])?;
             let script_value = decode_chromium_code_units(value.as_ref())?;
             entry_count = entry_count
@@ -247,7 +281,7 @@ fn parse_webview2_local_storage(
         return Err(webview2_source_incomplete_error());
     }
 
-    Ok(inventory
+    let origins = inventory
         .into_iter()
         .map(
             |(origin, entries)| RoleSessionTransferLocalStorageOriginRecord {
@@ -261,7 +295,11 @@ fn parse_webview2_local_storage(
                     .collect(),
             },
         )
-        .collect())
+        .collect();
+    Ok(WebView2LocalStorageSubset {
+        origins,
+        skipped_unsupported_origins,
+    })
 }
 
 fn decode_chromium_code_units(value: &[u8]) -> CoreResult<Vec<u16>> {
@@ -278,16 +316,13 @@ fn decode_chromium_code_units(value: &[u8]) -> CoreResult<Vec<u16>> {
     }
 }
 
-fn parse_exact_web_origin(value: &[u8]) -> CoreResult<String> {
-    let value = std::str::from_utf8(value).map_err(|_| webview2_source_origin_error())?;
-    let url = url::Url::parse(value).map_err(|_| webview2_source_origin_error())?;
-    if !matches!(url.scheme(), "http" | "https")
-        || url.host_str().is_none()
-        || url.origin().ascii_serialization() != value
-    {
-        return Err(webview2_source_origin_error());
-    }
-    Ok(value.to_owned())
+fn parse_exact_web_origin(value: &[u8]) -> Option<String> {
+    let value = std::str::from_utf8(value).ok()?;
+    let url = url::Url::parse(value).ok()?;
+    (matches!(url.scheme(), "http" | "https")
+        && url.host_str().is_some()
+        && url.origin().ascii_serialization() == value)
+        .then(|| value.to_owned())
 }
 
 fn sorted_source_entries(path: &Path) -> CoreResult<Vec<fs::DirEntry>> {

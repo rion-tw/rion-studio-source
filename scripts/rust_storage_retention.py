@@ -292,11 +292,13 @@ def run(request):
                 except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
                     entry["blocked"] = "changed-or-deletion-error"
                     result["errors"].append({"path": entry["path"], "message": str(error)})
-            result["retainedBytes"] = inspect([target])["bytes"]
-            result["removedBytes"] = max(0, total - result["retainedBytes"])
-            result["overBudget"] = result["retainedBytes"] > policy["maxGiB"] * GIB
-            incremental_paths = [Path(p["path"]) / "incremental" for p in profiles]
-            result["incrementalRetainedBytes"] = inspect([p for p in incremental_paths if p.is_dir() and not p.is_symlink()])["bytes"]
+            # Without a planned removal the scans above already describe the result.
+            if any(e["reason"] for e in entries):
+                result["retainedBytes"] = inspect([target])["bytes"]
+                result["removedBytes"] = max(0, total - result["retainedBytes"])
+                result["overBudget"] = result["retainedBytes"] > policy["maxGiB"] * GIB
+                incremental_paths = [Path(p["path"]) / "incremental" for p in profiles]
+                result["incrementalRetainedBytes"] = inspect([p for p in incremental_paths if p.is_dir() and not p.is_symlink()])["bytes"]
             mark = request.get("markProfile")
             if mark in ("debug", "release"):
                 profile = target / mark

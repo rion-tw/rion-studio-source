@@ -101,20 +101,6 @@ function getAverageBucketSaturation(bucket: ColorBucket): number {
   return bucket.saturationTotal / bucket.count;
 }
 
-export function getReadableTextColor(backgroundHex: string): "#111111" | "#FFFFFF" {
-  const rgb = parseHexColor(backgroundHex);
-
-  if (!rgb) {
-    return "#FFFFFF";
-  }
-
-  const luminance = calculateRelativeLuminance(rgb.r, rgb.g, rgb.b);
-  const blackContrast = (luminance + 0.05) / 0.05;
-  const whiteContrast = 1.05 / (luminance + 0.05);
-
-  return blackContrast >= whiteContrast ? "#111111" : "#FFFFFF";
-}
-
 function calculateRgbSaturation(r: number, g: number, b: number): number {
   const max = Math.max(r, g, b);
   const min = Math.min(r, g, b);
@@ -124,31 +110,6 @@ function calculateRgbSaturation(r: number, g: number, b: number): number {
   }
 
   return (max - min) / max;
-}
-
-function calculateRelativeLuminance(r: number, g: number, b: number): number {
-  const [linearR, linearG, linearB] = [r, g, b].map((channel) => {
-    const normalized = channel / 255;
-    return normalized <= 0.03928 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
-  });
-
-  return linearR * 0.2126 + linearG * 0.7152 + linearB * 0.0722;
-}
-
-function parseHexColor(value: string): { r: number; g: number; b: number } | undefined {
-  const match = /^#([0-9A-Fa-f]{6})$/.exec(value.trim());
-
-  if (!match) {
-    return undefined;
-  }
-
-  const hex = match[1];
-
-  return {
-    r: Number.parseInt(hex.slice(0, 2), 16),
-    g: Number.parseInt(hex.slice(2, 4), 16),
-    b: Number.parseInt(hex.slice(4, 6), 16)
-  };
 }
 
 function rgbToHex(r: number, g: number, b: number): string {

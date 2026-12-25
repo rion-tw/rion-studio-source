@@ -486,6 +486,8 @@ export class ChromiumRuntimeRolePlaceholderRegistry {
       }
       this.#readProjection(record, descriptor.bounds, descriptor.visible);
       record.bounds = Object.freeze({ ...descriptor.bounds });
+      // An exact later projection ends the quarantine of a loaded placeholder.
+      if (record.state === "quarantined" && record.loadSettled) record.state = "active";
       this.#publishState(record);
     } catch (error) {
       if (!this.#isWanted(record)) { await this.#close(record); return; }

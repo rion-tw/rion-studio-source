@@ -12,7 +12,9 @@ import type {
 } from "./types";
 import {
   DEFAULT_MACRO_BADGE_POSITION,
-  normalizeMacroBadgePositionSettings
+  DEFAULT_MACRO_TOOL_BUTTON_POSITION,
+  normalizeMacroBadgePositionSettings,
+  normalizeMacroToolButtonPosition
 } from "./macroOverlay";
 import { DEFAULT_GAME_EFFECT_SETTINGS, normalizeGameEffectSettings } from "./gameEffects";
 
@@ -217,6 +219,7 @@ export const DEFAULT_MACRO_OVERLAY_SETTINGS: MacroOverlaySettings = {
 export const DEFAULT_GAME_BROWSER_SETTINGS: GameBrowserSettings = {
   fonts: DEFAULT_BROWSER_FONT_SETTINGS,
   macroBadgePosition: DEFAULT_MACRO_BADGE_POSITION,
+  macroToolButtonPosition: DEFAULT_MACRO_TOOL_BUTTON_POSITION,
   macroOverlay: DEFAULT_MACRO_OVERLAY_SETTINGS,
   workspace: DEFAULT_WORKSPACE_APPEARANCE_SETTINGS,
   effects: DEFAULT_GAME_EFFECT_SETTINGS
@@ -233,6 +236,10 @@ export function normalizeGameBrowserSettings(
     macroBadgePosition: normalizeMacroBadgePositionSettings(
       input.macroBadgePosition,
       fallback.macroBadgePosition
+    ),
+    macroToolButtonPosition: normalizeMacroToolButtonPosition(
+      input.macroToolButtonPosition,
+      fallback.macroToolButtonPosition
     ),
     macroOverlay: normalizeMacroOverlaySettings(input.macroOverlay, fallback.macroOverlay),
     workspace: normalizeWorkspaceAppearanceSettings(input.workspace, fallback.workspace),

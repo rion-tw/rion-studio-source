@@ -1,10 +1,18 @@
 import type {
   CoreEffectRequest,
   EmbeddedLaunchTargetRecord,
-  EmbeddedRoleViewEffectRecord
+  EmbeddedRoleViewEffectRecord,
+  EmbeddedWebSurfaceLoadEffectRecord
 } from "../../shared/generated";
+import { workspaceWebLaunchUrl } from "../../shared/workspaceStartPage";
 import { RionBridgeError } from "../ipc/errors";
+import type {
+  ChromiumRuntimeTabRecord,
+  ChromiumRuntimeWindowRecord
+} from "./chromiumRuntimeAppKitProjection";
+import type { ChromiumRuntimeSurfacePort } from "./chromiumRuntimeEffectPorts";
 import type { ChromiumRuntimeHostPort } from "./chromiumRuntimeHostPorts";
+import { effectiveChromiumRuntimeZoomFactor } from "./chromiumRuntimeWindowZoomController";
 
 export function runtimeError(code: string, message: string): RionBridgeError {
   return new RionBridgeError({ code, message });
@@ -17,6 +25,35 @@ export function nextChromiumSurfaceGeneration(generations: Map<string, number>, 
     web ? "The native global Web surface generation is exhausted." : "The native role-surface generation is exhausted.");
   generations.set(id, generation);
   return generation;
+}
+
+interface ChromiumRuntimeSurfaceState {
+  readonly audioMuted: boolean;
+  readonly zoomFactor: number;
+}
+
+export function chromiumRuntimeSurfaceState(
+  tab: ChromiumRuntimeTabRecord,
+  surface: Readonly<{ zoomFactor: number }>,
+  window: ChromiumRuntimeWindowRecord
+): ChromiumRuntimeSurfaceState {
+  return Object.freeze({
+    audioMuted: tab.audioMuted,
+    zoomFactor: effectiveChromiumRuntimeZoomFactor(
+      surface.zoomFactor, window.windowZoomFactor ?? 1)
+  });
+}
+
+/** Applies a tab mute or window zoom that Core committed after surface creation. */
+export function followChromiumRuntimeSurfaceState(
+  port: Pick<ChromiumRuntimeSurfacePort, "setAudioMuted" | "setZoomFactor">,
+  id: string,
+  generation: number,
+  created: ChromiumRuntimeSurfaceState,
+  current: ChromiumRuntimeSurfaceState
+): void {
+  if (current.audioMuted !== created.audioMuted) port.setAudioMuted(id, generation, current.audioMuted);
+  if (current.zoomFactor !== created.zoomFactor) port.setZoomFactor(id, generation, current.zoomFactor);
 }
 
 export function requireIdentifier(value: string, field: string): string {
@@ -64,12 +101,57 @@ export function expectedEngineIsChromium(engine: string): boolean {
   return engine === "chromium";
 }
 
-export function sameNormalizedRect(
+function sameNormalizedRect(
   left: EmbeddedRoleViewEffectRecord["rect"],
   right: EmbeddedRoleViewEffectRecord["rect"]
 ): boolean {
   return left.x === right.x && left.y === right.y &&
     left.width === right.width && left.height === right.height;
+}
+
+export function validateWebSurfaceDescriptor(
+  tab: ChromiumRuntimeTabRecord,
+  descriptor: EmbeddedWebSurfaceLoadEffectRecord,
+  seenSurfaces: Set<string>,
+  seenSlots: Set<string>
+): void {
+  const surfaceId = requireIdentifier(descriptor.surfaceId, "global Web surface");
+  const slotId = requireIdentifier(descriptor.slotId, "global Web slot");
+  if (
+    seenSurfaces.has(surfaceId) || seenSlots.has(slotId) ||
+    !expectedEngineIsChromium(descriptor.resolvedEngine)
+  ) {
+    throw runtimeError(
+      "ELECTRON_GLOBAL_WEB_EFFECT_INVALID",
+      "Core supplied duplicate Web identities or a non-Chromium Web engine."
+    );
+  }
+  seenSurfaces.add(surfaceId);
+  seenSlots.add(slotId);
+  const view = tab.webViews.get(surfaceId);
+  const slot = tab.specification.slots.find((candidate) =>
+    candidate.slotId === slotId && candidate.role.id === surfaceId
+  );
+  if (
+    !view?.web || !slot?.web ||
+    view.role.id !== surfaceId || slot.role.id !== surfaceId ||
+    descriptor.url !== workspaceWebLaunchUrl(view.web.lastUrl) ||
+    descriptor.url !== workspaceWebLaunchUrl(slot.web.lastUrl) ||
+    view.role.launchUrl !== descriptor.url ||
+    slot.role.launchUrl !== descriptor.url ||
+    descriptor.zoomFactor !== view.zoomFactor ||
+    descriptor.zoomFactor !== slot.zoomFactor ||
+    view.zoomMode !== slot.zoomMode ||
+    !sameNormalizedRect(view.rect, slot.rect) ||
+    !Number.isFinite(descriptor.zoomFactor) ||
+    descriptor.zoomFactor < 0.25 || descriptor.zoomFactor > 5 ||
+    !expectedEngineIsChromium(view.resolvedEngine)
+  ) {
+    throw runtimeError(
+      "ELECTRON_GLOBAL_WEB_EFFECT_INVALID",
+      "The Web effect does not match its exact tab slot, view, URL, zoom, and engine."
+    );
+  }
 }
 
 export function sortedSnapshot<Value extends {

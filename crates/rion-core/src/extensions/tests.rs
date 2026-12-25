@@ -246,6 +246,54 @@ fn package_metadata_resolves_default_locale_prefers_48px_icon_and_measures_files
 }
 
 #[test]
+fn package_json_with_a_byte_order_mark_unpacks_like_chrome() {
+    let manifest = b"\xef\xbb\xbf{\"manifest_version\":3,\"name\":\"__MSG_extensionName__\",\"default_locale\":\"en\",\"version\":\"1.0\"}";
+    let messages = b"\xef\xbb\xbf{\"extensionName\":{\"message\":\"Localized fixture\"}}";
+    let fixture = signed_package_entries(
+        &[
+            ("manifest.json", manifest),
+            ("_locales/en/messages.json", messages),
+        ],
+        valid_options(),
+    );
+    let root = tempfile::tempdir().unwrap();
+    let (unpacked_manifest, _, _) = unpack_fixture(
+        &fixture,
+        root.path(),
+        &AtomicBool::new(false),
+        package::MAX_UNPACKED,
+    )
+    .unwrap();
+    assert_eq!(
+        package::display_name(&unpacked_manifest, root.path(), &fixture.id),
+        "Localized fixture"
+    );
+}
+
+#[test]
+fn preparation_removes_staging_left_by_a_killed_process() {
+    let fixture = signed_package("manifest.json", LEGACY_MANIFEST, valid_options());
+    let root = tempfile::tempdir().unwrap();
+    let base = root.path().join("extensions");
+    let live = format!("staging-{}-live", std::process::id());
+    let installed = format!("{}-installed", fixture.id);
+    for name in ["staging-abandoned", live.as_str(), installed.as_str()] {
+        fs::create_dir_all(base.join(name)).unwrap();
+        fs::write(base.join(name).join("payload"), b"unpacked").unwrap();
+    }
+    let _ = prepare_downloaded(
+        root.path(),
+        &fixture.id,
+        "next-operation",
+        &AtomicBool::new(false),
+        &fixture.bytes,
+    );
+    assert!(!base.join("staging-abandoned").exists());
+    assert!(base.join(live).join("payload").exists());
+    assert!(base.join(installed).join("payload").exists());
+}
+
+#[test]
 fn package_metadata_bounds_description_and_falls_back_to_a_safe_raster_icon() {
     let root = tempfile::tempdir().unwrap();
     fs::create_dir_all(root.path().join("icons")).unwrap();

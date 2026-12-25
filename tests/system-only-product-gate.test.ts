@@ -44,8 +44,9 @@ describe("desktop shell migration gate", () => {
     expect(gate).toContain("proxy_url");
     expect(gate).toContain("BrowserProxySettingsRecord");
     expect(gate).toContain("CoreEffectAction still exposes");
-    expect(gate).toContain('"crates/rion-node/src"');
-    expect(gate).toContain('"src/electron"');
+    // Every crate and both page layers ship; a listed subset silently exempts the rest.
+    expect(gate.slice(gate.indexOf("const sourceRoots"), gate.indexOf("const forbiddenTokens")))
+      .toMatch(/"crates",[^]*"src\/electron",\s*"src\/renderer",\s*"src\/shared"[^]*"\.js"[^]*"\.swift"/u);
     expect(gate).toContain("Electron renderer entry contains Tauri compatibility token");
     expect(gate).toContain("sole Electron runtime boundary");
   });

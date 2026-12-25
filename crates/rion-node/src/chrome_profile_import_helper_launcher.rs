@@ -388,7 +388,7 @@ pub(crate) fn launch(
     exit_evidence.update(child_id.to_be_bytes());
     exit_evidence.update([0_u8]);
     exit_evidence.update(response_digest);
-    result.exit_evidence_sha256 = hex_digest(exit_evidence.finalize().as_slice());
+    result.exit_evidence_sha256 = hex::encode(exit_evidence.finalize());
     Ok(result)
 }
 
@@ -524,16 +524,6 @@ fn validate_lengths(metadata_len: usize, secret_len: usize) -> CoreResult<()> {
         return Err(limit_error());
     }
     Ok(())
-}
-
-fn hex_digest(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut value = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        value.push(HEX[(byte >> 4) as usize] as char);
-        value.push(HEX[(byte & 0x0f) as usize] as char);
-    }
-    value
 }
 
 fn limit_error() -> CoreError {

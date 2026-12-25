@@ -216,7 +216,7 @@ impl AppCore {
             }
             self.macro_runtime.release_role(role_id)?;
             if close_role_tab {
-                self.browser_runtime_snapshot_without_persistence()?;
+                self.emit_browser_statuses();
             } else {
                 self.project_embedded_runtime_snapshot_without_persistence(parent_operation_id)?;
             }

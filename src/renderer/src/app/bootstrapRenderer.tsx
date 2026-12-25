@@ -9,7 +9,6 @@ import { AppWindowStateSync } from "../components/AppWindowStateSync";
 import { ConfirmationProvider } from "../components/ConfirmationDialog";
 import { RendererReadyReporter } from "../components/RendererReadyReporter";
 import { showStartupFailure, startupFailureMessage } from "./startupFallback";
-import { windowGestureMode } from "./windowGestureMode";
 import "../styles.css";
 
 export interface RendererNativeStartupStatus {
@@ -21,34 +20,6 @@ export interface RendererShellBootstrap {
   reportStartupFailure: (message: string) => Promise<void> | void;
 }
 
-function detectPlatform(): "linux" | "mac" | "windows" {
-  const platform = navigator.platform.toLowerCase();
-  const userAgent = navigator.userAgent.toLowerCase();
-
-  if (platform.includes("mac") || userAgent.includes("mac os")) {
-    return "mac";
-  }
-
-  if (platform.includes("win") || userAgent.includes("windows")) {
-    return "windows";
-  }
-
-  return "linux";
-}
-
-function initializeDocumentState(): void {
-  const platform = detectPlatform();
-  document.documentElement.dataset.platform = platform;
-  document.documentElement.dataset.windowGestureMode = windowGestureMode(
-    platform
-  );
-  document.documentElement.dataset.windowFullscreen = "false";
-  document.documentElement.dataset.windowMaximized = "false";
-  document.documentElement.dataset.windowFocused = "true";
-  document.documentElement.dataset.windowControlsScrolled = "false";
-  document.documentElement.dataset.windowsMica = "fallback";
-}
-
 function reportStartupFailure(shell: RendererShellBootstrap, message: string): void {
   try {
     void Promise.resolve(shell.reportStartupFailure(message)).catch(() => undefined);
@@ -58,7 +29,6 @@ function reportStartupFailure(shell: RendererShellBootstrap, message: string): v
 }
 
 export async function bootstrapRenderer(shell: RendererShellBootstrap): Promise<void> {
-  initializeDocumentState();
   try {
     const startup = await shell.prepare();
     document.documentElement.dataset.windowsMica = startup.windowsMicaEnabled

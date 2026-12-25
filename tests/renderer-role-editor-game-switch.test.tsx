@@ -112,7 +112,6 @@ function renderRoleEditor(
     {
       path: "/roles/:id/edit",
       element: <RoleEditorRoute
-        busyRoleIds={new Set()}
         games={[flyff, other, third]}
         isSaving={false}
         roles={[selectedRole]}

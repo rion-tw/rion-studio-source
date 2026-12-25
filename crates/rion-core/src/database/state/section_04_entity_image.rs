@@ -137,46 +137,7 @@ fn restore_entity_images(
 
 fn insert_workspaces(transaction: &Transaction<'_>, values: &[Value]) -> CoreResult<()> {
     for (ordinal, value) in values.iter().enumerate() {
-        let object = entity_object(value, "workspace")?;
-        let id = required_string(object, "id", "workspace")?;
-        let name = required_string(object, "name", "workspace")?;
-        transaction
-            .execute(
-                "INSERT INTO workspaces(id, ordinal, name, payload_json) VALUES (?1, ?2, ?3, ?4)",
-                params![id, ordinal as i64, name, serialize_payload(value)?],
-            )
-            .map_err(|error| CoreError::StateDatabase(error.to_string()))?;
-        let slots = object
-            .get("slots")
-            .and_then(Value::as_array)
-            .ok_or_else(|| CoreError::InvalidInput(format!("workspace {id} has invalid slots")))?;
-        for (slot_ordinal, slot) in slots.iter().enumerate() {
-            let role_id = slot.get("roleId").and_then(Value::as_str);
-            let web = slot.get("web").and_then(Value::as_object);
-            let content_kind = if role_id.is_some() {
-                "role"
-            } else if web.is_some() {
-                "web"
-            } else {
-                "empty"
-            };
-            transaction
-                .execute(
-                    "INSERT INTO workspace_slots(
-                       workspace_id, ordinal, role_id, content_kind, web_last_url, payload_json
-                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                    params![
-                        id,
-                        slot_ordinal as i64,
-                        role_id,
-                        content_kind,
-                        web.and_then(|value| value.get("lastUrl"))
-                            .and_then(Value::as_str),
-                        serialize_payload(slot)?
-                    ],
-                )
-                .map_err(|error| CoreError::StateDatabase(error.to_string()))?;
-        }
+        upsert_workspace(transaction, value, ordinal)?;
     }
     Ok(())
 }
@@ -209,43 +170,7 @@ fn upsert_game_window(
 
 fn insert_macros(transaction: &Transaction<'_>, values: &[Value]) -> CoreResult<()> {
     for (ordinal, value) in values.iter().enumerate() {
-        let object = entity_object(value, "macro")?;
-        let id = required_string(object, "id", "macro")?;
-        let name = required_string(object, "name", "macro")?;
-        transaction
-            .execute(
-                "INSERT INTO macros(id, ordinal, name, payload_json) VALUES (?1, ?2, ?3, ?4)",
-                params![id, ordinal as i64, name, serialize_payload(value)?],
-            )
-            .map_err(|error| CoreError::StateDatabase(error.to_string()))?;
-        let role_ids = object
-            .get("roleIds")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        for (role_ordinal, role_id) in role_ids.iter().enumerate() {
-            let role_id = role_id.as_str().ok_or_else(|| {
-                CoreError::InvalidInput(format!("macro {id} contains an invalid role id"))
-            })?;
-            transaction
-                .execute(
-                    "INSERT INTO macro_roles(macro_id, ordinal, role_id) VALUES (?1, ?2, ?3)",
-                    params![id, role_ordinal as i64, role_id],
-                )
-                .map_err(|error| CoreError::StateDatabase(error.to_string()))?;
-        }
-        let steps = object
-            .get("steps")
-            .and_then(Value::as_array)
-            .ok_or_else(|| CoreError::InvalidInput(format!("macro {id} has invalid steps")))?;
-        for (step_ordinal, step) in steps.iter().enumerate() {
-            transaction
-                .execute(
-                    "INSERT INTO macro_steps(macro_id, ordinal, payload_json) VALUES (?1, ?2, ?3)",
-                    params![id, step_ordinal as i64, serialize_payload(step)?],
-                )
-                .map_err(|error| CoreError::StateDatabase(error.to_string()))?;
-        }
+        upsert_macro(transaction, value, ordinal)?;
     }
     Ok(())
 }

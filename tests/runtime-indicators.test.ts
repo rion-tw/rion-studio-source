@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 type IndicatorGlobals = typeof globalThis & {
   __rionStudioRuntimeIndicators?: { version: string };
-  __rionStudioWorkspaceResizeIndicator?: (payload: { label?: string; type: string }) => void;
   __rionStudioZoomIndicator?: (label: string) => void;
 };
 
@@ -17,7 +16,6 @@ afterEach(() => {
   vi.useRealTimers();
   const globals = globalThis as IndicatorGlobals;
   delete globals.__rionStudioRuntimeIndicators;
-  delete globals.__rionStudioWorkspaceResizeIndicator;
   delete globals.__rionStudioZoomIndicator;
   document.head.replaceChildren();
   document.body.replaceChildren();
@@ -36,7 +34,7 @@ describe("System WebView runtime indicators", () => {
     (0, eval)(source);
 
     const globals = globalThis as IndicatorGlobals;
-    globals.__rionStudioWorkspaceResizeIndicator?.({ label: "50 × 50", type: "show" });
+    globals.__rionStudioZoomIndicator?.("110%");
     globals.__rionStudioZoomIndicator?.("125%");
 
     const hosts = document.querySelectorAll<HTMLElement>(`#${hostId}`);
@@ -47,7 +45,7 @@ describe("System WebView runtime indicators", () => {
     expect(hosts[0]?.style.getPropertyPriority("top")).toBe("important");
     expect(getComputedStyle(hosts[0]!).position).toBe("fixed");
     expect(getComputedStyle(hosts[0]!).top).toBe("16px");
-    expect(hosts[0]?.shadowRoot?.querySelectorAll(".indicator")).toHaveLength(2);
+    expect(hosts[0]?.shadowRoot?.querySelectorAll(".indicator")).toHaveLength(1);
     expect(document.querySelector(".indicator")).toBeNull();
   });
 
@@ -76,29 +74,20 @@ describe("System WebView runtime indicators", () => {
     }
   );
 
-  it("keeps resize and zoom lifecycles independent while stacking both indicators", async () => {
+  it("restarts the zoom indicator lifetime on every change and reuses its host", async () => {
     vi.useFakeTimers();
     (0, eval)(await assembledSource());
     const globals = globalThis as IndicatorGlobals;
 
-    globals.__rionStudioWorkspaceResizeIndicator?.({ label: "40 × 60", type: "show" });
     globals.__rionStudioZoomIndicator?.("120%");
-    expect(indicatorElements().map((element) => element.dataset.kind)).toEqual([
-      "resize",
-      "zoom"
-    ]);
+    expect(indicatorElements().map((element) => element.dataset.kind)).toEqual(["zoom"]);
 
     vi.advanceTimersByTime(1199);
     globals.__rionStudioZoomIndicator?.("130%");
     vi.advanceTimersByTime(1199);
-    expect(indicatorElements().map((element) => element.textContent)).toEqual([
-      "40 × 60",
-      "130%"
-    ]);
+    expect(indicatorElements().map((element) => element.textContent)).toEqual(["130%"]);
 
     vi.advanceTimersByTime(1);
-    expect(indicatorElements().map((element) => element.dataset.kind)).toEqual(["resize"]);
-    globals.__rionStudioWorkspaceResizeIndicator?.({ type: "hide" });
     expect(indicatorElements()).toHaveLength(0);
     expect(document.querySelectorAll(`#${hostId}`)).toHaveLength(1);
   });

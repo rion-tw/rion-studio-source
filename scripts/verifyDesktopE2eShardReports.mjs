@@ -7,11 +7,11 @@ import {
 } from "./desktopE2eManifest.mjs";
 
 /**
- * Verifies one sharded desktop E2E profile as a whole: exactly one passing
- * report per shard from the same commit, every profile phase run once, and
- * every profile journey PASS across the union, which is the check an unsharded
- * run performs at its end. A rerun shard's newer passing report replaces its
- * earlier failed attempt.
+ * Verifies one sharded desktop E2E profile as a whole: one passing report per
+ * shard from the same commit, every profile phase run once, and every profile
+ * journey PASS across the union, which is the check an unsharded run performs
+ * at its end. The artifacts of every attempt stay in the run, so a rerun shard's
+ * newest passing report replaces its earlier attempts, failed or not.
  */
 export function verifyDesktopE2eShardReports({ manifest, profile, reports }) {
   const candidates = reports.filter(report => report.profile === profile && report.shard);
@@ -25,8 +25,7 @@ export function verifyDesktopE2eShardReports({ manifest, profile, reports }) {
   for (let index = 1; index <= count; index += 1) {
     const passing = candidates.filter(report => report.shard.index === index && !report.failure);
     if (passing.length === 0) throw new Error(`${profile} shard ${index}/${count} has no passing report.`);
-    if (passing.length > 1) throw new Error(`${profile} shard ${index}/${count} has more than one passing report.`);
-    selected.push(passing[0]);
+    selected.push(passing.reduce((newest, report) => report.finishedAt > newest.finishedAt ? report : newest));
   }
   const phaseResults = selected.flatMap(report => report.phases);
   const ran = phaseResults.map(result => result.phase);

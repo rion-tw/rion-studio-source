@@ -37,7 +37,7 @@ function harness(platform: "darwin" | "win32") {
   const controller = new ElectronQuickMenuController({
     actions: {
       launchRole: vi.fn(), launchWorkspace: vi.fn(), presentMainWindow: vi.fn(),
-      requestQuit: vi.fn(), showGameWindow, stopAllRoles: vi.fn()
+      requestQuit: vi.fn(), showGameWindow, stopAllMacros: vi.fn(), stopAllRoles: vi.fn()
     },
     apply: (entries, onAction) => { applied.push(entries); action = onAction; },
     initialLanguage: "en", onError: vi.fn(), platform,

@@ -39,6 +39,27 @@ describe("Dashboard workspace state", () => {
     expect(onLaunchRole).toHaveBeenCalledWith(role.id);
   });
 
+  it("stops every macro from the running list", () => {
+    const onStopAllMacros = vi.fn();
+    const role = createRole();
+    renderDashboard({ embeddedRuntime: createRuntime([]), onStopAllMacros, role });
+    expect(screen.queryByRole("button", { name: en["macros.stopAll"] })).toBeNull();
+    cleanup();
+    const startedAt = "2026-08-01T00:00:00.000Z";
+    renderDashboard({
+      embeddedRuntime: createRuntime([]),
+      macroStatuses: [{ macroId: "macro-1", roleId: role.id, state: "running", startedAt, updatedAt: startedAt }],
+      macros: [{
+        id: "macro-1", enabled: true, name: "Heal", roleIds: [role.id], steps: [], repeat: { type: "once" },
+        shortcutSourceScope: { type: "all_execution_roles" }, createdAt: startedAt, updatedAt: startedAt
+      }],
+      onStopAllMacros,
+      role
+    });
+    fireEvent.click(screen.getByRole("button", { name: en["macros.stopAll"] }));
+    expect(onStopAllMacros).toHaveBeenCalledOnce();
+  });
+
   it("keeps a workspace launchable when its role is open in a separate role tab", () => {
     const role = createRole();
     const workspace = createWorkspace(role.id);
@@ -146,14 +167,14 @@ describe("Dashboard macro state", () => {
     const role = createRole();
     renderDashboard({
       embeddedRuntime: createRuntime(),
-      macro: createMacro(role.id),
-      macroStatus: {
+      macros: [createMacro(role.id)],
+      macroStatuses: [{
         roleId: role.id,
         macroId: "macro-1",
         state: "stopping",
         startedAt: "2026-08-01T00:00:00.000Z",
         updatedAt: "2026-08-01T00:00:01.000Z"
-      },
+      }],
       role,
       status: { roleId: role.id, state: "running", automationState: "ready" }
     });
@@ -170,7 +191,7 @@ describe("Dashboard macro state", () => {
     const role = createRole();
     renderDashboard({
       embeddedRuntime: createRuntime(),
-      macro: createMacro(role.id),
+      macros: [createMacro(role.id)],
       role,
       status: { roleId: role.id, state: "running", automationState }
     });
@@ -183,17 +204,19 @@ describe("Dashboard macro state", () => {
 
 function renderDashboard({
   embeddedRuntime,
-  macro,
-  macroStatus,
+  macroStatuses = [],
+  macros = [],
   onLaunchRole = vi.fn(),
   onLaunchWorkspace = vi.fn(),
+  onStopAllMacros,
   role,
   status,
   workspace
 }: {
   embeddedRuntime: EmbeddedRuntimeState;
-  macro?: Macro;
-  macroStatus?: MacroRunStatus;
+  macroStatuses?: MacroRunStatus[];
+  macros?: Macro[];
+  onStopAllMacros?: () => void;
   onLaunchRole?: (roleId: string) => void;
   onLaunchWorkspace?: (workspace: LaunchWorkspace) => void;
   role: Role;
@@ -208,9 +231,9 @@ function renderDashboard({
       busyRoleIds={new Set()}
       busyRunKeys={new Set()}
       busyWorkspaceIds={new Set()}
-      macroStatusByRun={new Map(macroStatus ? [[`${macroStatus.roleId}:${macroStatus.macroId}`, macroStatus]] : [])}
-      macroStatuses={macroStatus ? [macroStatus] : []}
-      macros={macro ? [macro] : []}
+      macroStatusByRun={new Map(macroStatuses.map((run) => [`${run.roleId}:${run.macroId}`, run]))}
+      macroStatuses={macroStatuses}
+      macros={macros}
       roleStatuses={status ? [status] : []}
       roles={[role]}
       statusByRole={new Map(status ? [[role.id, status]] : [])}
@@ -229,6 +252,7 @@ function renderDashboard({
       onNewRole={vi.fn()}
       onRestoreSavedGameWindows={vi.fn().mockResolvedValue(undefined)}
       onStartMacro={vi.fn()}
+      onStopAllMacros={onStopAllMacros}
       onStopMacro={vi.fn()}
     />
   );

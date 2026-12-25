@@ -729,6 +729,7 @@ fn exported_macro_round_trip_is_semantically_idempotent() {
             "launchWorkspaces": [],
             "macros": [{
                 "id":"target","enabled":true,"activationMode":"press","name":"Target","roleIds":["r"],
+                "tags":["Farm"],
                 "repeat":{"type":"once"},
                 "steps":[{"id":"target-delay","type":"delay","ms":1}],
                 "createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"
@@ -745,7 +746,9 @@ fn exported_macro_round_trip_is_semantically_idempotent() {
                     {"id":"pixels","type":"click","unit":"px","anchor":"center","xPx":3.0,"yPx":4.0},
                     {"id":"reference-pixels","type":"click","button":"right","unit":"reference-px","anchor":"bottom-right","xReferencePx":-24.0,"yReferencePx":-32.0},
                     {"id":"call-default","type":"macro","macroId":"target"},
-                    {"id":"call-explicit","type":"macro","macroId":"target","callMode":"wait"}
+                    {"id":"call-explicit","type":"macro","macroId":"target","callMode":"wait"},
+                    {"id":"scroll","type":"scroll","disabled":true,"anchor":"center","xPercent":0.0,"yPercent":0.0,"deltaX":0,"deltaY":-240},
+                    {"id":"drag","type":"drag","button":"right","unit":"px","xPx":3.0,"yPx":4.0,"toX":40.0,"toY":50.0,"durationMs":400}
                 ],
                 "createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"
             }],

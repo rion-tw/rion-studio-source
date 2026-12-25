@@ -12,6 +12,7 @@ fn held_key_endurance_keeps_one_owner_until_acknowledged_stop() {
         let _ = events.send(batch);
     }));
     start_and_ack_focus(&runtime, &receiver, request(vec![MacroStepDefinition::Key {
+        disabled: None,
         id: "endurance-held".to_owned(), code: "Digit6".to_owned(), modifiers: None,
         action: Some("hold_until_stop".to_owned()), label: None, duration_ms: None,
     }]));

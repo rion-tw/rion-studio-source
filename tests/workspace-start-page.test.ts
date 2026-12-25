@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { workspaceStartPageWithSites } from "../src/electron/main/workspaceStartSites";
 import { workspaceWebChromeCopy } from "../src/electron/main/workspaceWebStatus";
 import { pathToFileURL } from "node:url";
 import { readFileSync } from "node:fs";
@@ -41,6 +42,28 @@ describe("packaged website entrance", () => {
     for (const language of ["en", "zh-TW", "zh-CN", "ja"]) {
       expect(page.querySelector(`h1 [data-language="${language}"]`)?.textContent).toBeTruthy();
     }
+  });
+
+  it("puts escaped personal websites before the packaged catalog", () => {
+    const packaged = readFileSync("src/shared/generated/workspace-start.html", "utf8");
+    const parse = (html: string) => new DOMParser().parseFromString(html, "text/html");
+    const page = parse(workspaceStartPageWithSites(packaged, [
+      { name: '"><script>$&</script>', url: "https://guide.example/?a=1&b=2" },
+      { name: "攻略站", url: "https://www.wiki.example:8443/" },
+      { name: "bad", url: "javascript:alert(1)" }
+    ]));
+    const cards = [...page.querySelectorAll<HTMLElement>("[data-workspace-start-custom-site]")];
+    expect(cards.map((card) => [card.getAttribute("href"), card.querySelector(".name")?.textContent,
+      card.querySelector(".domain")?.textContent, card.querySelector(".letter")?.textContent])).toEqual([
+      ["https://guide.example/?a=1&b=2", '"><script>$&</script>', "guide.example", '"'],
+      ["https://www.wiki.example:8443/", "攻略站", "wiki.example:8443", "攻"]
+    ]);
+    expect(page.querySelector("script")).toBeNull();
+    expect(page.querySelector(".site-groups")!.firstElementChild!.contains(cards[0]!)).toBe(true);
+    expect(page.querySelectorAll("[data-workspace-start-site]")).toHaveLength(26);
+    const empty = workspaceStartPageWithSites(packaged, []);
+    expect(empty).not.toContain("rion-custom-sites");
+    expect(parse(empty).querySelector("#category-custom")).toBeNull();
   });
 
   it.each(["macos", "windows"])("distinguishes configured and internal URLs on %s", (platform) => {

@@ -1,3 +1,4 @@
+import type { RolePageSettingsRecord } from "../../../shared/generated";
 import type {
   AppThemeMode as SharedAppThemeMode,
   Game,
@@ -19,6 +20,8 @@ export interface RoleFormState {
   name: string;
   launchUrl: string;
   notes: string;
+  tags?: string[];
+  pageSettings?: RolePageSettingsRecord;
   coverImageDataUrl?: string;
   coverImageDominantColor?: string;
 }
@@ -50,6 +53,7 @@ export interface MacroFormState {
   shortcutSourceScope: MacroShortcutSourceScope;
   repeat: MacroRepeat;
   steps: MacroStep[];
+  tags?: string[];
   trigger?: MacroTrigger;
 }
 

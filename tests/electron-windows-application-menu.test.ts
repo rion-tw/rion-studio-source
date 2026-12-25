@@ -16,13 +16,16 @@ describe("Windows native application menu", () => {
 
     const executeShortcut = vi.fn();
     const activateAdjacent = vi.fn();
+    const captureScreenshot = vi.fn();
     installWindowsApplicationMenu(
       {
         buildFromTemplate: buildFromTemplate as never,
         setApplicationMenu: setApplicationMenu as never
       },
       executeShortcut,
-      activateAdjacent
+      activateAdjacent,
+      vi.fn(),
+      captureScreenshot
     );
 
     const fileMenu = capturedTemplate[0];
@@ -44,8 +47,8 @@ describe("Windows native application menu", () => {
     });
     expect(viewItems.map((item) => "accelerator" in item
       ? item.accelerator
-      : null)).toEqual(["Ctrl+0", "Ctrl+Plus", "Ctrl+-", null, null, null, null, null,
-        "Ctrl+=", "Ctrl+numadd", "Ctrl+numsub", "Ctrl+num0"]);
+      : null)).toEqual(["Ctrl+0", "Ctrl+Plus", "Ctrl+-", null, null, null, null, null, null,
+        "Ctrl+Shift+S", "Ctrl+=", "Ctrl+numadd", "Ctrl+numsub", "Ctrl+num0"]);
     expect(fullscreen).toMatchObject({
       label: "Toggle &Full Screen"
     });
@@ -65,6 +68,8 @@ describe("Windows native application menu", () => {
       const item = viewItems[index] as MenuItemConstructorOptions;
       item.click!({} as never, focusedWindow as never, {} as never);
     }
+    (viewItems[9] as MenuItemConstructorOptions).click!({} as never, focusedWindow as never, {} as never);
+    expect(captureScreenshot).toHaveBeenCalledWith(focusedWindow);
     expect(activateAdjacent.mock.calls).toEqual([["next", focusedWindow], ["previous", focusedWindow]]);
     create.click({} as never, focusedWindow as never, {} as never);
     zoomIn.click({} as never, focusedWindow as never, {} as never);
@@ -78,7 +83,7 @@ describe("Windows native application menu", () => {
     ]);
     expect(setApplicationMenu).toHaveBeenCalledWith(nativeMenu);
     executeShortcut.mockClear();
-    for (const alias of viewItems.slice(8) as MenuItemConstructorOptions[]) {
+    for (const alias of viewItems.slice(10) as MenuItemConstructorOptions[]) {
       expect(alias.visible).toBe(false);
       expect(alias.role).toBeUndefined();
       alias.click!({} as never, focusedWindow as never, {} as never);

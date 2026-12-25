@@ -457,6 +457,7 @@ describe("Windows Electron Chromium runtime-host factory", () => {
     const native = browserWindows.windows[0]!;
     await factory.applyWindowPreferences({
       alwaysHideTabCloseButton: true,
+      alwaysOnTop: true,
       alwaysShowToolbarInFullScreen: false,
       restoreGameWindowsOnStartup: false
     });
@@ -468,6 +469,7 @@ describe("Windows Electron Chromium runtime-host factory", () => {
         .map(([, projection]) => projection as { alwaysHideTabCloseButton: boolean });
       expect(projections.at(-1)?.alwaysHideTabCloseButton).toBe(true);
     });
+    expect(native.alwaysOnTop).toBe(true);
   });
 
   it("applies toolbar preferences to a host that finishes opening during the update", async () => {
@@ -490,6 +492,7 @@ describe("Windows Electron Chromium runtime-host factory", () => {
 
     const update = factory.applyWindowPreferences({
       alwaysHideTabCloseButton: true,
+      alwaysOnTop: false,
       alwaysShowToolbarInFullScreen: false,
       restoreGameWindowsOnStartup: false
     });

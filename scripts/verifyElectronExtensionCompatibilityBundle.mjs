@@ -28,8 +28,10 @@ export async function verifyElectronExtensionCompatibilityBundle(
   }
   for (const required of [
     "RION_EXTENSION_API_UNAVAILABLE",
+    "action.getPopup",
     "compatibility.ready",
     "permissions.onRemoved",
+    "runtime.openOptionsPage",
     "contextMenus.onClicked",
     "webNavigation.onCompleted"
   ]) {

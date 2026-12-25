@@ -1,5 +1,6 @@
 import { verifyTemporaryWindowTitle } from "../support/temporary-window-title";
 import { assertNoExtensionMainProcessException, extensionTerminalIds, expectExtensionPassedClassification, verifyExtensionPermissionsAfterRestart } from "../support/extensions-permissions";
+import { verifyExtensionPages } from "../support/extension-pages";
 import { awaitStoreSearchResult, revealStoreSearch, verifyBusterStoreNavigation } from "../support/extensions-store-navigation";
 import { join } from "node:path";
 import type { ExtensionRoleRecord } from "../../../src/shared/generated";
@@ -21,6 +22,8 @@ import { acceptLegalAndSkipFirstRun, clickDialogButton, ensureEnglishUi, setEdit
 
 // [journey:CHROMIUM-MACOS-APPKIT-EXTENSIONS-001]
 // [journey:CHROMIUM-WINDOWS-EXTENSIONS-001]
+// [journey:CHROMIUM-MACOS-APPKIT-EXTENSION-PAGES-101]
+// [journey:CHROMIUM-WINDOWS-EXTENSION-PAGES-101]
 const EXTENSION_ID = "gighmmpiobklfepjocnamgkkbiglidom";
 
 function hasTerminalCompatibilityStatus(status: string): boolean {
@@ -148,6 +151,12 @@ describe("Extensions store and per-role configuration", () => {
       if (!roleTab) throw new Error("The extension Role did not own an exact runtime tab");
       const probe = await electronDesktopE2eProbe();
       await verifyTemporaryWindowTitle({ platform: probe.platform, processId, windowId: roleTab.windowId });
+      await verifyExtensionPages({
+        extensionId: EXTENSION_ID, mainWindowHandle: main, roleId: future.id,
+        roleName: future.name, roleUrl: future.launchUrl
+      });
+      await sidebar.$("button*=Roles").click();
+      await waitForRoute("/roles");
       if (probe.platform === "macos") {
         await selectMacosVisibleRuntimeTabMenuAction({
           action: "stop",

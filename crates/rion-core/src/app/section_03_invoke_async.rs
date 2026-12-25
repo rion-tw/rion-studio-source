@@ -309,10 +309,19 @@ impl AppCore {
             }
             CoreCommand::BrowserRoleStop { role_id } => {
                 let core = Arc::clone(self);
-                tokio::task::spawn_blocking(move || core.stop_embedded_role(&role_id))
+                tokio::task::spawn_blocking(move || core.stop_embedded_role_with_own_tab(&role_id))
                     .await
                     .map_err(|error| CoreError::Internal(error.to_string()))??;
                 Ok(json!({ "stopped": true }))
+            }
+            CoreCommand::BrowserRoleRestart { role_id } => {
+                let core = Arc::clone(self);
+                let snapshot =
+                    tokio::task::spawn_blocking(move || core.restart_embedded_role(&role_id))
+                        .await
+                        .map_err(|error| CoreError::Internal(error.to_string()))??;
+                serde_json::to_value(snapshot)
+                    .map_err(|error| CoreError::Internal(error.to_string()))
             }
             CoreCommand::BrowserWorkspaceStop { workspace_id } => {
                 let core = Arc::clone(self);
@@ -373,6 +382,15 @@ impl AppCore {
                         .map_err(|error| CoreError::Internal(error.to_string()))??;
                 serde_json::to_value(receipt)
                     .map_err(|error| CoreError::Internal(error.to_string()))
+            }
+            CoreCommand::BrowserWorkspaceWebCellToggle { surface_id } => {
+                let core = Arc::clone(self);
+                tokio::task::spawn_blocking(move || {
+                    core.toggle_workspace_cell(WorkspaceCellContent::WebSurface(&surface_id))
+                })
+                .await
+                .map_err(|error| CoreError::Internal(error.to_string()))??;
+                Ok(Value::Null)
             }
             CoreCommand::BrowserWorkspaceDividerPointer { event } => {
                 let core = Arc::clone(self);
@@ -761,7 +779,7 @@ impl AppCore {
                     .read_typed_state_collection::<StateRoleRecord>("roles")?
                     .iter()
                     .any(|role| role.id == role_id)
-                && self.delete_role_saga(role_id).is_err()
+                && self.discard_created_role(role_id).is_err()
             {
                 pending += 1;
                 continue;

@@ -386,12 +386,45 @@ fn apply_to_candidate(
                     .iter_mut()
                     .find(|tab| tab.id == tab_id)
                     .expect("workspace slot tab was validated");
+                // A new arrangement is what the user sees from here on, so it
+                // ends the temporary enlargement of one cell.
+                if tab.workspace_slots.len() != workspace_slots.len()
+                    || tab
+                        .workspace_slots
+                        .iter()
+                        .zip(&workspace_slots)
+                        .any(|(current, next)| current.rect != next.rect)
+                {
+                    tab.enlarged_slot_id = None;
+                }
                 tab.role_slots = role_slots;
                 tab.workspace_slots = workspace_slots;
                 if let Some(revision) = revision {
                     window.revision = revision;
                 }
             }
+            basic_commit(state, false, vec![window_id])
+        }
+        RuntimeIntent::SetTabEnlargedSlot {
+            slot_id,
+            tab_id,
+            window_id,
+            ..
+        } => {
+            let tab = state
+                .windows
+                .get_mut(&window_id)
+                .and_then(|window| window.tabs.iter_mut().find(|tab| tab.id == tab_id))
+                .filter(|tab| {
+                    slot_id.as_ref().is_none_or(|slot_id| {
+                        tab.workspace_slots.len() > 1
+                            && tab.workspace_slots.iter().any(|slot| slot.id == *slot_id)
+                    })
+                });
+            let Some(tab) = tab else {
+                return Ok(superseded_commit(state, operation_id, vec![window_id]));
+            };
+            tab.enlarged_slot_id = slot_id;
             basic_commit(state, false, vec![window_id])
         }
         RuntimeIntent::SetWindowPresentation {
@@ -1493,20 +1526,6 @@ fn basic_commit(
         window_ids,
         browser_result: None,
     }
-}
-
-fn workspace_slot_topology_equal(
-    left: &[crate::model::StateWorkspaceSlotRecord],
-    right: &[crate::model::StateWorkspaceSlotRecord],
-) -> bool {
-    left.len() == right.len()
-        && left.iter().zip(right).all(|(left, right)| {
-            left.id == right.id
-                && left.role_id == right.role_id
-                && left.browser_zoom_percent == right.browser_zoom_percent
-                && left.rect == right.rect
-                && left.web.is_some() == right.web.is_some()
-        })
 }
 
 fn next_revision(state: &mut RuntimeKernelState) -> u64 {

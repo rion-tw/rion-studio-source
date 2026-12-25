@@ -5,6 +5,8 @@ import keyboardInputGuardSource from
   "../../shared/browser-overlay/macro-overlay-runtime/keyboard-input-guard.js?raw";
 import presentationAndLifecycleSource from
   "../../shared/browser-overlay/macro-overlay-runtime/presentation-and-lifecycle.js?raw";
+import companionMenuSource from
+  "../../shared/browser-overlay/macro-overlay-runtime/companion-menu.js?raw";
 import stateAndInputSource from
   "../../shared/browser-overlay/macro-overlay-runtime/state-and-input.js?raw";
 import toolButtonDragSource from
@@ -76,6 +78,7 @@ export function assembleChromiumRoleOverlaySource(): string {
     compatibleModifiersSource,
     compatibleInputSource,
     toolButtonDragSource,
+    companionMenuSource,
     presentationAndLifecycleSource
   ].join("\n");
   const replacements = [

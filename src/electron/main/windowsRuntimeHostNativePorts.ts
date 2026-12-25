@@ -133,6 +133,7 @@ export interface WindowsRuntimeHostWebContentsPort {
 }
 
 export interface WindowsRuntimeHostWindowPort {
+  setAlwaysOnTop: (value: boolean) => void;
   setBounds?: (bounds: ChromiumRoleSurfaceBounds) => void;
   setIgnoreMouseEvents?: (ignore: boolean) => void;
   readonly id: number;

@@ -3,6 +3,8 @@ import { isWorkspaceStartUrl, WORKSPACE_START_URL, workspaceStartAppearanceScrip
 import type { ChromiumRoleSessionPort } from "./chromiumRoleSessionRegistry";
 import type { ChromiumRoleSurfaceWebContentsPort } from "./chromiumRoleSurfacePorts";
 import type { AppLanguage, ResolvedTheme } from "../../shared/types";
+import type { WebShortcutRecord } from "../../shared/generated";
+import { workspaceStartPageWithSites } from "./workspaceStartSites";
 import {
   notifyWorkspaceAppearanceListeners,
   readWorkspaceWebTheme,
@@ -13,6 +15,7 @@ import {
 const sessions = new WeakSet<ChromiumRoleSessionPort>();
 const contents = new Set<ChromiumRoleSurfaceWebContentsPort>();
 let language: AppLanguage = "en";
+let sites: readonly WebShortcutRecord[] = [];
 const languageListeners = new Set<() => void>();
 
 export function readWorkspaceWebLanguage(): AppLanguage { return language; }
@@ -25,11 +28,21 @@ export function subscribeWorkspaceWebLanguage(listener: () => void): () => void 
 export function installWorkspaceStartProtocol(session: ChromiumRoleSessionPort): void {
   if (sessions.has(session)) return;
   session.protocol.handle("rion-start", (request) => new Response(
-    request.url === WORKSPACE_START_URL && request.method === "GET" ? page : "Not found",
+    request.url === WORKSPACE_START_URL && request.method === "GET"
+      ? workspaceStartPageWithSites(page, sites) : "Not found",
     { status: request.url === WORKSPACE_START_URL && request.method === "GET" ? 200 : 404,
       headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } }
   ));
   sessions.add(session);
+}
+
+/** EventBound: only an acknowledged preference change reloads open start pages. */
+export function updateWorkspaceStartSites(next: readonly WebShortcutRecord[]): void {
+  if (JSON.stringify(next) === JSON.stringify(sites)) return;
+  sites = next;
+  for (const target of contents) {
+    if (!target.isDestroyed() && isWorkspaceStartUrl(target.getURL())) target.reload();
+  }
 }
 
 function apply(target: ChromiumRoleSurfaceWebContentsPort): void {

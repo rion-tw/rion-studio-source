@@ -27,6 +27,14 @@ pub struct MacroOverlayViewModelRecord {
     #[ts(optional)]
     pub start_summary: Option<MacroOverlayStartSummaryRecord>,
     pub statuses: Vec<MacroRunStatus>,
+    pub timers: Vec<RoleTimerRecord>,
+    /// Whether this role's Workspace cell is enlarged. Absent when the role is
+    /// not in a Workspace that has more than one cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub cell_enlarged: Option<bool>,
+    /// This role runs an extension that has a popup or a settings page.
+    pub has_extension_pages: bool,
 }
 
 #[cfg(test)]

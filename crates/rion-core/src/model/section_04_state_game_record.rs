@@ -24,6 +24,12 @@ pub struct StateGameRecord {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../../src/shared/generated/")]
 pub struct StateRoleRecord {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub page_settings: Option<RolePageSettingsRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tags: Option<Vec<String>>,
     pub id: String,
     pub game_id: String,
     pub name: String,
@@ -421,6 +427,9 @@ pub struct StateNormalizedRectRecord {
 pub struct StateMacroRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
+    pub tags: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub execution_mode: Option<MacroExecutionMode>,
     pub id: String,
     pub enabled: bool,
@@ -559,6 +568,15 @@ pub enum CoreEvent {
     BrowserStatuses {
         statuses: Vec<BrowserRoleStatusRecord>,
     },
+    MacroRunFinished {
+        run: MacroRunRecord,
+    },
+    RoleTimerElapsed {
+        timer: RoleTimerRecord,
+    },
+    PlayBreakReminder {
+        minutes: u32,
+    },
     BrowserLaunchCompleted {
         #[ts(rename = "operationId")]
         operation_id: String,
@@ -604,6 +622,9 @@ impl CoreEvent {
             | Self::CoreEffectCancellations { .. }
             | Self::BrowserStatuses { .. }
             | Self::BrowserLaunchCompleted { .. }
+            | Self::MacroRunFinished { .. }
+            | Self::RoleTimerElapsed { .. }
+            | Self::PlayBreakReminder { .. }
             | Self::Shutdown => true,
             Self::MacroStatuses { reliable, .. } => *reliable,
             Self::LogsChanged

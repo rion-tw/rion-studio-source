@@ -112,7 +112,7 @@ describe("Chromium Macro native-effect exact replacement source", () => {
 
   it("locks production CDP ownership, native guards, and exact SQLite ownership", async () => {
     const [
-      bootstrap,
+      registration,
       contract,
       main,
       windowsRuntime,
@@ -126,7 +126,7 @@ describe("Chromium Macro native-effect exact replacement source", () => {
       evidence,
       phaseSpecs
     ] = await Promise.all([
-      source("src/electron/main/chromiumRuntimeBootstrap.ts"),
+      source("src/electron/main/chromiumRuntimeRegistration.ts"),
       source("src/electron/main/windowsChromiumTrustedInputContract.ts"),
       // The macOS composition moved beside index.ts; read both as one main owner.
       Promise.all([
@@ -146,7 +146,7 @@ describe("Chromium Macro native-effect exact replacement source", () => {
       source("e2e/desktop/phaseSpecs.ts")
     ]);
 
-    expect(bootstrap).toMatch(
+    expect(registration).toMatch(
       /trustedInput: "supported",\n\s+backgroundInput: "supported"/u
     );
     expect(contract).not.toContain("WINDOWS_CHROMIUM_TRUSTED_INPUT_ABI_VERSION");

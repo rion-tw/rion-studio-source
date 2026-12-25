@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 
 import { createCopyName } from "../app/copyName";
 import { formatBulkDeleteResult } from "../app/bulkDelete";
+import type { NotifyUser } from "../app/notice";
 import type { WorkspaceFormState } from "../app/types";
 import { useConfirmation } from "../components/confirmation";
 import type { Translator } from "../i18n";
@@ -10,7 +11,7 @@ import { useBusyIds } from "./useBusyIds";
 
 interface UseWorkspaceWorkflowOptions {
   beginErrorOperation: () => (error: unknown) => void;
-  setNotice?: (message: string | null) => void;
+  setNotice?: NotifyUser;
   t: Translator;
   workspaces: LaunchWorkspace[];
 }
@@ -97,7 +98,7 @@ export function useWorkspaceWorkflow({
 
     try {
       const result = await window.rionStudio.deleteLaunchWorkspaces({ ids });
-      setNotice?.(formatBulkDeleteResult(result, t));
+      setNotice?.(formatBulkDeleteResult(result, t), { canUndo: result.deletedIds.length > 0 });
       return true;
     } catch (deleteError) {
       reportError(deleteError);

@@ -22,6 +22,9 @@ export function installChromiumRoleSurfaceListeners(
   contents.on("did-fail-provisional-load", listeners.didFailProvisionalLoad);
   contents.on("did-fail-load", listeners.didFailLoad);
   contents.on("destroyed", listeners.destroyed);
+  contents.on("render-process-gone", listeners.renderProcessGone);
+  contents.on("unresponsive", listeners.unresponsive);
+  contents.on("responsive", listeners.responsive);
 }
 
 /** Removes the load/navigation listeners once the initial load is terminal. */
@@ -49,4 +52,7 @@ export function removeChromiumRoleSurfaceListeners(
   contents.removeListener("will-navigate", listeners.willNavigate);
   contents.removeListener("will-redirect", listeners.willRedirect);
   contents.removeListener("destroyed", listeners.destroyed);
+  contents.removeListener("render-process-gone", listeners.renderProcessGone);
+  contents.removeListener("unresponsive", listeners.unresponsive);
+  contents.removeListener("responsive", listeners.responsive);
 }

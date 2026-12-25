@@ -4,6 +4,25 @@ export const MACRO_DELAY_MAX_MS = 86_400_000;
 export const MACRO_KEY_HOLD_DURATION_MIN_MS = 20;
 export const DEFAULT_MACRO_KEY_HOLD_DURATION_MS = 1_000;
 
+export const MACRO_LOOP_MAX_ITERATIONS = 1_000_000;
+export const MACRO_LOOP_MIN_DURATION_MS = 1_000;
+export const MACRO_SCROLL_MAX_DELTA = 10_000;
+export const MACRO_DRAG_DURATION_MIN_MS = 50;
+export const MACRO_DRAG_DURATION_MAX_MS = 10_000;
+
+/** Mirrors Core's `macro_loop_limits_valid`. */
+export function areValidMacroLoopLimits(
+  limits: Readonly<{ maxDurationMs?: number; maxIterations?: number }>
+): boolean {
+  return (limits.maxIterations === undefined ||
+      Number.isInteger(limits.maxIterations) && limits.maxIterations >= 1 &&
+        limits.maxIterations <= MACRO_LOOP_MAX_ITERATIONS) &&
+    (limits.maxDurationMs === undefined ||
+      Number.isInteger(limits.maxDurationMs) &&
+        limits.maxDurationMs >= MACRO_LOOP_MIN_DURATION_MS &&
+        limits.maxDurationMs <= MACRO_DELAY_MAX_MS);
+}
+
 export function isValidMacroKeyHoldDuration(value: number): boolean {
   return Number.isInteger(value) &&
     value >= MACRO_KEY_HOLD_DURATION_MIN_MS &&

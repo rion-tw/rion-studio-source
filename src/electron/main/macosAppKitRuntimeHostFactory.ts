@@ -166,6 +166,7 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
   #readTabAudio: ChromiumRuntimeTabAudioReader = () => null;
   #windowPreferences: RuntimeWindowPreferencesRecord = Object.freeze({
     alwaysHideTabCloseButton: false,
+    alwaysOnTop: false,
     alwaysShowToolbarInFullScreen: false,
     restoreGameWindowsOnStartup: true
   });
@@ -246,6 +247,7 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
         const windowGeneration = record.windowGeneration;
         const topologyRevision = record.topologyRevision;
         return {
+          applyAlwaysOnTop: (value: boolean) => record.native.setAlwaysOnTop(value),
           applyFullscreenPolicy: (value: boolean) =>
             record.controller?.setFullscreenPolicy(record.identity, value),
           applyTabClosePolicy: (value: boolean) =>
@@ -469,6 +471,7 @@ export class MacosAppKitChromiumRuntimeHostFactory implements
         record.identity,
         this.#windowPreferences.alwaysHideTabCloseButton
       );
+      if (this.#windowPreferences.alwaysOnTop) record.native.setAlwaysOnTop(true);
       if (!supportsNativeInputSurface(record.controller)) {
         fail(
           "ELECTRON_MACOS_APPKIT_INPUT_SURFACE_ABI_MISSING",

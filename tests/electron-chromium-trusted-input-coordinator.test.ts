@@ -136,6 +136,13 @@ function subject(
     dispatch,
     emitLifecycle: (event: Parameters<NonNullable<typeof lifecycle>>[0]) =>
       lifecycle?.(event),
+    /** Commits a new document in the registry's own order. */
+    replaceDocument: (documentInstanceId: string) => {
+      lifecycle?.({ roleId: "role-1", generation: 1, reason: "document-superseded" });
+      surfaces.set("role-1", {
+        roleId: "role-1", surfaceGeneration: 1, documentInstanceId, state: "active"
+      });
+    },
     surfaces,
     setNow: (value: number) => { nowMs = value; }
   };
@@ -528,6 +535,137 @@ describe("Electron Chromium trusted-input coordinator", () => {
     await expect(harness.coordinator.execute(request("after-pointer-neutralization", {
       inputEpoch: 2
     }))).resolves.toMatchObject({ status: "applied" });
+  });
+
+  describe("a drag that loses its document", () => {
+    const point = { anchor: null, unit: "px", x: 20, y: 30, button: "left" } as const;
+    const pointer = (phase: "down" | "move" | "up") => ({ type: "pointer" as const, phase, ...point });
+    const click = { type: "click" as const, ...point };
+    const drag = (harness: ReturnType<typeof subject>, phase: "down" | "move" | "up", requestId = phase as string) =>
+      harness.coordinator.execute(request(requestId, {
+        action: pointer(phase), intent: phase === "up" ? "cleanup" : "normal"
+      }));
+    const dispatched = (harness: ReturnType<typeof subject>) =>
+      harness.dispatch.mock.calls.map(([nativeRequest]) => nativeRequest.requestId);
+
+    it("ends neutrally and leaves the role usable in the replacement document", async () => {
+      const harness = subject();
+      await drag(harness, "down");
+      await drag(harness, "move");
+      harness.replaceDocument("document-2");
+
+      await expect(drag(harness, "move", "late-move")).rejects.toMatchObject({ code: "BROWSER_ACTION_STALE" });
+      await expect(drag(harness, "up")).resolves.toMatchObject({
+        requestId: "up", status: "applied", errorCode: null, confirmedInputNeutrality: true
+      });
+      await expect(harness.coordinator.execute(request("click", { action: click })))
+        .resolves.toMatchObject({ status: "applied" });
+      await expect(harness.coordinator.execute(request("neutralize", {
+        action: { type: "neutralizeInput" }, intent: "cleanup"
+      }))).resolves.toMatchObject({ status: "applied" });
+      expect(dispatched(harness)).toEqual(["down", "move", "click"]);
+
+      await drag(harness, "down", "next-down");
+      await drag(harness, "up", "next-up");
+      expect(dispatched(harness).slice(3)).toEqual(["next-down", "next-up"]);
+    });
+
+    it("keeps an ordinary drag on its document until the exact release", async () => {
+      const harness = subject();
+      for (const phase of ["down", "move", "up"] as const) {
+        await expect(drag(harness, phase)).resolves.toMatchObject({ status: "applied" });
+      }
+      await expect(drag(harness, "move", "move-after-release")).rejects.toMatchObject({ code: "BROWSER_ACTION_STALE" });
+      expect(dispatched(harness)).toEqual(["down", "move", "up"]);
+    });
+
+    it("still owes the release of a press the replacement document received", async () => {
+      let finishClick: () => void = () => undefined;
+      const harness = subject(nativeRequest => nativeRequest.requestId === "click"
+        ? new Promise(resolve => { finishClick = () => resolve(receipt(nativeRequest, 1_100)); })
+        : Promise.resolve(receipt(nativeRequest, 1_100)));
+      const clicked = harness.coordinator.execute(request("click", { action: click }));
+      // Queued ahead of the document's own lifecycle event.
+      const pressed = drag(harness, "down");
+      await vi.waitFor(() => expect(dispatched(harness)).toEqual(["click"]));
+      harness.replaceDocument("document-2");
+      finishClick();
+      await clicked;
+      await pressed;
+      await drag(harness, "move");
+      await drag(harness, "up");
+      expect(dispatched(harness)).toEqual(["click", "down", "move", "up"]);
+    });
+
+    it("sends no release for a press the page never received", async () => {
+      const harness = subject(async nativeRequest => receipt(nativeRequest, 1_100, {
+        status: "failed",
+        errorCode: "SYSTEM_COMPATIBLE_INPUT_OUTSIDE_GAME",
+        errorMessage: "The press missed the game.",
+        confirmedInputNeutrality: true
+      }));
+      await expect(drag(harness, "down")).rejects.toMatchObject({ code: "SYSTEM_COMPATIBLE_INPUT_OUTSIDE_GAME" });
+      await expect(drag(harness, "up")).resolves.toMatchObject({ status: "applied" });
+      expect(dispatched(harness)).toEqual(["down"]);
+    });
+
+    const reload = Object.freeze({
+      documentInstanceId: "document-1", inputEpoch: 1, operationId: "reload-1",
+      roleId: "role-1", surfaceGeneration: 1
+    });
+
+    it("is forgotten by a controlled reload that replaced the document", async () => {
+      const harness = subject();
+      await drag(harness, "down");
+      await harness.coordinator.prepareControlledDocumentReplacement(reload);
+      harness.replaceDocument("document-2");
+      await expect(harness.coordinator.resumeControlledDocumentReplacement(reload, "document-2"))
+        .resolves.toBe(true);
+
+      await expect(drag(harness, "move")).rejects.toMatchObject({ code: "BROWSER_ACTION_STALE" });
+      await expect(drag(harness, "up")).resolves.toMatchObject({ status: "applied" });
+      harness.replaceDocument("document-3");
+      await expect(harness.coordinator.execute(request("click", { action: click })))
+        .resolves.toMatchObject({ status: "applied" });
+      expect(dispatched(harness)).toEqual(["down", "click"]);
+    });
+
+    it("still owes its release when a controlled reload kept the document", async () => {
+      const harness = subject();
+      await drag(harness, "down");
+      await harness.coordinator.prepareControlledDocumentReplacement(reload);
+      await expect(harness.coordinator.resumeControlledDocumentReplacement(reload, "document-1"))
+        .resolves.toBe(true);
+      await drag(harness, "up");
+      expect(dispatched(harness)).toEqual(["down", "up"]);
+    });
+
+    it("stays quarantined while a key was held or a move was unproven", async () => {
+      const held = subject();
+      await held.coordinator.execute(request("hold", { action: {
+        type: "key", phase: "hold", key: "2", code: "Digit2", modifiers: [], exactModifierCodes: [],
+        modifierOwnership: "synthetic", ownerId: "macro-1"
+      } }));
+      await drag(held, "down");
+      held.replaceDocument("document-2");
+      await expect(drag(held, "up")).rejects.toMatchObject({ code: "SYSTEM_TRUSTED_INPUT_QUARANTINED" });
+      expect(dispatched(held)).toEqual(["hold", "down"]);
+
+      const unproven = subject(async nativeRequest => receipt(nativeRequest, 1_100,
+        nativeRequest.requestId === "move" ? {
+          status: "indeterminate",
+          errorCode: "SYSTEM_COMPATIBLE_INPUT_DOCUMENT_SUPERSEDED",
+          errorMessage: "The document changed before the receipt.",
+          confirmedInputNeutrality: false
+        } : {}));
+      await drag(unproven, "down");
+      await expect(drag(unproven, "move")).rejects.toMatchObject({ code: "SYSTEM_TRUSTED_INPUT_INDETERMINATE" });
+      unproven.replaceDocument("document-2");
+      await expect(drag(unproven, "up")).rejects.toMatchObject({ code: "SYSTEM_TRUSTED_INPUT_QUARANTINED" });
+      await expect(unproven.coordinator.resumeAfterDocumentReplacement("role-1", 1)).resolves.toBe(true);
+      await expect(drag(unproven, "up", "up-after-recovery")).resolves.toMatchObject({ status: "applied" });
+      expect(dispatched(unproven)).toEqual(["down", "move"]);
+    });
   });
 
   it("clears quarantine only for the exact replacement surface generation", async () => {

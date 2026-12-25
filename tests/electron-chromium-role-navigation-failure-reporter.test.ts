@@ -6,6 +6,7 @@ import type {
   CoreCommandResult
 } from "../src/shared/generated";
 import {
+  CHROMIUM_PAGE_PROCESS_GONE_ERROR,
   ChromiumRoleNavigationFailureReporter,
   type ChromiumRoleActiveMainFrameFailure
 } from "../src/electron/main/chromiumRoleNavigationFailureReporter";
@@ -68,6 +69,30 @@ describe("ChromiumRoleNavigationFailureReporter", () => {
       expectedTabId: "tab-1",
       expectedOwnerGeneration: 7
     }]);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("reports a gone page process and page health on the same ordered lane", async () => {
+    const core = new FakeCore();
+    const onError = vi.fn();
+    const reporter = new ChromiumRoleNavigationFailureReporter({
+      core,
+      currentSurface: () => ({ ownerGeneration: 7, roleId: "role-1", surfaceGeneration: 3, tabId: "tab-1" }),
+      onError
+    });
+    const health = { roleId: "role-1", surfaceGeneration: 3, tabId: "tab-1" };
+
+    reporter.reportPageHealth({ ...health, unresponsive: true });
+    reporter.reportPageHealth({ ...health, surfaceGeneration: 2, unresponsive: false });
+    reporter.report(failure({ errorCode: CHROMIUM_PAGE_PROCESS_GONE_ERROR, reason: "surface.process-gone" }));
+    await reporter.closeAndDrain();
+    reporter.reportPageHealth({ ...health, unresponsive: false });
+
+    const owner = { roleId: "role-1", expectedTabId: "tab-1", expectedOwnerGeneration: 7 };
+    expect(core.commands).toEqual([
+      { type: "embeddedRolePageHealth", unresponsive: true, ...owner },
+      { type: "embeddedSystemSurfaceFailed", reason: "surface.process-gone", ...owner }
+    ]);
     expect(onError).not.toHaveBeenCalled();
   });
 

@@ -3,8 +3,33 @@ impl AppCore {
         self.stop_embedded_role_with_operation_lease(role_id, true, false, EmbeddedCloseProjection::FollowRoleOwnership, None)
     }
 
+    /// Stops a role the way its list and the quick menu mean it: a tab that only
+    /// shows this role closes with it, while a workspace keeps its other cells.
+    /// An empty role tab left behind would make the next launch a no-op.
+    fn stop_embedded_role_with_own_tab(&self, role_id: &str) -> CoreResult<()> {
+        let owns_tab = self.role_owns_its_tab(role_id)?;
+        self.stop_embedded_role_with_operation_lease(role_id, true, owns_tab, EmbeddedCloseProjection::FollowRoleOwnership, None)
+    }
+
+    fn role_owns_its_tab(&self, role_id: &str) -> CoreResult<bool> {
+        let snapshot = self
+            .invoke_browser_runtime(BrowserRuntimeCommand::Snapshot)?
+            .snapshot;
+        Ok(snapshot
+            .roles
+            .iter()
+            .filter(|role| role.role_id == role_id && role.runtime == "embedded")
+            .any(|role| {
+                snapshot
+                    .tabs
+                    .iter()
+                    .any(|tab| tab.id == role.owner.tab_id && tab.tab_type == "role")
+            }))
+    }
+
     fn stop_embedded_role_under_active_lease(&self, role_id: &str) -> CoreResult<()> {
-        self.stop_embedded_role_with_operation_lease(role_id, false, false, EmbeddedCloseProjection::FollowRoleOwnership, None)
+        let owns_tab = self.role_owns_its_tab(role_id)?;
+        self.stop_embedded_role_with_operation_lease(role_id, false, owns_tab, EmbeddedCloseProjection::FollowRoleOwnership, None)
     }
 
     fn stop_embedded_role_with_operation_lease(

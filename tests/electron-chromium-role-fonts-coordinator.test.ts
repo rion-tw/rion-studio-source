@@ -197,7 +197,7 @@ describe("Chromium role browser-font coordinator", () => {
       payloadRevision: 1,
       refreshId: null
     });
-    expect(state.browserFontRuntimePayload).toHaveBeenCalledOnce();
+    expect(state.browserFontRuntimePayload).toHaveBeenCalledExactlyOnceWith(expect.any(String));
     await expect(state.apply(response)).resolves.toEqual({
       applicationId: id(1),
       status: "accepted"

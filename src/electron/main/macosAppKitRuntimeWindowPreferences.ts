@@ -2,6 +2,7 @@ import type { RuntimeWindowPreferencesRecord } from "../../shared/generated";
 import { fail, hostError } from "./macosAppKitRuntimeHostSupport";
 
 export interface MacosAppKitRuntimeWindowPreferencesHost {
+  readonly applyAlwaysOnTop: (value: boolean) => void;
   readonly applyFullscreenPolicy: (value: boolean) => void;
   readonly applyTabClosePolicy: (value: boolean) => void;
   readonly fenceMatches: () => boolean;
@@ -11,6 +12,7 @@ export interface MacosAppKitRuntimeWindowPreferencesHost {
 
 interface AppliedPreferenceHost {
   readonly host: MacosAppKitRuntimeWindowPreferencesHost;
+  alwaysOnTop: boolean;
   fullscreenPolicy: boolean;
   tabClosePolicy: boolean;
 }
@@ -25,6 +27,7 @@ export function applyMacosAppKitRuntimeWindowPreferences(input: Readonly<{
   if (
     !preferences ||
     typeof preferences.alwaysHideTabCloseButton !== "boolean" ||
+    typeof preferences.alwaysOnTop !== "boolean" ||
     typeof preferences.alwaysShowToolbarInFullScreen !== "boolean" ||
     typeof preferences.restoreGameWindowsOnStartup !== "boolean"
   ) {
@@ -37,7 +40,7 @@ export function applyMacosAppKitRuntimeWindowPreferences(input: Readonly<{
   const applied: AppliedPreferenceHost[] = [];
   try {
     for (const host of input.hosts) {
-      const stage = { host, fullscreenPolicy: false, tabClosePolicy: false };
+      const stage = { host, alwaysOnTop: false, fullscreenPolicy: false, tabClosePolicy: false };
       applied.push(stage);
       stage.fullscreenPolicy = true;
       host.applyFullscreenPolicy(next.alwaysShowToolbarInFullScreen);
@@ -45,11 +48,22 @@ export function applyMacosAppKitRuntimeWindowPreferences(input: Readonly<{
       stage.tabClosePolicy = true;
       host.applyTabClosePolicy(next.alwaysHideTabCloseButton);
       requireCurrentFence(host, "changed");
+      stage.alwaysOnTop = true;
+      host.applyAlwaysOnTop(next.alwaysOnTop);
+      requireCurrentFence(host, "changed");
     }
     return next;
   } catch (error) {
     const rollbackFailures: unknown[] = [];
     for (const stage of applied.reverse()) {
+      if (stage.alwaysOnTop) {
+        try {
+          stage.host.applyAlwaysOnTop(previous.alwaysOnTop);
+        } catch (rollbackError) {
+          rollbackFailures.push(rollbackError);
+          stage.host.poison(rollbackError);
+        }
+      }
       if (stage.tabClosePolicy) {
         try {
           stage.host.applyTabClosePolicy(previous.alwaysHideTabCloseButton);

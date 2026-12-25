@@ -728,6 +728,7 @@ pub fn create_macro(
         execution_mode == Some(crate::model::MacroExecutionMode::SourceRole),
     )?;
     let macro_record = StateMacroRecord {
+        tags: normalize_tags(input.tags)?,
         execution_mode,
         id: Uuid::new_v4().to_string(),
         enabled: input.enabled.unwrap_or(true),
@@ -747,6 +748,61 @@ pub fn create_macro(
     validate_macro_records_graph(&next)?;
     macros.push(macro_record.clone());
     Ok(macro_record)
+}
+
+/// Applies unsaved editor content to a copy of the stored Macros, with the same
+/// validation as a save, and limits it to one round. A trial is never started by
+/// its trigger, so neither a hold nor a shortcut conflict can refuse it.
+pub(crate) fn macro_trial_records(
+    mut macros: Vec<StateMacroRecord>,
+    macro_id: Option<&str>,
+    input: MacroCreateInputRecord,
+) -> CoreResult<(Vec<StateMacroRecord>, String)> {
+    // Without a trigger the validated scope falls back to the execution roles, but
+    // the trial still starts from the source the editor selected.
+    let selected_sources = input.shortcut_source_scope.clone().filter(|scope| {
+        input.trigger.is_some() && matches!(scope, MacroShortcutSourceScope::SelectedRoles { .. })
+    });
+    let id = match macro_id {
+        Some(id) => {
+            update_macro(
+                &mut macros,
+                id,
+                MacroUpdateInputRecord {
+                    execution_mode: input.execution_mode,
+                    activation_mode: Some(MacroActivationMode::Press),
+                    set_trigger: true,
+                    name: Some(input.name),
+                    role_ids: Some(input.role_ids),
+                    shortcut_source_scope: input.shortcut_source_scope,
+                    steps: Some(input.steps),
+                    ..MacroUpdateInputRecord::default()
+                },
+            )?
+            .id
+        }
+        None => {
+            create_macro(
+                &mut macros,
+                MacroCreateInputRecord {
+                    activation_mode: Some(MacroActivationMode::Press),
+                    trigger: None,
+                    ..input
+                },
+            )?
+            .id
+        }
+    };
+    if let Some(record) = macros.iter_mut().find(|record| record.id == id) {
+        record.enabled = true;
+        record.repeat = MacroRepeat::Once;
+        if let Some(scope) = selected_sources
+            && record.execution_mode != Some(crate::model::MacroExecutionMode::SourceRole)
+        {
+            record.shortcut_source_scope = scope;
+        }
+    }
+    Ok((macros, id))
 }
 
 pub fn update_macro(
@@ -786,6 +842,10 @@ pub fn update_macro(
         )?
     };
     let macro_record = StateMacroRecord {
+        tags: match input.tags {
+            Some(tags) => normalize_tags(Some(tags))?,
+            None => current.tags.clone(),
+        },
         execution_mode,
         id: current.id.clone(),
         enabled: input.enabled.unwrap_or(current.enabled),

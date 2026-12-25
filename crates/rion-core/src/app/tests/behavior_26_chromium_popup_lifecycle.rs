@@ -61,6 +61,7 @@ fn seed_popup_role_parent(
                 active_tab_id: Some(tab_id.clone()),
                 hidden_tab_ids: std::collections::HashSet::new(),
                 tabs: vec![crate::RuntimeLiveTabRecord {
+                    enlarged_slot_id: None,
                     audio_muted: false,
                     closable: true,
                     icon_data_url: None,

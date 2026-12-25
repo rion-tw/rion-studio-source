@@ -212,9 +212,9 @@ projections retain their existing aggregate behavior. Admission, native input,
 recovery and terminal cleanup retain the same event-bound epoch/generation
 fences on both stable and Chromium runtimes.
 
-Portable schema 23 exports only `press` and `hold`. Schemas 11–22 normalize a
+Portable schemas 23 and later export only `press` and `hold`. Schemas 11–22 normalize a
 missing activation mode and the retired press spelling to `press`, and normalize
-the retired held spelling to `hold`; schema 23 rejects those retired spellings.
+the retired held spelling to `hold`; schema 23 and later reject those retired spellings.
 SQLite schema 31 performs the same stored-data normalization in its migration
 transaction. Execution mode and source restrictions remain preserved even
 without a shortcut.

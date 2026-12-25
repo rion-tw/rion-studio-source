@@ -142,6 +142,8 @@ fn portable_game(game: &StateGameRecord) -> PortableGameRecord {
 
 fn portable_role(role: &StateRoleRecord) -> PortableRoleRecord {
     PortableRoleRecord {
+        tags: role.tags.clone(),
+        page_settings: role.page_settings.clone(),
         id: role.id.clone(),
         game_id: Some(role.game_id.clone()),
         game_recovered: None,
@@ -181,6 +183,7 @@ fn portable_macro(macro_record: &StateMacroRecord) -> PortableMacroRecord {
         role_ids.sort();
     }
     PortableMacroRecord {
+        tags: macro_record.tags.clone(),
         execution_mode: macro_record.execution_mode,
         id: macro_record.id.clone(),
         enabled: macro_record.enabled,
@@ -330,10 +333,12 @@ fn remap_macro_step(
     match step {
         MacroStepDefinition::Macro {
             id,
+            disabled,
             macro_id,
             call_mode,
         } => Ok(MacroStepDefinition::Macro {
             id,
+            disabled,
             macro_id: id_map
                 .get(&macro_id)
                 .cloned()

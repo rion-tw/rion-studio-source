@@ -16,6 +16,7 @@ import type { RuntimeWindowPreferences } from "../src/shared/types";
 const t: Translator = (key) => en[key] ?? key;
 const preferences: RuntimeWindowPreferences = {
   alwaysHideTabCloseButton: false,
+  alwaysOnTop: false,
   alwaysShowToolbarInFullScreen: false,
   restoreGameWindowsOnStartup: true
 };
@@ -44,7 +45,10 @@ describe("shared Web session settings", () => {
   it("clears the session every workspace Website shares only after confirmation", async () => {
     const user = userEvent.setup();
     const clearGlobalWebProfile = vi.fn(() => Promise.resolve());
-    Object.defineProperty(window, "rionStudio", { configurable: true, value: { clearGlobalWebProfile } });
+    Object.defineProperty(window, "rionStudio", {
+      configurable: true,
+      value: { clearGlobalWebProfile, listDataBackups: () => Promise.resolve([]) }
+    });
     renderSettings();
 
     await user.click(screen.getByRole("button", { name: "Clear Web session" }));

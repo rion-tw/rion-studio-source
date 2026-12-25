@@ -499,7 +499,7 @@ function validSecurityPolicyObservation(observation, priorSequence) {
   }
   return observation.kind === "will-download" && exactKeys(observation, [
     "defaultPrevented", "kind", "origin", "sequence", "url"
-  ]) && observation.defaultPrevented === true && typeof observation.url === "string";
+  ]) && typeof observation.defaultPrevented === "boolean" && typeof observation.url === "string";
 }
 
 export function validSecurityPolicyInspection(observation) {
@@ -656,7 +656,7 @@ export async function validateChromiumWorkspaceWebFullscreenRuntimeEvidence({
   requireRuntime(
     Array.isArray(securityPolicy) && securityPolicy.length >= 3 &&
       securityPolicy.every(validSecurityPolicyInspection),
-    `${phase}: malformed exact-Session permission/download deny journal`
+    `${phase}: malformed exact-Session permission/download journal`
   );
   const securityFirst = securityPolicy[0];
   const securityLast = securityPolicy.at(-1);
@@ -674,7 +674,7 @@ export async function validateChromiumWorkspaceWebFullscreenRuntimeEvidence({
   const permissionDenials = securityAdded.filter(
     (observation) => observation.kind === "permission-request"
   );
-  const downloadDenials = securityAdded.filter(
+  const [downloadDenial, savedDownload, ...otherDownloads] = securityAdded.filter(
     (observation) => observation.kind === "will-download"
   );
   const configuredWeb = observations.find((observation) =>
@@ -694,11 +694,14 @@ export async function validateChromiumWorkspaceWebFullscreenRuntimeEvidence({
       permissionDenials[0].origin === securityOrigin &&
       permissionDenials[0].permission === "geolocation" &&
       permissionDenials[0].callback === false &&
-      downloadDenials.length === 1 && downloadDenials[0].origin === securityOrigin &&
-      downloadDenials[0].defaultPrevented === true &&
-      downloadDenials[0].url ===
-        `${securityOrigin}/download/chromium-workspace-web-fullscreen`,
-    `${phase}: visible permission/download actions lack exact deny evidence`
+      otherDownloads.length === 0 && downloadDenial?.origin === securityOrigin &&
+      downloadDenial.defaultPrevented === true &&
+      downloadDenial.url ===
+        `${securityOrigin}/download/chromium-workspace-web-fullscreen` &&
+      savedDownload?.origin === securityOrigin &&
+      savedDownload.defaultPrevented === false &&
+      savedDownload.url === `${downloadDenial.url}?complete`,
+    `${phase}: visible permission/download actions lack exact policy evidence`
   );
   requireRuntime(
     validFileUploadEvidence(fileUpload, platform, phaseDirectory, uploadFixture),
@@ -708,6 +711,7 @@ export async function validateChromiumWorkspaceWebFullscreenRuntimeEvidence({
     appKitRetained: platform !== "macos" || first.appKitIdentity !== null,
     containedTransitions: Math.max(...revisions),
     downloadDenied: true,
+    downloadSaved: true,
     fileUploadSupported: true,
     geolocationDenied: true,
     popupHostKind: primaryPopupObservations[0].popups[0].hostKind,

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { type ComponentProps, useState } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
@@ -91,6 +91,28 @@ it("distinguishes pending configuration from the live lease and ignores stale sn
   expect(screen.getByText("Pending next launch")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(invoke).toHaveBeenLastCalledWith({ type: "configure", id, roleIds: [], applyToAllRoles: false });
+});
+
+it("opens an extension only for the running roles that loaded it", async () => {
+  let publish!: (snapshot: ExtensionSnapshotRecord) => void;
+  const openExtensionPage = vi.fn(async () => undefined);
+  const snapshot = { ...original, installed: [{ ...original.installed[0], pages: { action: true, options: true } }] };
+  window.rionStudio = { extensions: vi.fn(async () => ({ snapshot })), extensionStore: vi.fn(async () => ({})), openExtensionPage,
+    onExtensionsChanged: (listener: typeof publish) => { publish = listener; return () => undefined; }, onExtensionStoreChanged: () => () => undefined } as unknown as RionStudioApi;
+  const user = userEvent.setup();
+  mount({ language: "en", roles: [role, { id: "idle", name: "Role B" } as Role], t }, `/extensions/${id}/edit`);
+  await user.click(await screen.findByRole("button", { name: "Open: Role A" }));
+  expect(openExtensionPage).toHaveBeenLastCalledWith({ extensionId: id, page: "action", roleId: "role" });
+  expect(screen.queryByRole("button", { name: "Open: Role B" })).toBeNull();
+  openExtensionPage.mockRejectedValueOnce(Object.assign(new Error(), { code: "EXTENSIONS_ROLE_NOT_RUNNING" }));
+  await user.click(screen.getByRole("button", { name: "Settings: Role A" }));
+  expect(openExtensionPage).toHaveBeenLastCalledWith({ extensionId: id, page: "options", roleId: "role" });
+  expect((await screen.findByRole("alert")).textContent).toBe("This role is no longer running.");
+  await act(async () => publish({ ...snapshot, revision: 4, roles: [{ ...original.roles[0], status: "failed", outcomes: [{ extensionId: id, status: "failed" }] }] }));
+  expect(screen.queryByRole("button", { name: "Settings: Role A" })).toBeNull();
+  expect(screen.getByText("No running role uses this extension. Start one, then open it here.")).toBeTruthy();
+  await act(async () => publish({ ...snapshot, revision: 5, installed: [{ ...original.installed[0], pages: { action: false, options: false } }] }));
+  expect(screen.queryByText("Open the extension")).toBeNull();
 });
 
 it("retains an actionable removal tombstone instead of offering a duplicate installation", async () => {
@@ -574,4 +596,36 @@ it("drops a store error when returning to the installed list", async () => {
   await user.click(screen.getByRole("button", { name: en["extensions.returnToList"] }));
   await screen.findByText("Fixture");
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("checks for updates and reports what happened", async () => {
+  const { invoke } = fixture();
+  const user = userEvent.setup();
+  mount({ language: "en", roles: [role], t });
+  const button = await screen.findByRole("button", { name: "Check for updates" });
+  invoke.mockResolvedValueOnce({ snapshot: original, lease: null, prepared: null, update: { updatedIds: [], waitingIds: [], failedIds: [] } } as never);
+  await user.click(button);
+  expect(invoke).toHaveBeenLastCalledWith({ type: "update", operationId: expect.any(String), approvedId: undefined });
+  expect((await screen.findByRole("status")).textContent).toBe("All extensions are up to date.");
+  invoke.mockResolvedValueOnce({ snapshot: original, lease: null, prepared: null, update: { updatedIds: ["b"], waitingIds: [id], failedIds: [] } } as never);
+  await user.click(button);
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Updated 1; waiting for approval 1; failed 0."));
+  invoke.mockRejectedValueOnce({ code: "EXTENSIONS_UPDATE_RUNNING" });
+  await user.click(button);
+  expect((await screen.findByRole("alert")).textContent).toBe("Extensions are already being updated.");
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+it("shows the new permissions of a waiting update before approving it", async () => {
+  const waiting = { ...original, installed: [{ ...original.installed[0], pendingUpdate: { version: "2.0", addedPermissions: ["cookies", "https://ads.example/*"] } }] };
+  const { invoke, publish } = fixture(waiting);
+  const user = userEvent.setup();
+  mount({ language: "en", roles: [role], t });
+  await screen.findByText("Update needs approval");
+  await user.click(screen.getByRole("button", { name: "Manage" }));
+  expect(screen.getByText(/Version 2\.0 asks for new permissions/).nextElementSibling?.textContent).toBe("cookieshttps://ads.example/*");
+  await user.click(screen.getByRole("button", { name: "Approve and update" }));
+  expect(invoke).toHaveBeenLastCalledWith({ type: "update", operationId: expect.any(String), approvedId: id });
+  await act(async () => publish({ ...original, revision: 9 }));
+  expect(screen.queryByRole("button", { name: "Approve and update" })).toBeNull();
 });

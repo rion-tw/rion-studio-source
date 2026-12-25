@@ -3,7 +3,9 @@ import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { isAbsolute, join } from "node:path";
 import { CoreAddonClient, type RawNodeApiCoreFactory } from "../core/coreAddonClient";
-import { ELECTRON_CHROMIUM_RUNTIME_CONTRACT_VERSION } from "../main/chromiumRuntimeBootstrap";
+import {
+  ELECTRON_CHROMIUM_RUNTIME_CONTRACT_VERSION
+} from "../main/chromiumRuntimeRegistration";
 import type { ElectronDesktopE2eRetainedV22Precondition } from "./desktopE2eBridge";
 import { markRecoveryExportFailed, type RecoverySourceBinding } from "./sessionRecoverySeed";
 const requireNativeModule = createRequire(import.meta.url);

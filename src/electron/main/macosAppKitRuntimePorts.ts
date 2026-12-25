@@ -166,6 +166,7 @@ export interface MacosAppKitPreventableWindowEvent {
 }
 
 export interface MacosAppKitBaseWindowPort {
+  setAlwaysOnTop: (value: boolean) => void;
   setBounds?: (bounds: ChromiumRoleSurfaceBounds) => void;
   setIgnoreMouseEvents?: (ignore: boolean) => void;
   setWindowButtonVisibility: (visible: boolean) => void;

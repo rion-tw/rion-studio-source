@@ -34,6 +34,8 @@ const chromiumAppCrudCleanupDependencies = [
   "chromium-app-crud-mutations"
 ];
 export const focusedPhaseDependencies = new Map([
+  ["chromium-background-frame-rate-restart", ["chromium-background-frame-rate-seed"]],
+  ["chromium-daily-tools-restart", ["chromium-daily-tools-seed"]],
   ["chromium-graphics-settings-restart", ["chromium-graphics-settings-seed"]],
   [
     "chromium-app-crud-mutations",
@@ -90,6 +92,10 @@ export const focusedPhaseDependencies = new Map([
 focusedPhaseDependencies.set("chromium-extensions-restart", ["chromium-extensions-seed"]);
 
 export const phaseNamespaces = new Map([
+  ["chromium-background-frame-rate-seed", "chromium-background-frame-rate-lifecycle"],
+  ["chromium-background-frame-rate-restart", "chromium-background-frame-rate-lifecycle"],
+  ["chromium-daily-tools-seed", "chromium-daily-tools-lifecycle"],
+  ["chromium-daily-tools-restart", "chromium-daily-tools-lifecycle"],
   ["chromium-graphics-settings-seed", "chromium-graphics-settings-lifecycle"],
   ["chromium-graphics-settings-restart", "chromium-graphics-settings-lifecycle"],
   ["chromium-app-crud-mutations", "chromium-entity-persistence-lifecycle"],

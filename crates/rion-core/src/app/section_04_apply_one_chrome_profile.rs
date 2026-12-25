@@ -397,6 +397,8 @@ impl AppCore {
         }
 
         let role_input = crate::model::RoleCreateInputRecord {
+            tags: None,
+            page_settings: None,
             game_id: game.id.clone(),
             name: role_name.clone(),
             launch_url: Some(launch_url.clone()),
@@ -656,7 +658,7 @@ impl AppCore {
         }
         if let Some(created_role_id) = created_role_id {
             // The import item still owns this Role's operation lease.
-            self.delete_role_saga_under_active_lease(created_role_id)?;
+            self.discard_created_role_under_active_lease(created_role_id)?;
         }
         self.with_runtime(|runtime| {
             runtime

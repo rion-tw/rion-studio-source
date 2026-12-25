@@ -28,6 +28,7 @@ describe("Windows runtime-host chrome controller", () => {
     subject.controller.documentLoaded(documentUrl);
     subject.controller.applyAppearance({ language: "zh-TW", theme: "dark" });
     await subject.controller.applyPreferences({ alwaysHideTabCloseButton: true,
+      alwaysOnTop: false,
       alwaysShowToolbarInFullScreen: false, restoreGameWindowsOnStartup: false });
     subject.controller.documentLoaded(documentUrl);
     expect(subject.send).toHaveBeenLastCalledWith(WINDOWS_RUNTIME_HOST_PROJECTION_CHANNEL,
@@ -37,6 +38,7 @@ describe("Windows runtime-host chrome controller", () => {
     expect(isWindowsRuntimeHostProjection({ ...published, appearance: { language: "xx", theme: "dark" } })).toBe(false);
     expect(isWindowsRuntimeHostProjection({ ...published, appearance: { language: { toString: "en" }, theme: "dark" } })).toBe(false);
     await subject.controller.applyPreferences({ alwaysHideTabCloseButton: false,
+      alwaysOnTop: false,
       alwaysShowToolbarInFullScreen: false, restoreGameWindowsOnStartup: false });
     expect(subject.send.mock.calls.at(-1)![1].alwaysHideTabCloseButton).toBe(false);
   });
@@ -177,7 +179,7 @@ describe("Windows runtime-host chrome controller", () => {
     await subject.controller.nativePointerLeft(() => true);
     expect(subject.controller.readObservation().projectionRevision).toBe(revision);
     await subject.controller.applyPreferences({
-      alwaysHideTabCloseButton: false, alwaysShowToolbarInFullScreen: true,
+      alwaysHideTabCloseButton: false, alwaysOnTop: false, alwaysShowToolbarInFullScreen: true,
       restoreGameWindowsOnStartup: false
     });
     await subject.controller.nativePointerLeft(() => true);
@@ -1322,6 +1324,7 @@ describe("Windows runtime-host chrome controller", () => {
 
     await subject.controller.applyPreferences({
       alwaysHideTabCloseButton: false,
+      alwaysOnTop: false,
       alwaysShowToolbarInFullScreen: true,
       restoreGameWindowsOnStartup: false
     });
@@ -1332,6 +1335,7 @@ describe("Windows runtime-host chrome controller", () => {
     });
     await subject.controller.applyPreferences({
       alwaysHideTabCloseButton: false,
+      alwaysOnTop: false,
       alwaysShowToolbarInFullScreen: false,
       restoreGameWindowsOnStartup: false
     });
@@ -1460,6 +1464,7 @@ describe("Windows runtime-host chrome controller", () => {
 
     const preference = subject.controller.applyPreferences({
       alwaysHideTabCloseButton: false,
+      alwaysOnTop: false,
       alwaysShowToolbarInFullScreen: true,
       restoreGameWindowsOnStartup: false
     });

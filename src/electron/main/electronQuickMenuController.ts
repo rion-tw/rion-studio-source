@@ -8,6 +8,7 @@ import { normalizeRionBridgeError } from "../ipc/errors";
 import {
   buildElectronQuickMenuModel,
   buildElectronQuickMenuStarter,
+  hasActiveMacro,
   type ElectronQuickMenuEntry,
   type ElectronQuickMenuPlatform
 } from "./electronQuickMenuModel";
@@ -26,6 +27,7 @@ interface ElectronQuickMenuActions {
   readonly presentMainWindow: () => Promise<void>;
   readonly requestQuit: () => Promise<void>;
   readonly showGameWindow: (windowId: string) => Promise<void>;
+  readonly stopAllMacros: () => Promise<void>;
   readonly stopAllRoles: () => Promise<void>;
 }
 
@@ -50,6 +52,7 @@ function actionTarget(id: string, prefix: string): string | null {
 /** Coalesces event-driven Core/native projections into one native menu model. */
 export class ElectronQuickMenuController {
   readonly #input: ElectronQuickMenuControllerInput;
+  #hasActiveMacro = false;
   #language: AppLanguage;
   #lastFingerprint: string | null = null;
   #refreshRequested = 0;
@@ -101,6 +104,14 @@ export class ElectronQuickMenuController {
       case "browserStatuses":
         this.#requestRefresh();
         break;
+      case "macroStatuses": {
+        // Every macro round publishes statuses; the menu only needs the edges.
+        const active = hasActiveMacro(event.statuses);
+        if (active === this.#hasActiveMacro) break;
+        this.#hasActiveMacro = active;
+        this.#requestRefresh();
+        break;
+      }
       case "shutdown":
         this.dispose();
         break;
@@ -136,6 +147,10 @@ export class ElectronQuickMenuController {
     }
     if (id === "quit-app") {
       await this.#input.actions.requestQuit();
+      return;
+    }
+    if (id === "stop-all-macros") {
+      await this.#input.actions.stopAllMacros();
       return;
     }
     if (id === "stop-all") {

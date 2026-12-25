@@ -442,8 +442,8 @@ pub(super) fn read_snapshot(connection: &Connection) -> CoreResult<Value> {
     );
     let mut statement = connection
         .prepare(
-            "SELECT key, payload_json FROM settings
-             WHERE key NOT IN ('graphicsSettings', 'extensions') ORDER BY key",
+            "SELECT key, payload_json FROM settings WHERE key NOT IN
+             ('graphicsSettings', 'extensions', 'desktopPreferences', 'playTime') ORDER BY key",
         )
         .map_err(|error| CoreError::StateDatabase(error.to_string()))?;
     let rows = statement
@@ -482,6 +482,8 @@ fn read_scalar(connection: &Connection, key: &str) -> CoreResult<Option<Value>> 
         key,
         "gameBrowserSettings"
             | "graphicsSettings"
+            | "desktopPreferences"
+            | "playTime"
             | "extensions"
             | "macroSettings"
             | "runtimeWindowPreferences"
@@ -551,6 +553,15 @@ fn read_record(connection: &Connection, collection: &str, id: &str) -> CoreResul
 }
 
 fn read_payloads(connection: &Connection, table: &str) -> CoreResult<Value> {
+    let mut values = read_payload_rows(connection, table)?;
+    if matches!(table, "games" | "roles") {
+        restore_entity_images(connection, table, &mut values, None)?;
+    }
+    Ok(Value::Array(values))
+}
+
+/// Reads the stored payloads alone; games and roles keep their images apart.
+fn read_payload_rows(connection: &Connection, table: &str) -> CoreResult<Vec<Value>> {
     let sql = format!("SELECT payload_json FROM {table} ORDER BY ordinal");
     let mut statement = connection
         .prepare(&sql)
@@ -558,16 +569,11 @@ fn read_payloads(connection: &Connection, table: &str) -> CoreResult<Value> {
     let rows = statement
         .query_map([], |row| row.get::<_, String>(0))
         .map_err(|error| CoreError::StateDatabase(error.to_string()))?;
-    let mut values = rows
-        .map(|row| {
-            row.map_err(|error| CoreError::StateDatabase(error.to_string()))
-                .and_then(|payload| parse_payload(&payload))
-        })
-        .collect::<CoreResult<Vec<_>>>()?;
-    if matches!(table, "games" | "roles") {
-        restore_entity_images(connection, table, &mut values, None)?;
-    }
-    Ok(Value::Array(values))
+    rows.map(|row| {
+        row.map_err(|error| CoreError::StateDatabase(error.to_string()))
+            .and_then(|payload| parse_payload(&payload))
+    })
+    .collect()
 }
 
 pub(super) fn replace_snapshot(connection: &mut Connection, snapshot: &Value) -> CoreResult<u64> {
@@ -597,6 +603,8 @@ fn replace_scalar(connection: &mut Connection, key: &str, value: Value) -> CoreR
         key,
         "gameBrowserSettings"
             | "graphicsSettings"
+            | "desktopPreferences"
+            | "playTime"
             | "extensions"
             | "macroSettings"
             | "runtimeWindowPreferences"
@@ -656,7 +664,8 @@ fn replace_snapshot_transaction(transaction: &Transaction<'_>, snapshot: &Value)
             DELETE FROM roles;
             DELETE FROM game_images;
             DELETE FROM games;
-            DELETE FROM settings WHERE key NOT IN ('graphicsSettings', 'extensions', 'windowMemory');
+            DELETE FROM settings WHERE key NOT IN
+              ('graphicsSettings', 'extensions', 'windowMemory', 'desktopPreferences', 'playTime');
             DELETE FROM legal_acceptance;
             ",
         )

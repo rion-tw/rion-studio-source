@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { parseCoreEvents } from "../src/electron/core/coreEventValidation";
-import type { LogSource } from "../src/shared/generated";
+import type { CoreEvent, LogSource } from "../src/shared/generated";
 
 const LOG_SOURCES = [
   "main",
@@ -60,6 +60,33 @@ describe("Core extension event validation", () => {
     }
   });
 
+  it("accepts the events that end a macro run, a timer and a play session", () => {
+    const run = {
+      id: "run-1", macroId: "macro-1", macroName: "Heal", roleIds: ["role-a"],
+      startedAt: "2026-12-25T11:45:39Z", endedAt: "2026-12-25T11:45:41Z",
+      iterations: 2, trial: false
+    };
+    const accepted: CoreEvent[] = [
+      { type: "macroRunFinished", run: { ...run, outcome: "completed" } },
+      {
+        type: "macroRunFinished",
+        run: { ...run, error: "MACRO_FAILED", failedRoleId: "role-a", outcome: "failed" }
+      },
+      {
+        type: "roleTimerElapsed",
+        timer: {
+          id: "timer-1", roleId: "role-a", durationSeconds: 60,
+          endsAt: "2026-12-25T11:46:39Z", elapsed: true
+        }
+      },
+      { type: "playBreakReminder", minutes: 120 }
+    ];
+    expect(parseCoreEvents(JSON.stringify(accepted))).toEqual(accepted);
+    for (const event of accepted) {
+      expect(() => parseCoreEvents(JSON.stringify([{ ...event, extra: true }]))).toThrow();
+    }
+  });
+
   it("accepts backward-compatible display metadata", () => {
     const parsed = parseCoreEvents(extensionsChanged({
       ...extensionPackage,
@@ -73,6 +100,21 @@ describe("Core extension event validation", () => {
 
   it("accepts legacy package records without display metadata", () => {
     expect(() => parseCoreEvents(extensionsChanged(extensionPackage))).not.toThrow();
+  });
+
+  it("accepts the pages a person can open and rejects anything else in their place", () => {
+    for (const pages of [
+      { action: true, options: false }, { action: false, options: true }
+    ]) {
+      expect(() => parseCoreEvents(extensionsChanged({ ...extensionPackage, pages }))).not.toThrow();
+    }
+    for (const pages of [
+      null, {}, { action: true }, { action: "popup.html", options: false },
+      { action: true, options: true, unexpected: true }
+    ]) {
+      expect(() => parseCoreEvents(extensionsChanged({ ...extensionPackage, pages })))
+        .toThrow("The Core event batch is invalid.");
+    }
   });
 
   it("rejects invalid metadata and unknown package fields", () => {

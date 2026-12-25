@@ -14,10 +14,10 @@ function isKeyboardMacroTrigger(
   return Boolean(trigger && "code" in trigger);
 }
 
-function isMiddleButtonMacroTrigger(
+function isMouseMacroTrigger(
   trigger: MacroTrigger | null | undefined
-): trigger is Extract<MacroTrigger, { button: "middle" }> {
-  return Boolean(trigger && "button" in trigger && trigger.button === "middle");
+): trigger is Extract<MacroTrigger, { button: string }> {
+  return Boolean(trigger && "button" in trigger);
 }
 
 export function areMacroTriggersEqual(
@@ -30,7 +30,9 @@ export function areMacroTriggersEqual(
       ((isKeyboardMacroTrigger(left) &&
         isKeyboardMacroTrigger(right) &&
         left.code === right.code) ||
-        (isMiddleButtonMacroTrigger(left) && isMiddleButtonMacroTrigger(right))) &&
+        (isMouseMacroTrigger(left) &&
+          isMouseMacroTrigger(right) &&
+          left.button === right.button)) &&
       left.ctrl === right.ctrl &&
       left.alt === right.alt &&
       left.shift === right.shift &&

@@ -1,6 +1,7 @@
 import { Check, Puzzle, Save, Trash2 } from "lucide-react";
 import { type FormEvent, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import type { ExtensionPageRequest } from "../../../../shared/extensions";
 import type { ExtensionPackageRecord, ExtensionRoleRecord } from "../../../../shared/generated";
 import type { AppLanguage, Role } from "../../../../shared/types";
 import { EditorNotFound, EditorPage } from "../../components/EditorPage";
@@ -9,6 +10,7 @@ import { Button } from "../../components/ui/button";
 import { StatusCallout, Surface } from "../../components/ui/patterns";
 import { useUnsavedChangesGuard } from "../../hooks/useUnsavedChangesGuard";
 import type { Translator } from "../../i18n";
+import { ExtensionPagesSection } from "./ExtensionPagesSection";
 import { ExtensionRolePicker } from "./ExtensionRolePicker";
 import { extensionRuntimeStatus, isExtensionLoadFailure } from "./extensionRuntimeStatus";
 import { formatExtensionBytes } from "./extensionSize";
@@ -32,16 +34,19 @@ interface Props {
   onSave: (roleIds: string[], applyToAllRoles: boolean, remove: boolean) => Promise<boolean>;
   /** Asks for removal confirmation and resolves true once Core acknowledged the removal. */
   onRemove: () => Promise<boolean>;
+  onApproveUpdate?: () => void;
+  onOpenPage?: (roleId: string, page: ExtensionPageRequest["page"]) => void;
   t: Translator;
 }
 
 const sameIds = (left: string[], right: string[]) => left.length === right.length && left.every(id => right.includes(id));
 
-export function ExtensionEditor({ packageRecord, installing, missing = false, roles, runtimeRoles, busy, error, language, onCancel, onSave, onRemove, t }: Props) {
+export function ExtensionEditor({ packageRecord, installing, missing = false, roles, runtimeRoles, busy, error, language, onCancel, onSave, onRemove, onApproveUpdate, onOpenPage, t }: Props) {
   const navigate = useNavigate();
   const [allRoles, setAllRoles] = useState(packageRecord.applyToAllRoles);
   const [selectedIds, setSelectedIds] = useState(() => packageRecord.applyToAllRoles ? roles.map(role => role.id) : packageRecord.enabledRoleIds);
   const removed = packageRecord.removed;
+  const pendingUpdate = removed || installing ? undefined : packageRecord.pendingUpdate;
   const initial = useRef({ allRoles: packageRecord.applyToAllRoles, selectedIds: packageRecord.applyToAllRoles ? roles.map(role => role.id) : packageRecord.enabledRoleIds });
   const dirty = !installing && !removed && (allRoles !== initial.current.allRoles || (!allRoles && !sameIds(selectedIds, initial.current.selectedIds)));
   const allowLeave = useUnsavedChangesGuard(dirty, useMemo(() => ({
@@ -77,12 +82,21 @@ export function ExtensionEditor({ packageRecord, installing, missing = false, ro
     saveVariant={removed ? "destructive" : "default"} title={title} contentClassName="editor-layout editor-layout-extension">
     <div className="grid min-w-0 gap-4" data-extension-editor={packageRecord.id}>
       {error && <StatusCallout tone="destructive" role="alert">{error}</StatusCallout>}
+      {pendingUpdate && <StatusCallout tone="warning">
+        <p>{t("extensions.updateWaitingDescription").replace("{version}", () => pendingUpdate.version)}</p>
+        <ul className="my-2 grid list-disc gap-1 pl-4 text-caption">
+          {pendingUpdate.addedPermissions.map(permission => <li className="break-all" key={permission}>{permission}</li>)}
+        </ul>
+        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onApproveUpdate}>{t("extensions.approveUpdate")}</Button>
+      </StatusCallout>}
       {installing && <StatusCallout>{t("extensions.compatibility")}</StatusCallout>}
       {removed ? <StatusCallout tone="warning">{t("extensions.removeDescription")}</StatusCallout>
         : <Surface className="grid gap-3 p-4" variant="inset">
           <ExtensionRolePicker roles={roles} runtimeRoles={runtimeRoles} extensionId={packageRecord.id} selectedIds={selectedIds}
             allRoles={allRoles} busy={busy} onSelectedIds={setSelectedIds} onAllRoles={setAllRoles} t={t} />
         </Surface>}
+      {!installing && !removed && onOpenPage && <ExtensionPagesSection packageRecord={packageRecord} roles={roles}
+        runtimeRoles={runtimeRoles} onOpenPage={onOpenPage} t={t} />}
     </div>
     <div className="grid min-w-0 gap-4">
       <Surface className="grid gap-3 p-4" variant="inset" aria-label={t("extensions.details")}>

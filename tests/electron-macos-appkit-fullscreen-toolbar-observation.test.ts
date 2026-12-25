@@ -19,6 +19,7 @@ function state() {
     minimumFrameSize: { width: 640, height: 520 },
     addButtonOnScreen: true,
     alwaysHideTabCloseButton: false,
+    alwaysOnTop: false,
     alwaysShowInFullScreen: false,
     fullscreen: true,
     fullscreenHostReady: true,

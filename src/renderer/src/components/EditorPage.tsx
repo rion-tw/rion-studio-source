@@ -7,6 +7,7 @@ import {
   useLayoutEffect,
   useRef
 } from "react";
+import { flushSync } from "react-dom";
 
 import { Button } from "./ui/button";
 import { StatusCallout, Surface } from "./ui/patterns";
@@ -83,6 +84,9 @@ export function EditorPage({
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
         if (canSubmit) {
+          const field = document.activeElement;
+          // Some fields commit their draft on blur; the submitted form must include it.
+          if (field instanceof HTMLElement) flushSync(() => field.blur());
           formRef.current?.requestSubmit();
         }
       }

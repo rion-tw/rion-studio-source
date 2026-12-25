@@ -368,7 +368,7 @@ fn appkit_workspace_appearance_without_live_windows_skips_native_observation() {
     let projection_core = Arc::clone(&core);
     let projection = thread::spawn(move || {
         let mut quarantine = None;
-        let result = projection_core.project_workspace_appearance(&mut quarantine);
+        let result = projection_core.project_workspace_appearance(None, &mut quarantine);
         (result, quarantine.is_some())
     });
     let mut actions = Vec::new();

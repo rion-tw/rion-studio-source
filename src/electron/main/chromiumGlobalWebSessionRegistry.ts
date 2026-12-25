@@ -1,3 +1,4 @@
+import { acceptWorkspaceWebDownload } from "./workspaceWebDownloads";
 import { installWorkspaceStartProtocol } from "./workspaceStartPage";
 import {
   chromiumPathApi as pathApi,
@@ -384,7 +385,8 @@ export class ChromiumGlobalWebSessionRegistry {
     );
     installChromiumSessionSecurityPolicy(session, {
       allowMainFrameHtmlFullscreen: true,
-      allowWebAppDrm: true
+      allowWebAppDrm: true,
+      acceptDownload: acceptWorkspaceWebDownload
     });
     installWorkspaceStartProtocol(session);
     const handle = Object.freeze({

@@ -9,6 +9,28 @@ fn normalize_step(
         .filter(|id| ids.insert(id.clone()))
         .unwrap_or_else(|| Uuid::new_v4().to_string());
     ids.insert(id.clone());
+    let mut step = normalize_step_body(source, id, supports_modifiers, schema)?;
+    if source
+        .get("disabled")
+        .map(|value| {
+            value
+                .as_bool()
+                .ok_or_else(|| invalid("portable macro step disabled flag is invalid"))
+        })
+        .transpose()?
+        .unwrap_or(false)
+    {
+        step["disabled"] = json!(true);
+    }
+    Ok(step)
+}
+
+fn normalize_step_body(
+    source: &Map<String, Value>,
+    id: String,
+    supports_modifiers: bool,
+    schema: u64,
+) -> CoreResult<Value> {
     match source.get("type").and_then(Value::as_str) {
         Some("key") => {
             let code = normalize_macro_code(
@@ -108,7 +130,7 @@ fn normalize_step(
             }
             Ok(Value::Object(step))
         }
-        Some("click") => {
+        Some(kind @ ("click" | "scroll" | "drag")) => {
             let explicit_unit = source
                 .get("unit")
                 .map(|value| {
@@ -155,7 +177,7 @@ fn normalize_step(
                 .transpose()?;
             let mut step = Map::from_iter([
                 ("id".to_owned(), json!(id)),
-                ("type".to_owned(), json!("click")),
+                ("type".to_owned(), json!(kind)),
             ]);
             if let Some(unit) = explicit_unit.as_ref() {
                 step.insert("unit".to_owned(), json!(unit));
@@ -166,33 +188,49 @@ fn normalize_step(
             if let Some(anchor) = anchor {
                 step.insert("anchor".to_owned(), json!(anchor));
             }
-            if unit == "px" {
-                step.insert("xPx".to_owned(), json!(normalize_macro_pixel(finite_number(source, "xPx")?)?));
-                step.insert("yPx".to_owned(), json!(normalize_macro_pixel(finite_number(source, "yPx")?)?));
-                Ok(Value::Object(step))
-            } else if unit == "reference-px" {
-                step.insert(
-                    "xReferencePx".to_owned(),
-                    json!(normalize_macro_pixel(finite_number(source, "xReferencePx")?)?),
-                );
-                step.insert(
-                    "yReferencePx".to_owned(),
-                    json!(normalize_macro_pixel(finite_number(source, "yReferencePx")?)?),
-                );
-                Ok(Value::Object(step))
-            } else if unit == "percent" {
-                step.insert(
-                    "xPercent".to_owned(),
-                    json!(normalize_macro_percent(finite_number(source, "xPercent")?)?),
-                );
-                step.insert(
-                    "yPercent".to_owned(),
-                    json!(normalize_macro_percent(finite_number(source, "yPercent")?)?),
-                );
-                Ok(Value::Object(step))
-            } else {
-                Err(invalid("portable macro click unit is invalid"))
+            let coordinates = match unit {
+                "px" => ["xPx", "yPx"],
+                "reference-px" => ["xReferencePx", "yReferencePx"],
+                _ => ["xPercent", "yPercent"],
+            };
+            let coordinate = |key: &str| {
+                let value = finite_number(source, key)?;
+                if unit == "percent" {
+                    normalize_macro_percent(value)
+                } else {
+                    normalize_macro_pixel(value)
+                }
+            };
+            for key in coordinates {
+                step.insert(key.to_owned(), json!(coordinate(key)?));
             }
+            if kind == "scroll" {
+                let delta = |key: &str| {
+                    source
+                        .get(key)
+                        .and_then(Value::as_i64)
+                        .and_then(|value| i32::try_from(value).ok())
+                        .ok_or_else(|| invalid("portable macro scroll distance is invalid"))
+                };
+                let (delta_x, delta_y) = (delta("deltaX")?, delta("deltaY")?);
+                if !crate::domain::macro_scroll_valid(delta_x, delta_y) {
+                    return Err(invalid("portable macro scroll distance is invalid"));
+                }
+                step.insert("deltaX".to_owned(), json!(delta_x));
+                step.insert("deltaY".to_owned(), json!(delta_y));
+            } else if kind == "drag" {
+                let duration_ms = source
+                    .get("durationMs")
+                    .and_then(Value::as_u64)
+                    .and_then(|value| u32::try_from(value).ok())
+                    .filter(|value| crate::domain::macro_drag_duration_valid(*value))
+                    .ok_or_else(|| invalid("portable macro drag duration is invalid"))?;
+                for key in ["toX", "toY"] {
+                    step.insert(key.to_owned(), json!(coordinate(key)?));
+                }
+                step.insert("durationMs".to_owned(), json!(duration_ms));
+            }
+            Ok(Value::Object(step))
         }
         Some("delay") => Ok(json!({
             "id": id, "type": "delay",
@@ -238,7 +276,7 @@ fn normalize_trigger(value: &Value) -> CoreResult<Value> {
     if let Some(button) = trigger.get("button") {
         let button = button
             .as_str()
-            .filter(|button| *button == "middle")
+            .filter(|button| matches!(*button, "middle" | "back" | "forward"))
             .ok_or_else(|| invalid("portable macro shortcut mouse button is invalid"))?;
         normalized_object.insert("button".to_owned(), json!(button));
     } else {

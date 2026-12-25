@@ -277,7 +277,13 @@ describe("public release notes", () => {
     const source = [
       "# [1.20.0](https://github.com/rion-tw/rion-studio-source/compare/v1.19.0...v1.20.0) (2026-07-16)",
       "",
-      "* add private release publishing ([0b5d542](https://github.com/rion-tw/rion-studio-source/commit/0b5d542e5047fa6618bfc1503ef8d43a3ff737df))"
+      "* add private release publishing ([0b5d542](https://github.com/rion-tw/rion-studio-source/commit/0b5d542e5047fa6618bfc1503ef8d43a3ff737df))",
+      "",
+      "### BREAKING CHANGES",
+      "",
+      "* old backups are removed.",
+      "",
+      "Co-Authored-By: Someone <someone@example.com>"
     ].join("\n");
 
     const result = sanitizePublicReleaseNotes(source);
@@ -285,6 +291,7 @@ describe("public release notes", () => {
     expect(result).toContain("# 1.20.0 (2026-07-16)");
     expect(result).toContain("* add private release publishing");
     expect(result).not.toContain("0b5d542");
+    expect(result.endsWith("* old backups are removed.\n")).toBe(true);
     expect(() => assertPublicReleaseNotesSafe(result)).not.toThrow();
   });
 

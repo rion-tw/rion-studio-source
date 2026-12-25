@@ -11,6 +11,7 @@ import type { GameBrowserSettings, RuntimeWindowPreferences } from "../src/share
 
 const storedPreferences: RuntimeWindowPreferences = {
   alwaysHideTabCloseButton: false,
+  alwaysOnTop: false,
   alwaysShowToolbarInFullScreen: false,
   restoreGameWindowsOnStartup: true
 };

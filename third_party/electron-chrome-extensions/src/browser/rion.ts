@@ -3,12 +3,14 @@ import { EventEmitter } from 'node:events'
 import { existsSync } from 'node:fs'
 
 import { AlarmsAPI } from './api/alarms'
+import { RionActionAPI, type RionExtensionAction } from './api/rion-action'
 import { RionContextMenusAPI } from './api/rion-context-menus'
 import { CommandsAPI } from './api/commands'
 import { CompatibilityAPI, CompatibilityReadyCallback } from './api/compatibility'
 import { NotificationsAPI } from './api/notifications'
 import { OffscreenAPI } from './api/offscreen'
 import { PermissionsAPI } from './api/permissions'
+import { type OpenRionExtensionPage, RionPagesAPI } from './api/rion-pages'
 import { SessionStorageAPI } from './api/session-storage'
 import { TabsAPI } from './api/tabs'
 import { WebNavigationAPI } from './api/web-navigation'
@@ -23,6 +25,8 @@ export interface RionChromeExtensionOptions extends ChromeExtensionImpl {
   preloadPath: string
   session?: Electron.Session
   onCompatibilityReady?: CompatibilityReadyCallback
+  /** Without a host every page request is refused. */
+  openExtensionPage?: OpenRionExtensionPage
 }
 
 const sessionMap = new WeakMap<Electron.Session, RionChromeExtensions>()
@@ -40,12 +44,14 @@ export class RionChromeExtensions extends EventEmitter {
   readonly #ctx: ExtensionContext
   readonly #tabs: TabsAPI
   readonly #contextMenus: RionContextMenusAPI
+  readonly #action: RionActionAPI
 
   constructor(opts: RionChromeExtensionOptions) {
     super()
     const {
       license,
       onCompatibilityReady = () => undefined,
+      openExtensionPage = () => false,
       preloadPath,
       session = electronSession.defaultSession,
       ...impl
@@ -59,6 +65,8 @@ export class RionChromeExtensions extends EventEmitter {
     this.#ctx = { emit: this.emit.bind(this), router, session, store }
     this.#tabs = new TabsAPI(this.#ctx)
     this.#contextMenus = new RionContextMenusAPI(this.#ctx)
+    this.#action = new RionActionAPI(this.#ctx)
+    new RionPagesAPI(this.#ctx, openExtensionPage)
     new AlarmsAPI(this.#ctx)
     new CommandsAPI(this.#ctx)
     new CompatibilityAPI(this.#ctx, onCompatibilityReady)
@@ -105,6 +113,18 @@ export class RionChromeExtensions extends EventEmitter {
   selectTab(tab: Electron.WebContents) {
     this.#checkSession(tab)
     if (this.#ctx.store.tabs.has(tab)) this.#tabs.onActivated(tab.id)
+  }
+
+  /** The toolbar button of a loaded extension for this tab, or null without one. */
+  inspectAction(extension: Electron.Extension, tab: Electron.WebContents): RionExtensionAction | null {
+    this.#checkSession(tab)
+    return this.#action.inspect(extension, tab.id)
+  }
+
+  /** Tells an extension without a popup that a person clicked its button. */
+  clickAction(extensionId: string, tab: Electron.WebContents) {
+    this.#checkSession(tab)
+    this.#action.click(extensionId, tab)
   }
 
   #checkSession(tab: Electron.WebContents) {

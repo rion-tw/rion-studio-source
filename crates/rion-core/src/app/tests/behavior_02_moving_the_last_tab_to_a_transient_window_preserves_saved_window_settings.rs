@@ -526,7 +526,7 @@
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn runtime_aware_role_delete_removes_data_and_committed_quarantine() {
+    async fn runtime_aware_role_delete_erases_data_when_core_stops() {
         let (directory, core) = core();
         let role_id = create_role(&core, &first_game_id(&core), 1);
         let browser = directory
@@ -543,20 +543,23 @@
             .await
             .unwrap();
 
-        {
-            assert!(!directory.path().join("roles").join(&role_id).exists());
-            assert!(
-                core.invoke(CoreCommand::RolesList)
-                    .unwrap()
-                    .as_array()
-                    .unwrap()
-                    .is_empty()
-            );
-            assert!(
-                core.with_runtime(|runtime| runtime.state.operation_journals())
-                    .unwrap()
-                    .is_empty()
-            );
-        };
+        assert!(
+            core.invoke(CoreCommand::RolesList)
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        let journals = core
+            .with_runtime(|runtime| runtime.state.operation_journals())
+            .unwrap();
+        assert_eq!(journals.len(), 1);
+        assert_eq!(journals[0].phase, "committed");
         core.shutdown();
+        assert!(!directory.path().join("roles").join(&role_id).exists());
+        let connection = rusqlite::Connection::open(&core.database_paths.state).unwrap();
+        let remaining = connection
+            .query_row("SELECT COUNT(*) FROM operation_journal", [], |row| row.get::<_, i64>(0))
+            .unwrap();
+        assert_eq!(remaining, 0);
     }

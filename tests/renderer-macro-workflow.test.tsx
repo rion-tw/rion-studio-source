@@ -100,6 +100,38 @@ describe("useMacroWorkflow", () => {
     expect(result.current.roleFilterId).toBe("role-1");
   });
 
+  it("stops every macro once per request and reports a failure", async () => {
+    let finish = () => {};
+    const failure = new Error("stop failed");
+    const stopAllMacros = vi.fn()
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }))
+      .mockRejectedValueOnce(failure);
+    Object.defineProperty(window, "rionStudio", { configurable: true, value: { stopAllMacros } });
+    const reportError = vi.fn();
+    const setNotice = vi.fn();
+    const { result } = renderHook(() => useMacroWorkflow({
+      beginErrorOperation: () => reportError,
+      macros: [],
+      setNotice,
+      t
+    }), { wrapper: ConfirmationWrapper });
+
+    act(() => {
+      void result.current.handleStopAllMacros();
+      void result.current.handleStopAllMacros();
+    });
+    expect(result.current.isStoppingAll).toBe(true);
+    await act(async () => finish());
+    expect(stopAllMacros).toHaveBeenCalledTimes(1);
+    expect(result.current.isStoppingAll).toBe(false);
+    expect(setNotice).toHaveBeenLastCalledWith(en["macros.stopAllDone"]);
+    expect(reportError).not.toHaveBeenCalled();
+
+    await act(() => result.current.handleStopAllMacros());
+    expect(reportError).toHaveBeenCalledExactlyOnceWith(failure);
+    expect(setNotice).toHaveBeenLastCalledWith(null);
+  });
+
   it("copies an unassigned macro as another unassigned macro without a shortcut", async () => {
     const source: Macro = {
       id: "macro-1",

@@ -5,6 +5,7 @@ fn embedded_frame_context_block_captures_root_before_waking_the_failed_action() 
         let _ = events.send(batch);
     }));
     let mut start = request(vec![MacroStepDefinition::Delay {
+        disabled: None,
         id: "wait".to_owned(),
         ms: 60_000,
     }]);
@@ -77,6 +78,7 @@ fn hold_input_recovery_does_not_create_a_restart_intent() {
         let _ = events.send(batch);
     }));
     let mut start = request(vec![MacroStepDefinition::Delay {
+        disabled: None,
         id: "wait".to_owned(),
         ms: 60_000,
     }]);
@@ -117,6 +119,7 @@ fn foreground_required_is_an_ordinary_terminal_failure_without_input_recovery() 
     let starting_runtime = runtime.clone();
     let starting = thread::spawn(move || {
         starting_runtime.start(request(vec![MacroStepDefinition::Key {
+            disabled: None,
             id: "key-a".to_owned(),
             code: "KeyA".to_owned(),
             modifiers: None,
@@ -350,6 +353,7 @@ fn unconfirmed_input_stop_reports_the_affected_role_instead_of_disappearing() {
         let _ = events.send(batch);
     }));
     let mut start = request(vec![MacroStepDefinition::Key {
+        disabled: None,
         id: "key".to_owned(),
         code: "Enter".to_owned(),
         modifiers: None,

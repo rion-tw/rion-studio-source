@@ -6,11 +6,13 @@
         }));
         let mut start = request(vec![
             MacroStepDefinition::Macro {
+                disabled: None,
                 id: "call-child".to_owned(),
                 macro_id: "child".to_owned(),
                 call_mode: Some("wait".to_owned()),
             },
             MacroStepDefinition::Key {
+                disabled: None,
                 id: "after".to_owned(),
                 code: "KeyC".to_owned(),
                 modifiers: None,
@@ -30,6 +32,7 @@
             trigger: None,
             repeat: MacroRepeat::Once,
             steps: vec![MacroStepDefinition::Delay {
+                disabled: None,
                 id: "wait".to_owned(),
                 ms: 1_000,
             }],
@@ -89,6 +92,7 @@
             let _ = events.send(batch);
         }));
         let mut start = request(vec![MacroStepDefinition::Key {
+            disabled: None,
             id: "key".to_owned(),
             code: "KeyA".to_owned(),
             modifiers: None,
@@ -307,6 +311,7 @@
             let _ = events.send(batch);
         }));
         let mut start_request = request(vec![MacroStepDefinition::Key {
+            disabled: None,
             id: "key".to_owned(),
             code: "Digit1".to_owned(),
             modifiers: None,
@@ -368,6 +373,7 @@
                 &runtime,
                 &receiver,
                 request(vec![MacroStepDefinition::Key {
+                    disabled: None,
                     id: "key".to_owned(),
                     code: "KeyA".to_owned(),
                     modifiers: None,
@@ -409,6 +415,7 @@
             let _ = events.send(batch);
         }));
         let mut start = request(vec![MacroStepDefinition::Key {
+            disabled: None,
             id: "key".to_owned(),
             code: "Digit1".to_owned(),
             modifiers: None,
@@ -424,7 +431,7 @@
             shift: false,
             meta: false,
         });
-        start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 0 };
+        start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 0, max_iterations: None, max_duration_ms: None };
         start.macros[0].role_ids.push("r2".to_owned());
         start.active_role_ids.push("r2".to_owned());
         start.source_role_id = Some("r1".to_owned());
@@ -516,6 +523,7 @@
                 let _ = events.send(batch);
             }));
             let mut start = request(vec![MacroStepDefinition::Key {
+                disabled: None,
                 id: "key".to_owned(),
                 code: "Digit1".to_owned(),
                 modifiers: None,
@@ -531,7 +539,7 @@
                 shift: false,
                 meta: false,
             });
-            start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 0 };
+            start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 0, max_iterations: None, max_duration_ms: None };
             start.source_role_id = Some("r1".to_owned());
             let pressing_runtime = runtime.clone();
             let cycle_id_for_start = shortcut_cycle_id.to_owned();
@@ -603,10 +611,11 @@
             let _ = events.send(batch);
         }));
         let mut start = request(vec![MacroStepDefinition::Delay {
+            disabled: None,
             id: "zero".to_owned(),
             ms: 0,
         }]);
-        start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 0 };
+        start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 0, max_iterations: None, max_duration_ms: None };
         let _ = start_and_ack_focus(&runtime, &receiver, start);
         let caller_progressed = Arc::new(AtomicBool::new(false));
         let caller_progressed_output = Arc::clone(&caller_progressed);
@@ -635,6 +644,7 @@
             let _ = events.send(batch);
         }));
         let mut start = request(vec![MacroStepDefinition::Key {
+            disabled: None,
             id: "held".to_owned(),
             code: "KeyW".to_owned(),
             modifiers: None,
@@ -708,6 +718,7 @@
             let _ = events.send(batch);
         }));
         let mut start = request(vec![MacroStepDefinition::Key {
+            disabled: None,
             id: "key".to_owned(),
             code: "Digit1".to_owned(),
             modifiers: None,
@@ -716,7 +727,7 @@
             duration_ms: None,
         }]);
         start.macros[0].activation_mode = Some(MacroActivationMode::Hold);
-        start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 0 };
+        start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 0, max_iterations: None, max_duration_ms: None };
         start.source_role_id = Some("r1".to_owned());
         let pressing_runtime = runtime.clone();
         let press = thread::spawn(move || {

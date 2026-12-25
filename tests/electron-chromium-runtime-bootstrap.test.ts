@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { ChromiumRuntimeEffectExecutor } from "../src/electron/main/chromiumRuntimeEffectExecutor";
 import { posix } from "node:path";
 
@@ -40,16 +41,18 @@ import type {
   ChromiumRoleWebContentsViewPort
 } from "../src/electron/main/chromiumRoleSurfacePorts";
 import {
-  buildChromiumRuntimeRegistration,
   ChromiumRuntimeBootstrap,
-  ELECTRON_CHROMIUM_RUNTIME_CONTRACT_VERSION,
-  MACOS_APPKIT_CHROMIUM_CAPABILITIES,
-  UNAVAILABLE_CHROMIUM_CAPABILITIES,
-  WINDOWS_CHROMIUM_BOOTSTRAP_CAPABILITIES,
   withElectronChromiumRuntimeContract,
   type ChromiumRuntimeCorePort,
   type MacosAppKitRuntimeBootstrapAdapter
 } from "../src/electron/main/chromiumRuntimeBootstrap";
+import {
+  buildChromiumRuntimeRegistration,
+  ELECTRON_CHROMIUM_RUNTIME_CONTRACT_VERSION,
+  MACOS_APPKIT_CHROMIUM_CAPABILITIES,
+  UNAVAILABLE_CHROMIUM_CAPABILITIES,
+  WINDOWS_CHROMIUM_BOOTSTRAP_CAPABILITIES
+} from "../src/electron/main/chromiumRuntimeRegistration";
 import type { ChromiumRuntimeHostPort } from
   "../src/electron/main/chromiumRuntimeEffectExecutor";
 import type { CoreEffectEventStreamFailureTerminal } from
@@ -144,6 +147,7 @@ class FakeCore implements ChromiumRuntimeCorePort {
       this.order.push("runtime-window-preferences");
       return {
         alwaysHideTabCloseButton: false,
+        alwaysOnTop: false,
         alwaysShowToolbarInFullScreen: false,
         restoreGameWindowsOnStartup: true
       } as CoreCommandResult<Command>;
@@ -637,6 +641,28 @@ describe("Electron Chromium runtime bootstrap", () => {
     } finally { cohort.mockRestore(); disposed.mockRestore(); invoke.mockRestore(); }
   });
 
+  it("shows Core event observers no live roles once a clean exit has begun", async () => {
+    const runtime = await ChromiumRuntimeBootstrap.start({
+      core: new FakeCore([]),
+      platform: "darwin",
+      electronVersion: "43.6.0",
+      chromiumVersion: "150.0.7871.250",
+      rolePreloadPath: "/Rion/out/preload/role.cjs",
+      ...emptyNativePorts(),
+      onError: vi.fn()
+    });
+    const mainSource = await readFile("src/electron/main/index.ts", "utf8");
+
+    expect(runtime.openSnapshot()).toEqual(runtime.snapshot());
+    runtime.beginCleanExit();
+    // Stopped macros still publish their statuses here; an observer that throws
+    // would fail the Core event stream and with it the clean exit.
+    expect(runtime.openSnapshot()).toBeNull();
+    expect(() => runtime.snapshot()).toThrow(expect.objectContaining({ code: "ELECTRON_CHROMIUM_RUNTIME_DRAINING" }));
+    expect(mainSource).not.toContain("chromiumRuntime?.snapshot()");
+    await runtime.shutdown();
+  });
+
   it("closes frozen native state before admitting a clean recovery journal", async () => {
     const order: string[] = [];
     const core = new FakeCore(order);
@@ -903,17 +929,7 @@ describe("Electron Chromium runtime bootstrap", () => {
       ...versions,
       appKit: {
         adapterVersion: "appkit-complete-platform-evidence",
-        capabilities: macCapabilities,
-        hostFactory: {
-          nativeHostKind: "rust-napi-appkit",
-          applyWindowName: vi.fn(),
-          applyWindowPreferences: vi.fn(),
-          captureChromiumSurfaceFocusLease: vi.fn(() => null),
-          captureHostObservations: vi.fn(() => []),
-          create: vi.fn(),
-          createEmpty: vi.fn(),
-          quarantineHost: vi.fn()
-        }
+        capabilities: macCapabilities
       }
     })).toMatchObject({
       platform: "macos",
@@ -1371,6 +1387,7 @@ describe("Electron Chromium runtime bootstrap", () => {
     });
     expect(adapter.hostFactory.applyWindowPreferences).toHaveBeenCalledWith({
       alwaysHideTabCloseButton: false,
+      alwaysOnTop: false,
       alwaysShowToolbarInFullScreen: false,
       restoreGameWindowsOnStartup: true
     });

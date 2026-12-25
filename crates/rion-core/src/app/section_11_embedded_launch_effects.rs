@@ -254,6 +254,8 @@ fn workspace_web_surface_role(
     web: &crate::model::WorkspaceWebContentRecord,
 ) -> StateRoleRecord {
     StateRoleRecord {
+        tags: None,
+        page_settings: None,
         id: workspace_web_surface_id(tab_id, slot_index),
         game_id: "workspace-web".to_owned(),
         name: "Rion Web".to_owned(),

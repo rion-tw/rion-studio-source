@@ -1,5 +1,6 @@
 fn runtime_ui_test_tab(tab_id: &str, source_id: &str) -> crate::RuntimeLiveTabRecord {
     crate::RuntimeLiveTabRecord {
+        enlarged_slot_id: None,
         audio_muted: false,
         closable: true,
         icon_data_url: None,

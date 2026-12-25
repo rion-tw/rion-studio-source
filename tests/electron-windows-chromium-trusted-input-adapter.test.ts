@@ -660,8 +660,8 @@ describe("Windows Chromium trusted-input adapter", () => {
       "../crates/rion-node/src/windows_runtime_foreground.rs",
       import.meta.url
     ), "utf8");
-    const bootstrap = readFileSync(new URL(
-      "../src/electron/main/chromiumRuntimeBootstrap.ts",
+    const registration = readFileSync(new URL(
+      "../src/electron/main/chromiumRuntimeRegistration.ts",
       import.meta.url
     ), "utf8");
     const runtime = readFileSync(new URL(
@@ -679,7 +679,7 @@ describe("Windows Chromium trusted-input adapter", () => {
     ]) {
       expect(nativeProbe).not.toContain(mutation);
     }
-    expect(bootstrap).toMatch(/trustedInput: "supported",\n\s+backgroundInput: "supported"/u);
+    expect(registration).toMatch(/trustedInput: "supported",\n\s+backgroundInput: "supported"/u);
     expect(nativeProbe).toContain("parent_was_foreground");
   });
 

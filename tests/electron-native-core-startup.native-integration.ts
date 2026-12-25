@@ -24,9 +24,11 @@ import type { ChromiumRoleSessionPort } from
   "../src/electron/main/chromiumRoleSessionRegistry";
 import {
   ChromiumRuntimeBootstrap,
-  ELECTRON_CHROMIUM_RUNTIME_CONTRACT_VERSION,
   type ChromiumRuntimeCorePort
 } from "../src/electron/main/chromiumRuntimeBootstrap";
+import {
+  ELECTRON_CHROMIUM_RUNTIME_CONTRACT_VERSION
+} from "../src/electron/main/chromiumRuntimeRegistration";
 import { EXPECTED_ELECTRON_RUNTIME } from "../scripts/verifyElectronRuntime.mjs";
 import type { WindowsChromiumTrustedInputRuntimeConfiguration } from
   "../src/electron/main/windowsChromiumTrustedInputRuntime";

@@ -150,6 +150,8 @@ export class FakeBaseWindow {
     this.listeners.get(event)?.delete(listener);
   }
 
+  alwaysOnTop = false;
+  setAlwaysOnTop(value: boolean): void { this.alwaysOnTop = value; }
   setFullScreen(fullscreen: boolean): void {
     this.order.push(`window-fullscreen-${fullscreen}`);
     if (fullscreen && this.presentationMakesVisible) this.visible = true;
@@ -468,6 +470,7 @@ export class FakeNativeHost implements RawNativeAppKitRuntimeHost {
       minimumFrameSize: { width: 640, height: 520 },
       addButtonOnScreen: true,
       alwaysHideTabCloseButton: false,
+      alwaysOnTop: false,
       alwaysShowInFullScreen: false,
       fullscreen: false,
       fullscreenHostReady: true,

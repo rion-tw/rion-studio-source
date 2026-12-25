@@ -19,6 +19,7 @@ const owners = new Map<string, Readonly<{
   session: ChromiumSecuritySessionPort;
 }>>();
 const observations: ElectronDesktopE2eWorkspaceWebSecurityPolicyInspection[] = [];
+const downloadSessions = new WeakSet<Session>();
 
 let artifactDirectory: string | undefined;
 let installed = false;
@@ -29,6 +30,21 @@ function writeObservations(): void {
     join(artifactDirectory, "electron-workspace-web-security-policy.json"),
     `${JSON.stringify(observations, null, 2)}\n`
   );
+}
+
+/**
+ * WebDriver cannot reach the operating system's save dialog. A download the
+ * product policy already accepted is written into the phase directory instead;
+ * a blocked one stays blocked.
+ */
+function saveAcceptedDownloads(session: Session): void {
+  const directory = artifactDirectory;
+  if (!directory || !isAbsolute(directory) || downloadSessions.has(session)) return;
+  downloadSessions.add(session);
+  session.on("will-download", (event, item) => {
+    if (event.defaultPrevented) return;
+    item.setSavePath(join(directory, "workspace-web-download.txt"));
+  });
 }
 
 /** Observes exact global-Web Session ownership without adding a control path. */
@@ -44,6 +60,7 @@ export function installWorkspaceWebSecurityPolicyObserver(
   sessions.acquireSurface = function (surfaceId, generation, profile) {
     const lease = originalAcquireSurface.call(this, surfaceId, generation, profile);
     installWorkspaceWebDrmFixture(lease.session as Session);
+    saveAcceptedDownloads(lease.session as Session);
     owners.set(surfaceId, Object.freeze({ generation, session: lease.session }));
     return lease;
   };
@@ -78,12 +95,9 @@ export function readWorkspaceWebSecurityPolicy(
     );
   }
   const journal = readChromiumSessionSecurityPolicyJournal(owner.session);
-  if (!journal || journal.sessionStoragePath !== workspace.web.contentProfilePath ||
-      journal.observations.some((observation) =>
-        observation.kind === "will-download" && !observation.defaultPrevented
-      )) {
+  if (!journal || journal.sessionStoragePath !== workspace.web.contentProfilePath) {
     throw new Error(
-      `Workspace Web ${workspace.windowId} lost its exact deny-policy Session journal.`
+      `Workspace Web ${workspace.windowId} lost its exact security-policy Session journal.`
     );
   }
   const inspection = Object.freeze({

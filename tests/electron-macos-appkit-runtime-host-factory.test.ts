@@ -827,14 +827,17 @@ describe("macOS AppKit Chromium runtime host", () => {
     const launchTarget = target();
     await fixture.factory.create(launchTarget, tab(launchTarget));
     const controller = fixture.addon.controllers[0]!;
+    const native = fixture.windows[0]!;
 
     fixture.factory.applyWindowPreferences({
       alwaysHideTabCloseButton: true,
+      alwaysOnTop: true,
       alwaysShowToolbarInFullScreen: true,
       restoreGameWindowsOnStartup: true
     });
     expect(controller.fullscreenPolicy).toBe(true);
     expect(controller.tabCloseButtonsHidden).toBe(true);
+    expect(native.alwaysOnTop).toBe(true);
     expect(fixture.factory.captureHostObservations(["window-1"]))
       .toEqual([expect.objectContaining({
         identity: expect.objectContaining({ logicalWindowId: "window-1" }),
@@ -849,11 +852,16 @@ describe("macOS AppKit Chromium runtime host", () => {
     controller.throwTabClosePolicyFor = false;
     expect(() => fixture.factory.applyWindowPreferences({
       alwaysHideTabCloseButton: false,
+      alwaysOnTop: false,
       alwaysShowToolbarInFullScreen: false,
       restoreGameWindowsOnStartup: true
     })).toThrow("native tab-close policy failed after mutation");
     expect(controller.tabCloseButtonsHidden).toBe(true);
     expect(controller.fullscreenPolicy).toBe(true);
+    expect(native.alwaysOnTop).toBe(true);
+    const second = target({ windowId: "window-2" });
+    await fixture.factory.create(second, tab(second));
+    expect(fixture.windows[1]!.alwaysOnTop).toBe(true);
     expect(fixture.onError).not.toHaveBeenCalled();
   });
 
@@ -888,6 +896,7 @@ describe("macOS AppKit Chromium runtime host", () => {
 
     expect(() => fixture.factory.applyWindowPreferences({
       alwaysHideTabCloseButton: false,
+      alwaysOnTop: false,
       alwaysShowToolbarInFullScreen: true,
       restoreGameWindowsOnStartup: true
     })).toThrow(expect.objectContaining({

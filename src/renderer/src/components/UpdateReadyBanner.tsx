@@ -35,7 +35,7 @@ export function UpdateReadyBanner({ status, t, onInstall }: UpdateReadyBannerPro
 
   return (
     <Surface
-      className="absolute right-5 top-5 z-[var(--layer-toast)] w-[min(360px,calc(100%_-_2.5rem))] border-activity/35 p-4 shadow-xl"
+      className="pointer-events-auto border-activity/35 p-4 shadow-xl"
       role="status"
       variant="strong"
     >

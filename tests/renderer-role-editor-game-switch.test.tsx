@@ -33,6 +33,81 @@ const flyff = game("game-flyff", "Flyff", "https://universe.flyff.com/play");
 const other = game("game-other", "Other", "https://other.test/play");
 const third = game("game-third", "Third", "https://third.test/play");
 
+describe("role page settings", () => {
+  function choose(field: string, name: string): void {
+    fireEvent.click(screen.getByRole("combobox", { name: field }));
+    fireEvent.click(screen.getByRole("option", { name }));
+  }
+  const effectsField = en["settings.gameEffects"];
+
+  it("starts on the shared settings and saves only this role's choices", async () => {
+    const onSave = vi.fn(async (form: RoleFormState) => ({ ...role(), ...form }));
+    renderRoleEditor(role(), onSave);
+    expect(screen.queryByRole("combobox", { name: en["settings.gameEffectsLevel"] })).toBeNull();
+    choose(effectsField, en["roleForm.effectsOwn"]);
+    choose(en["settings.gameEffectsLevel"], en["settings.gameEffectsLevelHidden"]);
+    choose(en["settings.gameEffectsDensity"], "25%");
+    fireEvent.click(screen.getByRole("switch", { name: en["settings.gameEffectsHideHits"] }));
+    choose(en["settings.gameFonts"], en["roleForm.fontsOriginal"]);
+    fireEvent.click(screen.getByRole("button", { name: en["roleForm.saveChanges"] }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0]?.[0].pageSettings).toEqual({
+      originalFonts: true,
+      effects: { enabled: true, level: "hidden", dimBrightSkills: true, hideHitEffects: true, density: 25 }
+    });
+  });
+
+  it("returns a role to the shared settings", async () => {
+    const onSave = vi.fn(async (form: RoleFormState) => ({ ...role(), ...form }));
+    renderRoleEditor(role({
+      pageSettings: {
+        originalFonts: true,
+        effects: { enabled: false, level: "medium", dimBrightSkills: true, hideHitEffects: false, density: 100 }
+      }
+    }), onSave);
+    expect(screen.getByRole("combobox", { name: effectsField }).textContent).toBe(en["roleForm.effectsOff"]);
+    choose(effectsField, en["roleForm.sameAsSettings"]);
+    choose(en["settings.gameFonts"], en["roleForm.sameAsSettings"]);
+    fireEvent.click(screen.getByRole("button", { name: en["roleForm.saveChanges"] }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0]?.[0].pageSettings).toEqual({ originalFonts: false });
+  });
+
+  it("keeps one role at full speed and returns it to the shared frame rate", async () => {
+    const frameRate = en["settings.backgroundFrameRate"];
+    const onSave = vi.fn(async (form: RoleFormState) => ({ ...role(), ...form }));
+    renderRoleEditor(role(), onSave);
+    expect(screen.getByRole("combobox", { name: frameRate }).textContent).toBe(en["roleForm.sameAsSettings"]);
+    choose(frameRate, en["roleForm.alwaysFullFrameRate"]);
+    fireEvent.click(screen.getByRole("button", { name: en["roleForm.saveChanges"] }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+    expect(onSave.mock.calls[0]?.[0].pageSettings).toEqual({ originalFonts: false, fullFrameRate: true });
+    cleanup();
+
+    renderRoleEditor(role({ pageSettings: { originalFonts: false, fullFrameRate: true } }), onSave);
+    choose(frameRate, en["roleForm.sameAsSettings"]);
+    fireEvent.click(screen.getByRole("button", { name: en["roleForm.saveChanges"] }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+    expect(onSave.mock.calls[1]?.[0].pageSettings).toEqual({ originalFonts: false });
+  });
+});
+
+describe("role notes and tags", () => {
+  it("saves typed notes and tags without duplicates", async () => {
+    const onSave = vi.fn(async (form: RoleFormState) => ({ ...role(), ...form }));
+    renderRoleEditor(role({ notes: "Old", tags: ["main"] }), onSave);
+    const tags = screen.getByLabelText(en["tags.label"], { selector: "input" });
+    for (const tag of ["Healer", "MAIN"]) {
+      fireEvent.change(tags, { target: { value: tag } });
+      fireEvent.keyDown(tags, { key: "Enter" });
+    }
+    fireEvent.change(screen.getByLabelText(en["role.notes"]), { target: { value: "Daily quests" } });
+    fireEvent.click(screen.getByRole("button", { name: en["roleForm.saveChanges"] }));
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0]?.[0]).toMatchObject({ notes: "Daily quests", tags: ["main", "Healer"] });
+  });
+});
+
 describe("role editor game switching", () => {
   it("restores the role's custom launch URL after switching away and back", async () => {
     const onSave = vi.fn(async (form: RoleFormState) => ({ ...role(), ...form }));

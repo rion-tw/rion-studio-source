@@ -118,6 +118,8 @@ fn seed_exported_migration(
             notes: None,
             cover_image_data_url: None,
             cover_image_dominant_color: None,
+            page_settings: None,
+            tags: None,
         },
     })?;
     let role_id = role

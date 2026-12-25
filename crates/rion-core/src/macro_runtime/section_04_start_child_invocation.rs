@@ -757,8 +757,10 @@ fn finish_invocation(
             }
         }
     }
+    let mut finished_run = None;
     if let Ok(mut inner) = shared.inner.lock() {
         let cancelled = control.cancelled.load(Ordering::Acquire);
+        let completed = terminal_result.is_ok() && !cancelled;
         let cancellation_error = control
             .cancellation_error
             .lock()
@@ -814,7 +816,11 @@ fn finish_invocation(
                 }
             }
         } else if cancelled || terminal_result.is_ok() {
+            finished_run = record_finished_run(&mut inner, control, completed);
             inner.statuses.retain(|key, _| !key.starts_with(&prefix));
+        }
+        if finished_run.is_none() {
+            finished_run = record_finished_run(&mut inner, control, completed);
         }
         inner.invocations.remove(&control.id);
         inner
@@ -825,6 +831,9 @@ fn finish_invocation(
             .retain(|_, lease| lease.invocation_id != control.id);
     }
     emit_statuses(shared, true);
+    if let Some(run) = finished_run {
+        (shared.events)(vec![CoreEvent::MacroRunFinished { run }]);
+    }
     if let Ok(mut finished) = control.finished.0.lock() {
         *finished = true;
         control.finished.1.notify_all();
@@ -855,6 +864,7 @@ fn new_invocation_control(
         execution_finished: AtomicBool::new(false),
         failed_role_id: Mutex::new(None),
         failure_message: Mutex::new(None),
+        history_seed: Mutex::new(None),
         first_iteration_completed: AtomicBool::new(false),
         first_iteration_roles: (Mutex::new(HashSet::new()), Condvar::new()),
         focus_request_ids: Mutex::new(Vec::new()),
@@ -862,11 +872,14 @@ fn new_invocation_control(
         finished: (Mutex::new(false), Condvar::new()),
         finished_naturally: AtomicBool::new(false),
         id,
+        loop_windows: Mutex::new(HashMap::new()),
+        finished_rounds: AtomicU32::new(0),
         macro_ids: Mutex::new(HashSet::from([macro_id])),
         referenced_macro_ids: Mutex::new(HashSet::new()),
         outcome: Mutex::new(None),
         owner_signal: Mutex::new(None),
         restart_intent: Mutex::new(None),
+        restarting_after_recovery: AtomicBool::new(false),
         role_ids,
         start_ready: (Mutex::new(false), Condvar::new()),
         stop_after_first_iteration: AtomicBool::new(false),

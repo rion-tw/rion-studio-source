@@ -3,10 +3,13 @@ import {
   ChevronRight,
   CircleAlert,
   Keyboard,
+  Download,
+  History,
   Pause,
   Play,
   Plus,
   Search,
+  Square,
   ToggleLeft,
   ToggleRight
 } from "lucide-react";
@@ -26,6 +29,7 @@ import {
   SelectionMarquee
 } from "../../components/ListSelection";
 import { SearchField } from "../../components/SearchField";
+import { TagFilter } from "../../components/TagField";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import {
@@ -47,6 +51,9 @@ import {
   MacroSortHeader
 } from "./MacroListControls";
 import { MacroListRow } from "./MacroListRow";
+import { MacroRunHistoryDialog } from "./MacroRunHistoryDialog";
+import { MacroShareDialog, MacroShareImportDialog } from "./MacroShareDialogs";
+import type { SharedMacroBundle } from "./macroShare";
 import {
   getMacroListGroups,
   getMacroListItems,
@@ -56,8 +63,10 @@ import {
   type MacroListViewMode
 } from "./macroListUtils";
 import { isMacroRunActive } from "./macroUtils";
+import { hasTag } from "../../../../shared/tags";
 
 const ALL_ROLES_SELECT_VALUE = "__all_roles__";
+const ignoreError = (): void => undefined;
 
 interface MacrosRouteProps {
   busyMacroIds: ReadonlySet<string>;
@@ -88,6 +97,13 @@ interface MacrosRouteProps {
   onStartMacros?: (macros: Macro[]) => Promise<unknown>;
   onStopMacro: (macroId: string) => void;
   onStopMacros?: (macros: Macro[]) => Promise<void>;
+  onStopAllMacros?: () => void;
+  isStoppingAll?: boolean;
+  isImporting?: boolean;
+  onImportShared?: (bundle: SharedMacroBundle) => Promise<boolean>;
+  onError?: (error: unknown) => void;
+  onTagFilterChange?: (tag: string) => void;
+  tagFilter?: string;
   onToggleGroup?: (groupKey: string) => void;
   onViewModeChange?: (viewMode: MacroListViewMode) => void;
   onMacroFocused?: () => void;
@@ -125,6 +141,13 @@ function MacrosRoute({
   onStartMacros,
   onStopMacro,
   onStopMacros,
+  onStopAllMacros,
+  isStoppingAll = false,
+  isImporting = false,
+  onImportShared,
+  onError = ignoreError,
+  onTagFilterChange,
+  tagFilter = "",
   onToggleGroup,
   onViewModeChange,
   onMacroFocused,
@@ -133,6 +156,9 @@ function MacrosRoute({
   t
 }: MacrosRouteProps): JSX.Element {
   const pageRef = useRef<HTMLElement | null>(null);
+  const [sharedMacro, setSharedMacro] = useState<Macro | null>(null);
+  const [isImportOpen, setIsImportOpen] = useState(false);
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [macroListContainer, setMacroListContainer] = useState<HTMLDivElement | null>(null);
   const roleById = useMemo(() => new Map(roles.map((role) => [role.id, role])), [roles]);
   const macroNameById = useMemo(
@@ -162,11 +188,11 @@ function MacrosRoute({
     [busyMacroIds, busyRunKeys, macroStatusByRun, macros, runtimeInputAvailable, statusByRole, unassignedWorkflowMacroIds]
   );
   const filteredMacros = useMemo(
-    () => getMacroListItems({ macros, query, roleFilterId, roles, sort, t }),
-    [macros, query, roleFilterId, roles, sort, t]
+    () => getMacroListItems({ macros, query, roleFilterId, roles, sort, t, tagFilter }),
+    [macros, query, roleFilterId, roles, sort, t, tagFilter]
   );
   const groups = useMemo(() => getMacroListGroups(filteredMacros, roles), [filteredMacros, roles]);
-  const forceGroupsExpanded = query.trim().length > 0 || roleFilterId.length > 0;
+  const forceGroupsExpanded = query.trim().length > 0 || roleFilterId.length > 0 || tagFilter.length > 0;
   const visibleMacros = useMemo(
     () => viewMode === "flat"
       ? filteredMacros
@@ -214,6 +240,10 @@ function MacrosRoute({
     }
   }, [onRoleFilterChange, roleFilterId, roles]);
 
+  useEffect(() => {
+    if (tagFilter && !macros.some((macro) => hasTag(macro, tagFilter))) onTagFilterChange?.("");
+  }, [macros, onTagFilterChange, tagFilter]);
+
   function handleSortChange(key: MacroListSortKey): void {
     onSortChange(
       sort.key === key
@@ -251,6 +281,29 @@ function MacrosRoute({
     onNewMacro(roleFilterId ? [roleFilterId] : undefined);
   }
 
+  const dialogs = (
+    <>
+      <MacroShareDialog macro={sharedMacro} macros={macros} t={t} onClose={() => setSharedMacro(null)} />
+      {onImportShared ? (
+        <MacroShareImportDialog
+          isBusy={isImporting}
+          isOpen={isImportOpen}
+          t={t}
+          onClose={() => setIsImportOpen(false)}
+          onImport={onImportShared}
+        />
+      ) : null}
+      <MacroRunHistoryDialog
+        isOpen={isHistoryOpen}
+        macroStatuses={macroStatuses}
+        roles={roles}
+        t={t}
+        onClose={() => setIsHistoryOpen(false)}
+        onError={onError}
+      />
+    </>
+  );
+
   if (macros.length === 0) {
     return (
       <PageFrame containerRef={pageRef} contentClassName="grid min-h-full place-items-center" scrollPositionRef={scrollPositionRef}>
@@ -262,6 +315,13 @@ function MacrosRoute({
           actionLabel={t("macros.empty.action")}
           onAction={handleNewMacro}
         />
+        {onImportShared ? (
+          <Button type="button" variant="outline" onClick={() => setIsImportOpen(true)}>
+            <Download size={14} />
+            {t("macroShare.import.action")}
+          </Button>
+        ) : null}
+        {dialogs}
       </PageFrame>
     );
   }
@@ -344,7 +404,32 @@ function MacrosRoute({
         macroCount={macros.length}
         runningCount={runningCount}
         t={t}
+        actions={(
+          <>
+            {onStopAllMacros && runningCount > 0 ? (
+              <Button type="button" size="sm" variant="ghost" className="text-destructive" data-macro-stop-all
+                disabled={isStoppingAll} onClick={onStopAllMacros}>
+                <Square size={12} fill="currentColor" />
+                {t("macros.stopAll")}
+              </Button>
+            ) : null}
+            <Button type="button" size="sm" variant="ghost" data-macro-run-history-open onClick={() => setIsHistoryOpen(true)}>
+              <History size={14} />
+              {t("macroRuns.action")}
+            </Button>
+            {onImportShared ? (
+              <Button type="button" size="sm" variant="ghost" data-macro-share-import-open onClick={() => setIsImportOpen(true)}>
+                <Download size={14} />
+                {t("macroShare.import.action")}
+              </Button>
+            ) : null}
+          </>
+        )}
+        filter={onTagFilterChange
+          ? <TagFilter items={macros} t={t} value={tagFilter} onChange={onTagFilterChange} />
+          : null}
       />
+      {dialogs}
 
       {filteredMacros.length === 0 ? (
         <EmptyState
@@ -355,6 +440,7 @@ function MacrosRoute({
           onAction={() => {
             onQueryChange("");
             onRoleFilterChange("");
+            onTagFilterChange?.("");
           }}
         />
       ) : (
@@ -386,6 +472,7 @@ function MacrosRoute({
                   onEditMacro={onEditMacro}
                   onNewMacro={() => onNewMacro(group.roleIds)}
                   onSetMacroEnabled={onSetMacroEnabled}
+                  onShareMacro={setSharedMacro}
                   onStartMacro={onStartMacro}
                   onStopMacro={onStopMacro}
                   onToggle={() => onToggleGroup?.(group.key)}
@@ -411,6 +498,7 @@ function MacrosRoute({
                     onEditMacro={onEditMacro}
                     onSelectionClick={selection.handleItemClick}
                     onSetMacroEnabled={onSetMacroEnabled}
+                    onShareMacro={setSharedMacro}
                     onStartMacro={onStartMacro}
                     onStopMacro={onStopMacro}
                   />
@@ -517,6 +605,7 @@ function MacroGroup({
   onEditMacro,
   onNewMacro,
   onSetMacroEnabled,
+  onShareMacro,
   onStartMacro,
   onStopMacro,
   onToggle
@@ -537,6 +626,7 @@ function MacroGroup({
   onEditMacro: (macro: Macro) => void;
   onNewMacro: () => void;
   onSetMacroEnabled?: (macro: Macro, enabled: boolean) => void;
+  onShareMacro: (macro: Macro) => void;
   onStartMacro: (macroId: string) => void;
   onStopMacro: (macroId: string) => void;
   onToggle: () => void;
@@ -630,6 +720,7 @@ function MacroGroup({
               onEditMacro={onEditMacro}
               onSelectionClick={selection.handleItemClick}
               onSetMacroEnabled={onSetMacroEnabled}
+              onShareMacro={onShareMacro}
               onStartMacro={onStartMacro}
               onStopMacro={onStopMacro}
             />
@@ -641,10 +732,14 @@ function MacroGroup({
 }
 
 function MacroListToolbar({
+  actions,
+  filter,
   macroCount,
   runningCount,
   t
 }: {
+  actions: JSX.Element;
+  filter: JSX.Element | null;
   macroCount: number;
   runningCount: number;
   t: Translator;
@@ -654,7 +749,9 @@ function MacroListToolbar({
       <div className="flex min-w-0 flex-wrap gap-2 text-caption text-muted-foreground">
         <Badge variant="secondary">{t("macros.count").replace("{count}", String(macroCount))}</Badge>
         <Badge variant="secondary">{t("macros.runningCount").replace("{count}", String(runningCount))}</Badge>
+        {filter}
       </div>
+      <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1">{actions}</div>
     </div>
   );
 }

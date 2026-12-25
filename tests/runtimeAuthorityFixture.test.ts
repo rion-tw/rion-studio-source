@@ -364,6 +364,7 @@ describe("runtime authority fixture launch gates", () => {
     for (const marker of [
       'id="permission-geolocation"',
       'id="blocked-download"',
+      'id="allowed-download"',
       'record("permission-requested"',
       'navigator.geolocation.getCurrentPosition(',
       'record("permission-denied"',
@@ -417,6 +418,15 @@ describe("runtime authority fixture launch gates", () => {
       isTrusted: true,
       targetId: "workspace-open-middle"
     });
+  });
+
+  it("completes the attachment a person asked for", async () => {
+    const { origin } = await startFixture();
+    const response = await fetch(
+      `${origin}/download/chromium-workspace-web-fullscreen?complete`
+    );
+    expect(response.headers.get("content-disposition")).toContain("attachment");
+    expect(await response.text()).toBe("saved Chromium download fixture\n");
   });
 
   it("holds attachment transport until the exact client cancellation event", async () => {

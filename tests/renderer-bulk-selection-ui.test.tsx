@@ -131,6 +131,66 @@ describe("bulk selection UI", () => {
     expectSelectedCardOverlay(item);
   });
 
+  it("opens stopped and stops running roles from one selection", async () => {
+    const user = userEvent.setup();
+    const stopped = { ...role("role-1", "Main role"), tags: ["main"] };
+    const running = role("role-2", "Secondary role");
+    const onLaunchMany = vi.fn().mockResolvedValue(undefined);
+    const onStopMany = vi.fn().mockResolvedValue(undefined);
+    const onRestart = vi.fn();
+    const onTagFilterChange = vi.fn();
+    render(
+      <RolesRoute
+        activeFilter="all"
+        busyRoleIds={new Set()}
+        filteredRoles={[stopped, running]}
+        games={[]}
+        gameWindows={[]}
+        isReordering={false}
+        roleStats={{ total: 2, running: 1, stopped: 1 }}
+        roles={[stopped, running]}
+        runtime={emptyRuntime}
+        scrollPositionRef={{ current: 0 }}
+        query=""
+        statusByRole={new Map([["role-2", { roleId: "role-2", state: "running" }]])}
+        t={t}
+        onClearQuery={vi.fn()}
+        onClearBrowserData={vi.fn()}
+        onCopy={vi.fn()}
+        onDelete={vi.fn()}
+        onDeleteMany={vi.fn().mockResolvedValue(false)}
+        onEdit={vi.fn()}
+        onError={vi.fn()}
+        onFilterChange={vi.fn()}
+        onLaunch={vi.fn()}
+        onLaunchMany={onLaunchMany}
+        onNewRole={vi.fn()}
+        onQueryChange={vi.fn()}
+        onReorder={vi.fn()}
+        onRestart={onRestart}
+        onStopMany={onStopMany}
+        onTagFilterChange={onTagFilterChange}
+      />
+    );
+
+    await user.click(screen.getByRole("button", { name: "main", pressed: false }));
+    expect(onTagFilterChange).toHaveBeenCalledExactlyOnceWith("main");
+
+    fireEvent.contextMenu(getSelectionItem("role-1"));
+    expect(screen.queryByRole("menuitem", { name: en["role.restart"] })).toBeNull();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    fireEvent.contextMenu(getSelectionItem("role-2"));
+    await user.click(await screen.findByRole("menuitem", { name: en["role.restart"] }));
+    expect(onRestart).toHaveBeenCalledExactlyOnceWith("role-2");
+
+    fireEvent.click(getSelectionItem("role-1"), { ctrlKey: true });
+    fireEvent.click(getSelectionItem("role-2"), { ctrlKey: true });
+    await user.click(screen.getByRole("button", { name: "Open 1" }));
+    expect(onLaunchMany).toHaveBeenCalledExactlyOnceWith([stopped]);
+    await user.click(screen.getByRole("button", { name: "Stop 1" }));
+    expect(onStopMany).toHaveBeenCalledExactlyOnceWith([running]);
+  });
+
   it("adds a selectable state to role cards", async () => {
     const user = userEvent.setup();
     const item = role("role-1", "Main role");

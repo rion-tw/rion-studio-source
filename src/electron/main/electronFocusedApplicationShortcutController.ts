@@ -148,6 +148,26 @@ export class ElectronFocusedApplicationShortcutController {
     this.#input = input;
   }
 
+  /**
+   * Null when the focused window shows no game tab: the main window, an
+   * extension page, or an empty game window.
+   */
+  runtimeTarget(
+    focusedWindow?: ElectronFocusedShortcutWindowPort
+  ): ElectronFocusedRuntimeShortcutTarget | null {
+    if (focusedWindow !== undefined && (focusedWindow.isDestroyed() ||
+      focusedWindow.id === this.#input.readMainWindow().id)) return null;
+    const hosts = this.#input.readRuntimeSnapshot().windows.filter((window) =>
+      focusedWindow === undefined
+        ? window.focused && window.appKitIdentity !== undefined
+        : window.parentNativeHostId === focusedWindow.id
+    );
+    if (hosts.every((host) => host.activeTabId === "" && host.tabIds.length === 0)) return null;
+    return focusedWindow === undefined
+      ? focusedAppKitRuntimeTarget(this.#input)
+      : exactRuntimeTarget(this.#input, focusedWindow);
+  }
+
   executeQuickAccess(
     focusedWindow?: ElectronFocusedShortcutWindowPort
   ): void {

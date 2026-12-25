@@ -47,6 +47,11 @@ Elapsed time only decides whether such an event is due; nothing polls. The
 request returns before the check settles, status events carry its outcome, and
 quitting never waits for a pending check or download request.
 
+The manifest's optional `notes` become `releaseNotes` in the status record and
+are shown as plain text beside the available version. The release build writes
+them from the same commit types as the public release notes. They never affect
+candidate selection, verification, or installation.
+
 ## Verified staging
 
 The v23 downloader rejects redirects except for the bounded, fixed public GitHub

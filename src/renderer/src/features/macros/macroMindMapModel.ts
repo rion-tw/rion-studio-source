@@ -400,6 +400,8 @@ function getStepTypeLabel(stepType: MacroStep["type"], t: Translator): string {
   switch (stepType) {
     case "key": return t("macroForm.addKey");
     case "click": return t("macroForm.addClick");
+    case "scroll": return t("macro.step.scroll");
+    case "drag": return t("macro.step.drag");
     case "delay": return t("macroForm.addDelay");
     case "macro": return t("macroForm.addMacro");
   }

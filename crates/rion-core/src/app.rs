@@ -52,6 +52,13 @@ include!("app/section_31_extensions.rs");
 include!("app/section_33_fresh_session.rs");
 include!("app/section_34_workspace_slot_loading.rs");
 include!("app/section_35_window_memory.rs");
+include!("app/section_36_data_backup.rs");
+include!("app/section_37_role_page_recovery.rs");
+include!("app/section_38_macro_trial.rs");
+include!("app/section_39_desktop_companion.rs");
+include!("app/section_40_extension_updates.rs");
+include!("app/section_41_role_page_settings.rs");
+include!("app/section_42_workspace_cell_enlargement.rs");
 include!("app/section_32_session_recovery.rs");
 include!("app/section_32_session_recovery_execute.rs");
 

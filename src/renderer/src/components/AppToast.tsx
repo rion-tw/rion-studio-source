@@ -1,10 +1,17 @@
 import { AlertCircle } from "lucide-react";
-import { type JSX, useLayoutEffect, useRef } from "react";
+import { type JSX, type ReactNode, useLayoutEffect, useRef } from "react";
 
 import { cn } from "../lib/utils";
 import { Surface } from "./ui/patterns";
 
-export function AppToast({ message, tone }: { message: string; tone: "error" | "notice" }): JSX.Element {
+interface AppToastProps {
+  /** A control the toast offers; the toast itself never takes the pointer. */
+  action?: ReactNode;
+  message: string;
+  tone: "error" | "notice";
+}
+
+export function AppToast({ action, message, tone }: AppToastProps): JSX.Element {
   const toastRef = useRef<HTMLDivElement>(null);
   const isError = tone === "error";
 
@@ -33,6 +40,7 @@ export function AppToast({ message, tone }: { message: string; tone: "error" | "
     >
       <AlertCircle className={cn("mt-0.5 shrink-0", !isError && "text-activity")} size={17} />
       <span className="min-w-0 break-words">{message}</span>
+      {action}
     </Surface>
   );
 }

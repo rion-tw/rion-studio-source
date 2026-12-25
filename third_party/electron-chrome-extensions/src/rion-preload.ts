@@ -43,9 +43,9 @@ async function invokeExtension(
   ...inputArguments: unknown[]
 ) {
   const result = await ipcRenderer.invoke('crx-msg', extensionId, handlerName, ...inputArguments)
-  // Only contextMenus returns this failure reply; arbitrary storage values
+  // Only these handlers return this failure reply; arbitrary storage values
   // must never be interpreted as transport metadata.
-  if (handlerName.startsWith('contextMenus.') && result && typeof result.rionExtensionApiError === 'string') {
+  if (/^(?:(?:action|contextMenus|runtime)\.|tabs\.create$)/u.test(handlerName) && result && typeof result.rionExtensionApiError === 'string') {
     throw new Error(result.rionExtensionApiError)
   }
   return result
@@ -193,7 +193,7 @@ function injectMainWorld() {
     query: invoke('tabs.query'),
     reload: invoke('tabs.reload'),
     captureVisibleTab: unavailable('tabs.captureVisibleTab'),
-    create: unavailable('tabs.create'),
+    create: invoke('tabs.create'),
     duplicate: unavailable('tabs.duplicate'),
     group: unavailable('tabs.group'),
     highlight: unavailable('tabs.highlight'),
@@ -242,11 +242,11 @@ function injectMainWorld() {
   }
   const actionEvent = event('action.onClicked')
   const action = {
-    disable: resolved(), enable: resolved(), getBadgeBackgroundColor: resolved([0, 0, 0, 0]),
-    getBadgeText: resolved(''), getPopup: resolved(''), getTitle: resolved(manifest.name || ''),
-    isEnabled: resolved(true), onClicked: actionEvent, openPopup: unavailable('action.openPopup'),
+    disable: invoke('action.disable'), enable: invoke('action.enable'), getBadgeBackgroundColor: resolved([0, 0, 0, 0]),
+    getBadgeText: resolved(''), getPopup: invoke('action.getPopup'), getTitle: resolved(manifest.name || ''),
+    isEnabled: invoke('action.isEnabled'), onClicked: actionEvent, openPopup: unavailable('action.openPopup'),
     setBadgeBackgroundColor: resolved(), setBadgeText: resolved(), setIcon: resolved(),
-    setPopup: resolved(), setTitle: resolved(),
+    setPopup: invoke('action.setPopup'), setTitle: resolved(),
   }
 
   for (const namespace of namespaces) Object.defineProperties(namespace, {
@@ -267,14 +267,18 @@ function injectMainWorld() {
     webNavigation: { configurable: true, enumerable: true, value: webNavigation },
   })
 
+  const runtime = {
+    connectNative: unavailable('runtime.connectNative'),
+    openOptionsPage: invoke('runtime.openOptionsPage'),
+    sendNativeMessage: unavailable('runtime.sendNativeMessage'),
+  }
   for (const namespace of namespaces) if (namespace.runtime) {
-    try {
-      Object.defineProperties(namespace.runtime, {
-        connectNative: { configurable: true, value: unavailable('runtime.connectNative') },
-        sendNativeMessage: { configurable: true, value: unavailable('runtime.sendNativeMessage') },
-      })
-    } catch {
-      // Some native runtime properties are intentionally non-configurable.
+    for (const [name, value] of Object.entries(runtime)) {
+      try {
+        Object.defineProperty(namespace.runtime, name, { configurable: true, value })
+      } catch {
+        // Some native runtime properties are intentionally non-configurable.
+      }
     }
   }
 

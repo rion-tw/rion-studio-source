@@ -2,7 +2,7 @@ import type { ExtensionCommand } from "./generated";
 import type { AppLanguage } from "./types";
 
 export type ExtensionUserCommand = Extract<ExtensionCommand, {
-  type: "snapshot" | "prepare" | "cancel" | "install" | "configure" | "remove";
+  type: "snapshot" | "prepare" | "cancel" | "install" | "configure" | "remove" | "update";
 }>;
 
 export interface ExtensionStoreState {
@@ -12,6 +12,13 @@ export interface ExtensionStoreState {
   canGoForward: boolean;
   loading: boolean;
   failed: boolean;
+}
+
+/** `action` is the extension's toolbar button: its popup, or a click it handles. */
+export interface ExtensionPageRequest {
+  extensionId: string;
+  page: "action" | "options";
+  roleId: string;
 }
 
 export interface ExtensionStoreRequest {

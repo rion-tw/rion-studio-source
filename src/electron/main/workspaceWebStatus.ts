@@ -24,7 +24,13 @@ export function workspaceWebChromeCopy(language: AppLanguage): WorkspaceWebChrom
     failed: messages["workspaces.webChromeFailed"],
     invalid: messages["workspaces.webChromeInvalid"],
     emptyAddress: messages["workspaces.webChromeEmptyAddress"],
-    invalidAddress: messages["workspaces.webChromeInvalidAddress"]
+    invalidAddress: messages["workspaces.webChromeInvalidAddress"],
+    find: messages["workspaces.webFind"],
+    findNext: messages["workspaces.webFindNext"],
+    findPrevious: messages["workspaces.webFindPrevious"],
+    findClose: messages["workspaces.webFindClose"],
+    findNone: messages["workspaces.webFindNone"],
+    cell: messages["workspaces.webCell"]
   };
 }
 
@@ -55,14 +61,16 @@ const englishNativeDialogTitles = {
   chromeProfile: "Choose Chrome User Data",
   diagnosticsExport: "Export Rion Studio Diagnostics",
   portableExport: "Export Rion Studio JSON",
-  portableImport: "Import Rion Studio JSON"
+  portableImport: "Import Rion Studio JSON",
+  webDownload: "Save download"
 } as const;
 
 const nativeDialogTitleKeys = {
   chromeProfile: "settings.chromeImportChooseFolder",
   diagnosticsExport: "settings.logsExport",
   portableExport: "settings.exportJson",
-  portableImport: "settings.importJson"
+  portableImport: "settings.importJson",
+  webDownload: "workspaces.webDownloadSave"
 } as const;
 
 /** Windows shows a native file dialog's title, so it follows the app language. */

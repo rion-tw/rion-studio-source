@@ -17,14 +17,29 @@ function fixture() {
 }
 
 describe.each(['darwin', 'win32'])('extension API callback errors (%s)', () => {
-  it('reports unsupported tab creation through lastError instead of successful undefined', async () => {
-    const { chrome } = fixture();
+  it('reports refused tab creation through lastError instead of successful undefined', async () => {
+    const { chrome, ipc } = fixture();
+    ipc.invoke.mockResolvedValue({ rionExtensionApiError: 'RION_EXTENSION_API_UNAVAILABLE:tabs.create' });
     const result = await new Promise(resolve => chrome.tabs.create({ url: 'https://example.test' }, (tab: unknown) => {
       resolve({ tab, error: chrome.runtime.lastError?.message });
     }));
     expect(result).toEqual({ tab: undefined, error: 'RION_EXTENSION_API_UNAVAILABLE:tabs.create' });
     expect(chrome.runtime.lastError).toBeUndefined();
     await expect(chrome.tabs.create({})).rejects.toThrow('RION_EXTENSION_API_UNAVAILABLE:tabs.create');
+    expect(ipc.invoke).toHaveBeenLastCalledWith('crx-msg', 'a'.repeat(32), 'tabs.create', {});
+    ipc.invoke.mockClear();
+    await expect(chrome.tabs.update({})).rejects.toThrow('RION_EXTENSION_API_UNAVAILABLE:tabs.update');
+    expect(ipc.invoke).not.toHaveBeenCalled();
+  });
+
+  it('routes toolbar state and options requests to the host', async () => {
+    const { chrome, ipc } = fixture();
+    ipc.invoke.mockResolvedValueOnce('chrome-extension://fixture/popup.html');
+    await expect(chrome.action.getPopup({})).resolves.toBe('chrome-extension://fixture/popup.html');
+    await chrome.runtime.openOptionsPage();
+    expect(ipc.invoke).toHaveBeenLastCalledWith('crx-msg', 'a'.repeat(32), 'runtime.openOptionsPage');
+    ipc.invoke.mockResolvedValueOnce({ rionExtensionApiError: 'RION_EXTENSION_OPTIONS_PAGE_MISSING' });
+    await expect(chrome.runtime.openOptionsPage()).rejects.toThrow('RION_EXTENSION_OPTIONS_PAGE_MISSING');
   });
 
   it('delivers expected menu failures to callbacks and promises, preserving successful results', async () => {

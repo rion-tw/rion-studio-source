@@ -13,6 +13,7 @@ import {
   type WorkspaceWebChromeAction
 } from "../../shared/workspaceWebChrome";
 import { RionBridgeError, normalizeRionBridgeError } from "../ipc/errors";
+import { ChromiumWorkspaceWebFind } from "./chromiumWorkspaceWebFind";
 import type {
   ChromiumRoleSessionPort
 } from "./chromiumRoleSessionRegistry";
@@ -105,6 +106,7 @@ interface ChromeListeners {
 
 interface ChromeRecord {
   readonly unsubscribeAppearance: () => void;
+  find: ChromiumWorkspaceWebFind | null;
   readonly surfaceId: string;
   readonly chromeSurfaceId: string;
   readonly slotId: string;
@@ -226,6 +228,8 @@ export class ChromiumGlobalWebPresentationRegistry {
   readonly #records = new Map<string, ChromeRecord>();
   readonly #recordByContents = new WeakMap<object, ChromeRecord>();
   readonly #onError: (error: ReturnType<typeof normalizeRionBridgeError>) => void;
+  readonly #toggleCell: ((surfaceId: string) => Promise<unknown>) | undefined;
+  readonly #platform: "darwin" | "win32";
   readonly #ipcListener: (
     event: ChromiumWorkspaceWebChromeIpcEvent,
     payload: unknown
@@ -239,12 +243,17 @@ export class ChromiumGlobalWebPresentationRegistry {
     nativeAttachments?: ChromiumGlobalWebNativeAttachmentPort | null;
     shell: ChromiumWorkspaceWebChromeShellInput;
     onError: (error: ReturnType<typeof normalizeRionBridgeError>) => void;
+    /** Core owns which cell is enlarged and lays the window out again. */
+    toggleCell?: (surfaceId: string) => Promise<unknown>;
+    platform: "darwin" | "win32";
   }>) {
     this.#content = input.content;
     this.#views = input.views;
     this.#nativeAttachments = input.nativeAttachments ?? null;
     this.#shell = input.shell;
     this.#onError = input.onError;
+    this.#toggleCell = input.toggleCell;
+    this.#platform = input.platform;
     if (
       input.shell.sessionIdentity !== WORKSPACE_WEB_CHROME_SHELL_SESSION ||
       input.shell.session.storagePath !== null ||
@@ -366,6 +375,14 @@ export class ChromiumGlobalWebPresentationRegistry {
         record.containedFullscreen
       );
       record.state = "active";
+      record.find = new ChromiumWorkspaceWebFind({
+        canOpen: () => record.state === "active" && record.visible && !record.containedFullscreen,
+        generation: record.generation,
+        page: this.#content.pageContents(record.surfaceId, record.generation),
+        platform: this.#platform,
+        shell: record.contents,
+        surfaceId: record.surfaceId
+      });
       this.#publishState(record, contentEvidence);
       return contentHandle;
     } catch (error) {
@@ -655,6 +672,7 @@ export class ChromiumGlobalWebPresentationRegistry {
       loaded,
       listeners: undefined as unknown as ChromeListeners,
       unsubscribeAppearance: () => {},
+      find: null as ChromiumWorkspaceWebFind | null,
       parent: input.parent,
       slotBounds: Object.freeze({ ...input.bounds }),
       visible: input.visible,
@@ -809,6 +827,8 @@ export class ChromiumGlobalWebPresentationRegistry {
   }
 
   #removeListeners(record: ChromeRecord): void {
+    record.find?.dispose();
+    record.find = null;
     record.unsubscribeAppearance();
     record.contents.removeListener("destroyed", record.listeners.destroyed);
     record.contents.removeListener("did-finish-load", record.listeners.didFinishLoad);
@@ -966,6 +986,18 @@ export class ChromiumGlobalWebPresentationRegistry {
           "The local Web chrome action lost its exact surface sender fence."
         );
       }
+      if (action.type === "find" || action.type === "findClose") {
+        // Searching never competes with a navigation that is still settling.
+        record.find?.apply(action.type === "find" ? action.find! : null);
+        if (action.type === "findClose") record.find?.focusPage();
+        return;
+      }
+      if (action.type === "cell") {
+        void this.#toggleCell?.(record.surfaceId).catch((error: unknown) => this.#onError(
+          normalizeRionBridgeError(error, "ELECTRON_WORKSPACE_WEB_CELL_TOGGLE_FAILED")
+        ));
+        return;
+      }
       const sequence = ++record.actionSequence;
       void this.#applyAction(record, action, sequence).catch((error: unknown) => {
         if (sequence !== record.actionSequence || record.state !== "active") return;
@@ -995,6 +1027,10 @@ export class ChromiumGlobalWebPresentationRegistry {
     if (record.state !== "active") return;
     let evidence: ChromiumGlobalWebSurfaceRuntimeEvidence;
     switch (action.type) {
+      case "find":
+      case "findClose":
+      case "cell":
+        return;
       case "ready":
         evidence = this.#content.runtimeEvidence(record.surfaceId, record.generation);
         break;

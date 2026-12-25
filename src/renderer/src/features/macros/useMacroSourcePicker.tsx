@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { FormField, Surface } from "../../components/ui/patterns";
 
 type Sources = Record<string, string>;
-interface Pending { macros: Macro[]; resolve: (sources: Sources | null) => void }
+interface Pending { catalogue: Macro[]; macros: Macro[]; resolve: (sources: Sources | null) => void }
 
 export function useMacroSourcePicker(macros: Macro[], roles: Role[], statusByRole: ReadonlyMap<string, RoleStatus>, t: Translator) {
   const [pending, setPending] = useState<Pending | null>(null);
@@ -19,27 +19,28 @@ export function useMacroSourcePicker(macros: Macro[], roles: Role[], statusByRol
     else dialogRef.current?.close();
   }, [pending]);
   useEffect(() => () => { pendingRef.current?.resolve(null); pendingRef.current = null; }, []);
-  const choices = (macro: Macro) => roles.filter((role) => {
+  const choices = (macro: Macro, catalogue: Macro[]) => roles.filter((role) => {
     const status = statusByRole.get(role.id);
-    return status?.state === "running" && status.automationState === "ready" && status.pageHealth !== "unresponsive" && allowsMacroChainSource(macros, macro, role.id);
+    return status?.state === "running" && status.automationState === "ready" && status.pageHealth !== "unresponsive" && allowsMacroChainSource(catalogue, macro, role.id);
   });
   function settle(result: Sources | null) {
     pendingRef.current?.resolve(result);
     pendingRef.current = null;
     setPending(null);
   }
-  function pick(targets: Macro[]): Promise<Sources | null> {
-    const dynamic = targets.filter((macro) => sourceRoleDependencies(macros, macro.id).length > 0);
+  /** `catalogue` replaces the stored Macros when a target is unsaved content. */
+  function pick(targets: Macro[], catalogue = macros): Promise<Sources | null> {
+    const dynamic = targets.filter((macro) => sourceRoleDependencies(catalogue, macro.id).length > 0);
     if (!dynamic.length) return Promise.resolve({});
     if (pendingRef.current) return Promise.resolve(null);
     setSources({});
     return new Promise((resolve) => {
-      const next = { macros: dynamic, resolve };
+      const next = { catalogue, macros: dynamic, resolve };
       pendingRef.current = next;
       setPending(next);
     });
   }
-  const valid = Boolean(pending?.macros.every((macro) => choices(macro).some((role) => role.id === sources[macro.id])));
+  const valid = Boolean(pending?.macros.every((macro) => choices(macro, pending.catalogue).some((role) => role.id === sources[macro.id])));
   const dialog = <dialog ref={dialogRef} aria-labelledby="macro-source-title"
     className="confirmation-dialog m-auto w-[min(480px,calc(100vw-2rem))] max-w-none border-0 bg-transparent p-0 text-foreground"
     onCancel={(event) => { event.preventDefault(); settle(null); }}>
@@ -47,7 +48,7 @@ export function useMacroSourcePicker(macros: Macro[], roles: Role[], statusByRol
       <h2 id="macro-source-title" className="text-title font-semibold">{t("macros.sourcePicker.title")}</h2>
       <p className="text-caption text-muted-foreground">{t("macros.sourcePicker.description")}</p>
       {pending.macros.map((macro) => {
-        const available = choices(macro);
+        const available = choices(macro, pending.catalogue);
         return <FormField key={macro.id} label={macro.name}>
           <Select value={sources[macro.id] ?? ""} onValueChange={(id) => setSources((current) => ({ ...current, [macro.id]: id }))}>
             <SelectTrigger aria-label={macro.name}><SelectValue placeholder={t("macros.sourcePicker.placeholder")} /></SelectTrigger>

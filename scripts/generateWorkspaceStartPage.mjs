@@ -26,7 +26,7 @@ export function buildWorkspaceStartPage(root = new URL("../", import.meta.url)) 
 <html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <title>Rion Studio</title><style>${read("src/shared/designTokens.css")}\n${read("src/renderer/runtime-workspace-start.css")}</style></head>
-<body data-rion-workspace-start><main><header><span class="eyebrow">RION STUDIO</span><h1 id="website-title">${translated("workspaces.webStartTitle")}</h1><p class="hint">${translated("workspaces.webStartHint")}</p></header><nav class="site-groups" aria-labelledby="website-title">${groups}</nav></main></body></html>\n`;
+<body data-rion-workspace-start><main><header><span class="eyebrow">RION STUDIO</span><h1 id="website-title">${translated("workspaces.webStartTitle")}</h1><p class="hint">${translated("workspaces.webStartHint")}</p></header><nav class="site-groups" aria-labelledby="website-title"><!--rion-custom-sites-->${groups}</nav></main></body></html>\n`;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

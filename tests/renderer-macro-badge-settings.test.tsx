@@ -193,6 +193,7 @@ function renderSettings(
           resolvedTheme="light"
           runtimeWindowPreferences={{
             alwaysHideTabCloseButton: false,
+            alwaysOnTop: false,
             alwaysShowToolbarInFullScreen: false,
             restoreGameWindowsOnStartup: true
           }}

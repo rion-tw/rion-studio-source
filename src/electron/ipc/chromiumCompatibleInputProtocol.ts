@@ -24,7 +24,7 @@ export interface ChromiumCompatibleInputCommand {
   readonly sequence: number;
   readonly deadlineMs: number;
   readonly intent: "normal" | "cleanup";
-  readonly action: "focus" | "key" | "click";
+  readonly action: "focus" | "key" | "click" | "wheel" | "pointer";
   readonly key?: CompatibleKeyDescriptor;
   readonly modifierState?: Readonly<{
     coreCodesBefore: readonly string[];
@@ -34,6 +34,7 @@ export interface ChromiumCompatibleInputCommand {
   readonly pointer?: Readonly<{
     clientX: number; clientY: number; button: 0 | 1 | 2;
     modifiers: number; releaseOnly: boolean;
+    phase?: "down" | "move"; deltaX?: number; deltaY?: number;
   }>;
 }
 

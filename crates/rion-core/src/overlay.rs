@@ -211,10 +211,15 @@ fn validate_request(request: &MacroOverlayRequestRecord) -> CoreResult<()> {
             }
             Ok(())
         }
+        MacroOverlayRequestRecord::TimerClear { timer_id } => {
+            validate_identifier(timer_id, "timerId")
+        }
         MacroOverlayRequestRecord::Activate
         | MacroOverlayRequestRecord::CoordinateContext
         | MacroOverlayRequestRecord::List
-        | MacroOverlayRequestRecord::Open => Ok(()),
+        | MacroOverlayRequestRecord::Open
+        | MacroOverlayRequestRecord::TimerStart { .. }
+        | MacroOverlayRequestRecord::ToggleCell => Ok(()),
     }
 }
 
@@ -246,7 +251,9 @@ fn macros_with_unassigned_dependency(macros: &[MacroDefinition]) -> HashSet<&str
             pending.push(definition.id.as_str());
         }
         for step in &definition.steps {
-            if let crate::model::MacroStepDefinition::Macro { macro_id, .. } = step {
+            if let crate::model::MacroStepDefinition::Macro { macro_id, .. } = step
+                && !step.is_disabled()
+            {
                 callers.entry(macro_id).or_default().push(&definition.id);
             }
         }
@@ -617,6 +624,7 @@ mod tests {
                 "root",
                 &["role-1"],
                 vec![MacroStepDefinition::Macro {
+                    disabled: None,
                     id: "step-1".to_owned(),
                     macro_id: "dependency".to_owned(),
                     call_mode: None,

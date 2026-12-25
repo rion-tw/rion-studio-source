@@ -46,6 +46,7 @@ pub fn default_game_browser_settings() -> GameBrowserSettingsRecord {
             gap: 4,
         },
         effects: GameEffectSettingsRecord::default(),
+        background_frame_rate: 0,
     }
 }
 
@@ -102,6 +103,7 @@ pub fn default_macro_settings() -> MacroSettingsRecord {
 pub fn default_runtime_window_preferences() -> RuntimeWindowPreferencesRecord {
     RuntimeWindowPreferencesRecord {
         always_hide_tab_close_button: false,
+        always_on_top: false,
         always_show_toolbar_in_full_screen: false,
         restore_game_windows_on_startup: true,
     }
@@ -421,6 +423,8 @@ pub fn create_role(
     )?;
     let now = chrono::Utc::now().to_rfc3339();
     let role = StateRoleRecord {
+        tags: normalize_tags(input.tags)?,
+        page_settings: normalize_role_page_settings(input.page_settings)?,
         id: Uuid::new_v4().to_string(),
         game_id,
         name,
@@ -495,6 +499,14 @@ pub fn update_role(
         return Err(domain("ROLE_NOTES_TOO_LONG", "Role notes are too long."));
     }
     let role = StateRoleRecord {
+        tags: match input.tags {
+            Some(tags) => normalize_tags(Some(tags))?,
+            None => current.tags.clone(),
+        },
+        page_settings: match input.page_settings {
+            Some(settings) => normalize_role_page_settings(Some(settings))?,
+            None => current.page_settings.clone(),
+        },
         game_id,
         name,
         launch_url: input

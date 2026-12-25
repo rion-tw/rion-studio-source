@@ -25,8 +25,8 @@ not a runnable second shell or an additional passing journey count.
 | `smoke` | Alias for the complete native Chromium profile | Resolves to the macOS AppKit or Windows profile below; no reduced subset. |
 | `full` | Alias for the same complete native Chromium profile | Hosted CI and cleanup verification retain every declared phase and journey. |
 | `extended` | Optional hardware-runner profile alias | The complete native Chromium profile plus its secondary-display journey; not a cleanup prerequisite. |
-| `chromium-macos-appkit-smoke` | Pull requests on hosted macOS | Chromium main-shell/preload/Core readiness, Electron native non-client drag regions, real Command+N/fullscreen/zoom application shortcuts through the retained NSMenu, visible Game/entity persistence, retained AppKit fullscreen-toolbar auto-hide/reveal/pin/restart parity, live Workspace gap projection plus real two-axis NSSplitter CGEvent dragging, real CoreGraphics tab reorder plus retained NSMenu move/detach/hide/reveal/reload and restart persistence, cross-entity CRUD/reorder/cleanup parity, managed-page Quick Access interception, visible Settings persistence, visible Macro authoring/list/scheduler plus foreground and hidden native-effect parity through the retained AppKit trusted-input adapter, exact-Session permission/download deny parity and OS-native file-upload parity from visible remote controls, system Settings boundaries including exact-PID native diagnostics-export cancellation, and a retained-v22 Role whose blocked launch, visible explicit reset, AppKit-hosted Chromium launch, and restart continuity are verified. |
-| `chromium-windows-smoke` | Pull requests on hosted Windows | Chromium shell/preload/Core readiness bound to the Windows Electron target, real Ctrl+N/zoom shortcuts and visible toolbar fullscreen, visible Game/entity persistence, local-shell fullscreen-toolbar auto-hide/reveal/pin/restart parity, live Workspace gap projection plus two-axis WebDriver splitter dragging, visible context-menu controlled Role reload, paired cross-entity CRUD/reorder/cleanup parity, managed-page Quick Access and function-key Macro passthrough, visible Settings persistence, visible Macro authoring/list/scheduler parity, exact foreground and hidden native trusted-input effects plus the exact direct-View physical input gate, exact-Session permission/download deny parity and exact-PID native file-upload parity from visible remote controls, system Settings boundaries including exact-PID native diagnostics-export cancellation, and the retained-v22 Role explicit-reset and restart journey. |
+| `chromium-macos-appkit-smoke` | Pull requests on hosted macOS | Chromium main-shell/preload/Core readiness, Electron native non-client drag regions, real Command+N/fullscreen/zoom application shortcuts through the retained NSMenu, visible Game/entity persistence, retained AppKit fullscreen-toolbar auto-hide/reveal/pin/restart parity, live Workspace gap projection plus real two-axis NSSplitter CGEvent dragging, real CoreGraphics tab reorder plus retained NSMenu move/detach/hide/reveal/reload and restart persistence, cross-entity CRUD/reorder/cleanup parity, managed-page Quick Access interception, visible Settings persistence, visible Macro authoring/list/scheduler plus foreground and hidden native-effect parity through the retained AppKit trusted-input adapter, exact-Session permission/download policy parity and OS-native file-upload parity from visible remote controls, system Settings boundaries including exact-PID native diagnostics-export cancellation, and a retained-v22 Role whose blocked launch, visible explicit reset, AppKit-hosted Chromium launch, and restart continuity are verified. |
+| `chromium-windows-smoke` | Pull requests on hosted Windows | Chromium shell/preload/Core readiness bound to the Windows Electron target, real Ctrl+N/zoom shortcuts and visible toolbar fullscreen, visible Game/entity persistence, local-shell fullscreen-toolbar auto-hide/reveal/pin/restart parity, live Workspace gap projection plus two-axis WebDriver splitter dragging, visible context-menu controlled Role reload, paired cross-entity CRUD/reorder/cleanup parity, managed-page Quick Access and function-key Macro passthrough, visible Settings persistence, visible Macro authoring/list/scheduler parity, exact foreground and hidden native trusted-input effects plus the exact direct-View physical input gate, exact-Session permission/download policy parity and exact-PID native file-upload parity from visible remote controls, system Settings boundaries including exact-PID native diagnostics-export cancellation, and the retained-v22 Role explicit-reset and restart journey. |
 
 Hosted CI runs each platform profile as two shards on separate runners
 (`runDesktopE2e.mjs --shard=1/2` and `2/2`), beside a separate distribution
@@ -348,14 +348,18 @@ independent release gates.
 Those same two phases also own the paired P1
 `CHROMIUM-*-WORKSPACE-WEB-SECURITY-POLICY-027` verdict before the parent tab is
 retired. The primary actions are visible clicks in the actual remote global-Web
-document: one geolocation request and one attachment download. The exact
+document: one geolocation request, one attachment the page starts by itself after
+the click, and one attachment the click requests directly. The exact
 persistent Chromium Session's read-only journal must prove the canonical
 origin, `geolocation`, and `callback=false`, then the attachment URL plus
 `will-download/defaultPrevented=true`. The fixture's held response must observe
 transport cancellation as corroboration. Absence of a downloaded file, elapsed
 time, or a fixture-only event cannot establish the policy result. Capabilities
-remain `permissions=degraded` and `downloads=disabled`, matching the stable v22
-deny semantics; this paired journey neither claims nor substitutes for file
+remain `permissions=degraded` and `downloads=disabled` for Role pages, matching
+the stable v22 deny semantics. The directly requested attachment must instead
+record `defaultPrevented=false` and arrive with its exact bytes; the E2E build
+supplies the save path that the operating system's dialog otherwise asks for.
+This paired journey neither claims nor substitutes for file
 upload parity. macOS still binds the result to its retained AppKit host, and the
 Windows result remains independent.
 
@@ -369,7 +373,25 @@ and Open AutomationId `1`. The page must report a trusted change plus the exact
 filename, byte count, and SHA-256, and detached evidence must bind those values
 to the artifact-local fixture path. The native liveness deadline is failure-only.
 This paired verdict changes `fileUpload` to `supported`; it does not weaken the
-independent permission/download deny policy or replace the macOS AppKit host.
+independent permission/download policy or replace the macOS AppKit host.
+
+The `chromium-daily-tools-seed` and `-restart` phases own five paired P1 journeys
+for the everyday tools around a running game: `ROLE-ORGANIZATION-096` (notes, tags,
+opening, stopping and reopening several Roles, undoing a deletion),
+`MACRO-LIMIT-HISTORY-SHARE-097` (templates, run limit, run history, share codes),
+`WORKSPACE-CELL-TOOLS-098` (own websites, find in page, an enlarged cell),
+`DATA-BACKUP-099` (manual backup and restore), and `DESKTOP-PREFERENCES-100`.
+They run in their own user-data namespace. Desktop notifications, the login
+item, the global window shortcut, and the operating system's save dialog leave
+the app, so focused tests cover them instead.
+
+`chromium-extensions-seed` also owns the paired P1 `EXTENSION-PAGES-101` verdict:
+with the store-installed AdBlock running in a Role, it opens the popup and options
+page from the Extensions editor and again from the in-game menu. The separate
+`chromium-background-frame-rate-seed` and `-restart` phases own the paired P1
+`BACKGROUND-FRAME-RATE-102` verdict. They count frames in two visible game pages
+through Electron main, because selecting a WebDriver target can move the keyboard
+focus that decides the rate.
 
 Three further paired Workspace groups replace `WORKSPACE-WEB-ONLY-006`,
 `WORKSPACE-SHARED-ROLE-003`, and `WORKSPACES-RECOVERY-002`. Their primary

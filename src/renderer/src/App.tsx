@@ -2,6 +2,9 @@ import { lazy, Suspense, type JSX, useCallback, useEffect, useMemo, useRef, useS
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
 import { AppSidebar } from "./components/AppSidebar";
 import { AppToast } from "./components/AppToast";
+import { RolePageIssueBanner } from "./components/RolePageIssueBanner";
+import type { AppNotice, NotifyUser } from "./app/notice";
+import { NoticeToast } from "./components/NoticeToast";
 import { UpdateReadyBanner } from "./components/UpdateReadyBanner";
 import { WindowDragHandle } from "./components/WindowDragHandle";
 import { LegalOnboarding } from "./features/legal/LegalOnboarding";
@@ -41,6 +44,7 @@ import { ExtensionsRoute, DashboardRoute, GameEditorRoute, GameWindowsRoute, Gam
 const RoleSessionRecoveryDialog = lazy(() => import("./features/roles/RoleSessionRecoveryDialog"));
 
 const TOAST_DISMISS_MS = 4000;
+const UNDO_TOAST_DISMISS_MS = 10_000;
 const EMPTY_QUICK_ACCESS_PREFERENCES: QuickAccessPreferences = {
   pinnedItems: [],
   recentItems: []
@@ -64,7 +68,10 @@ export function App(): JSX.Element {
     onError: data.setError
   });
   const { gameBrowserSettings, macroSettings, setGameBrowserSettings, setMacroSettings } = storedSettings;
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNoticeState] = useState<AppNotice | null>(null);
+  const setNotice = useCallback<NotifyUser>((message, options) => {
+    setNoticeState(message === null ? null : { message, canUndo: options?.canUndo === true });
+  }, []);
   const [quickAccessPreferences, setQuickAccessPreferences] = useState<QuickAccessPreferences>(
     data.quickAccessPreferences ?? EMPTY_QUICK_ACCESS_PREFERENCES
   );
@@ -139,8 +146,10 @@ export function App(): JSX.Element {
     await window.rionStudio.discardPortableImport(importId);
   }, []);
   const applyPortableImport = useCallback(
-    async (input: PortableImportInput): Promise<PortableImportResult> => {
-      const result = await window.rionStudio.applyPortableImport(input);
+    async (input: PortableImportInput, isRestore = false): Promise<PortableImportResult> => {
+      const result = await (isRestore
+        ? window.rionStudio.restoreDataBackup(input)
+        : window.rionStudio.applyPortableImport(input));
       if (result.preferences?.themeMode) {
         preferences.handleThemeModeChange(result.preferences.themeMode);
       }
@@ -190,6 +199,7 @@ export function App(): JSX.Element {
     statusByRole: data.statusByRole,
     beginErrorOperation: data.beginErrorOperation,
     macros: data.macros,
+    macroStatuses: data.macroStatuses,
     runtimeInputAvailable: applicationLifecycle.inputAvailable,
     setNotice,
     t: preferences.t
@@ -384,9 +394,12 @@ export function App(): JSX.Element {
     }
 
     // event-topology: presentation
-    const timeoutId = window.setTimeout(() => setNotice(null), TOAST_DISMISS_MS);
+    const timeoutId = window.setTimeout(
+      () => setNotice(null),
+      notice.canUndo ? UNDO_TOAST_DISMISS_MS : TOAST_DISMISS_MS
+    );
     return () => window.clearTimeout(timeoutId);
-  }, [data.error, firstRunOnboarding.isVisible, initialLoadState, notice]);
+  }, [data.error, firstRunOnboarding.isVisible, initialLoadState, notice, setNotice]);
 
   useEffect(() => {
     if (initialLoadState !== "ready") return;
@@ -394,6 +407,8 @@ export function App(): JSX.Element {
       if (!status.issueReason) {
         return false;
       }
+      // Crashed pages stay listed in RolePageIssueBanner until they are reopened.
+      if (status.issueReason === "runtime-crashed") return false;
       const key = status.issueReason;
       if (notifiedEngineIssues.current.get(status.roleId) === key) return false;
       notifiedEngineIssues.current.set(status.roleId, key);
@@ -474,7 +489,7 @@ export function App(): JSX.Element {
   }
 
   if (hasBridge && firstRunOnboarding.isVisible) {
-    return <FirstRunOnboardingGate controller={firstRunOnboarding} data={data} notice={notice} preferences={preferences} roleWorkflow={roleWorkflow} />;
+    return <FirstRunOnboardingGate controller={firstRunOnboarding} data={data} notice={notice?.message ?? null} preferences={preferences} roleWorkflow={roleWorkflow} />;
   }
 
   const roleEditorElement = hasBridge ? (
@@ -522,6 +537,7 @@ export function App(): JSX.Element {
       roles={data.roles}
       t={preferences.t}
       onSave={macroWorkflow.saveMacro}
+      trial={macroWorkflow.trial}
     />
   ) : (
     <BridgeUnavailable t={preferences.t} />
@@ -558,15 +574,29 @@ export function App(): JSX.Element {
 
       <main className="app-content relative min-w-0 flex-1 overflow-hidden">
         <WindowDragHandle className="app-content-window-drag-region absolute inset-x-0 top-0 z-[var(--layer-selection)]" />
-        <UpdateReadyBanner
-          status={updates.status}
-          t={preferences.t}
-          onInstall={updates.installDownloadedUpdate}
-        />
+        <div className="pointer-events-none absolute right-5 top-5 z-[var(--layer-toast)] grid w-[min(360px,calc(100%_-_2.5rem))] gap-3">
+          <RolePageIssueBanner
+            busyRoleIds={busyRoleIds}
+            roles={data.roles}
+            statuses={data.statuses}
+            t={preferences.t}
+            onRestart={(roleId) => void roleWorkflow.handleRestart(roleId)}
+          />
+          <UpdateReadyBanner
+            status={updates.status}
+            t={preferences.t}
+            onInstall={updates.installDownloadedUpdate}
+          />
+        </div>
         {data.error !== null ? (
           <AppToast tone="error" message={toMessage(data.error, preferences.language, preferences.t)} />
         ) : notice !== null ? (
-          <AppToast tone="notice" message={localizeErrorMessage(notice, preferences.language)} />
+          <NoticeToast
+            notice={{ ...notice, message: localizeErrorMessage(notice.message, preferences.language) }}
+            t={preferences.t}
+            onError={data.setError}
+            onNotify={setNotice}
+          />
         ) : null}
 
         <Suspense fallback={<RouteFallback t={preferences.t} />}>
@@ -607,6 +637,7 @@ export function App(): JSX.Element {
                     roles={data.roles}
                     runtimeInputAvailable={applicationLifecycle.inputAvailable}
                     statusByRole={data.statusByRole}
+                    onError={data.setError}
                     t={preferences.t}
                     workspaces={data.workspaces}
                     onCreateWorkspace={navigateToNewWorkspace}
@@ -633,6 +664,8 @@ export function App(): JSX.Element {
                     onNewRole={navigateToNewRole}
                     onStartMacro={(macroId) => void macroWorkflow.handleStartMacro(macroId)}
                     onStopMacro={(macroId) => void macroWorkflow.handleStopMacro(macroId)}
+                    isStoppingAllMacros={macroWorkflow.isStoppingAll}
+                    onStopAllMacros={() => void macroWorkflow.handleStopAllMacros()}
                   />
                 ) : (
                   <BridgeUnavailable t={preferences.t} />
@@ -668,6 +701,11 @@ export function App(): JSX.Element {
                     onLaunch={(roleId, destination) =>
                       void roleWorkflow.handleLaunch(roleId, destination)
                     }
+                    onLaunchMany={roleWorkflow.handleLaunchMany}
+                    onRestart={(roleId) => void roleWorkflow.handleRestart(roleId)}
+                    onStopMany={roleWorkflow.handleStopMany}
+                    tagFilter={roleWorkflow.tagFilter}
+                    onTagFilterChange={roleWorkflow.setTagFilter}
                     onNewRole={navigateToNewRole}
                     onQueryChange={roleWorkflow.setQuery}
                     onReorder={(orderedIds) => void roleWorkflow.handleReorder(orderedIds)}
@@ -722,6 +760,7 @@ export function App(): JSX.Element {
                   runtime={data.embeddedRuntime}
                   t={preferences.t}
                   onError={data.setError}
+                  onNotify={setNotice}
                 />
               ) : <BridgeUnavailable t={preferences.t} />}
             />
@@ -761,6 +800,13 @@ export function App(): JSX.Element {
                     onStartMacros={macroWorkflow.handleStartMacros}
                     onStopMacro={(macroId) => void macroWorkflow.handleStopMacro(macroId)}
                     onStopMacros={macroWorkflow.handleStopMacros}
+                    onStopAllMacros={() => void macroWorkflow.handleStopAllMacros()}
+                    isStoppingAll={macroWorkflow.isStoppingAll}
+                    isImporting={macroWorkflow.isImporting}
+                    onImportShared={macroWorkflow.handleImportSharedMacros}
+                    onError={setError}
+                    onTagFilterChange={macroWorkflow.setTagFilter}
+                    tagFilter={macroWorkflow.tagFilter}
                     onToggleGroup={macroWorkflow.toggleMacroGroup}
                     onViewModeChange={macroWorkflow.setViewMode}
                     onMacroFocused={() => macroWorkflow.setFocusedMacroId(null)}

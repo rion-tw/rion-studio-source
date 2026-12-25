@@ -1,5 +1,6 @@
 import { isWorkspaceStartUrl } from "./workspaceStartPage";
 import type { AppLanguage, ResolvedTheme } from "./types";
+import { parseWorkspaceWebFindRequest, type WorkspaceWebFindRequest } from "./workspaceWebFind";
 export const WORKSPACE_WEB_CHROME_ACTION_CHANNEL =
   "rion:workspace-web-chrome:action";
 export const WORKSPACE_WEB_CHROME_STATE_CHANNEL =
@@ -13,13 +14,17 @@ export type WorkspaceWebChromeActionType =
   | "forward"
   | "reload"
   | "home"
-  | "navigate";
+  | "navigate"
+  | "find"
+  | "findClose"
+  | "cell";
 
 export interface WorkspaceWebChromeAction {
   readonly surfaceId: string;
   readonly generation: number;
   readonly type: WorkspaceWebChromeActionType;
   readonly url?: string;
+  readonly find?: WorkspaceWebFindRequest;
 }
 
 export interface WorkspaceWebChromeState {
@@ -38,7 +43,8 @@ export interface WorkspaceWebChromeState {
 
 const labelKeys = [
   "navigation", "back", "forward", "reload", "home", "address", "placeholder",
-  "website", "loading", "failed", "invalid", "emptyAddress", "invalidAddress"
+  "website", "loading", "failed", "invalid", "emptyAddress", "invalidAddress",
+  "find", "findNext", "findPrevious", "findClose", "findNone", "cell"
 ] as const;
 
 export type WorkspaceWebChromeLabels = Readonly<Record<typeof labelKeys[number], string>>;
@@ -95,14 +101,15 @@ export function parseWorkspaceWebChromeAction(
 ): WorkspaceWebChromeAction | null {
   if (!isRecord(value)) return null;
   const navigate = value.type === "navigate";
+  const find = value.type === "find" ? parseWorkspaceWebFindRequest(value.find) : null;
   if (
-    !exactKeys(value, navigate
-      ? ["surfaceId", "generation", "type", "url"]
-      : ["surfaceId", "generation", "type"]) ||
+    !exactKeys(value, ["surfaceId", "generation", "type",
+      ...(navigate ? ["url"] : value.type === "find" ? ["find"] : [])]) ||
+    (value.type === "find" && !find) ||
     !validIdentifier(value.surfaceId) ||
     !Number.isSafeInteger(value.generation) ||
     (value.generation as number) < 1 ||
-    !["ready", "back", "forward", "reload", "home", "navigate"]
+    !["ready", "back", "forward", "reload", "home", "navigate", "find", "findClose", "cell"]
       .includes(String(value.type)) ||
     (navigate && !canonicalUrlInput(value.url))
   ) return null;
@@ -110,7 +117,8 @@ export function parseWorkspaceWebChromeAction(
     surfaceId: value.surfaceId,
     generation: value.generation as number,
     type: value.type as WorkspaceWebChromeActionType,
-    ...(navigate ? { url: value.url as string } : {})
+    ...(navigate ? { url: value.url as string } : {}),
+    ...(find ? { find } : {})
   });
 }
 

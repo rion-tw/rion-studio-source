@@ -669,3 +669,44 @@ Extension store journey.
 CHROMIUM-MACOS-APPKIT-WORKSPACE-WEB-DRM-PLAYBACK-095
 CHROMIUM-WINDOWS-WORKSPACE-WEB-DRM-PLAYBACK-095
 ```
+
+## Daily tools follow-up (2026-12-25)
+
+Classification: new capability on both platforms, not a cutover regression. The
+paired journeys cover Role organization, Macro limits, history and sharing,
+Workspace cell tools, data backups, and desktop preferences. Writing them exposed
+two product faults, both fixed with Core tests for both platforms: stopping,
+editing or resetting a Role that was open in its own tab left an empty tab behind,
+and the next launch then did nothing; and an undone Role deletion could not be
+opened again in the same process. The macOS phases passed locally. Windows native
+execution remains `platform-pending`.
+
+```text
+CHROMIUM-MACOS-APPKIT-ROLE-ORGANIZATION-096
+CHROMIUM-WINDOWS-ROLE-ORGANIZATION-096
+CHROMIUM-MACOS-APPKIT-MACRO-LIMIT-HISTORY-SHARE-097
+CHROMIUM-WINDOWS-MACRO-LIMIT-HISTORY-SHARE-097
+CHROMIUM-MACOS-APPKIT-WORKSPACE-CELL-TOOLS-098
+CHROMIUM-WINDOWS-WORKSPACE-CELL-TOOLS-098
+CHROMIUM-MACOS-APPKIT-DATA-BACKUP-099
+CHROMIUM-WINDOWS-DATA-BACKUP-099
+CHROMIUM-MACOS-APPKIT-DESKTOP-PREFERENCES-100
+CHROMIUM-WINDOWS-DESKTOP-PREFERENCES-100
+```
+
+## Extension pages and background frame rate follow-up (2026-12-25)
+
+Classification: new capability on both platforms, not a cutover regression. The
+paired journeys cover the popup and options page of an extension that a Role runs,
+and the frame rate of visible game pages without keyboard focus. The extension
+journey exposed a fault before release: the closed Core event check did not know
+the new package field, so installing an extension with a popup stopped the event
+stream. The check now follows the generated record at compile time. Windows native
+execution remains `platform-pending`.
+
+```text
+CHROMIUM-MACOS-APPKIT-EXTENSION-PAGES-101
+CHROMIUM-WINDOWS-EXTENSION-PAGES-101
+CHROMIUM-MACOS-APPKIT-BACKGROUND-FRAME-RATE-102
+CHROMIUM-WINDOWS-BACKGROUND-FRAME-RATE-102
+```

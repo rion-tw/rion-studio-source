@@ -83,6 +83,7 @@ function runtimeActionHarness() {
     discardSavedGameWindows: method("discardSavedGameWindows"),
     updateRuntimeWindowPreferences: method("updateRuntimeWindowPreferences", {
       alwaysHideTabCloseButton: true,
+      alwaysOnTop: false,
       alwaysShowToolbarInFullScreen: false,
       restoreGameWindowsOnStartup: true
     }),
@@ -317,6 +318,31 @@ describe("Electron Core-backed API dispatcher", () => {
     ]);
   });
 
+  it("routes data backup commands through Core", async () => {
+    const { coreInvoke, dispatcher, fallbackInvoke } = harness();
+    const selection = {
+      games: true,
+      roles: true,
+      launchWorkspaces: true,
+      gameWindows: false,
+      macros: true,
+      preferences: false
+    };
+
+    await dispatcher.invoke(identity, "listDataBackups", []);
+    await dispatcher.invoke(identity, "createDataBackup", []);
+    await dispatcher.invoke(identity, "previewDataBackup", ["backup-1"]);
+    await dispatcher.invoke(identity, "restoreDataBackup", [{ importId: "import-1", selection }]);
+
+    expect(coreInvoke.mock.calls.map(([command]) => command)).toEqual([
+      { type: "dataBackupsList" },
+      { type: "dataBackupCreate" },
+      { type: "dataBackupPreview", id: "backup-1" },
+      { type: "dataBackupRestore", importId: "import-1", selection, resolutions: [] }
+    ]);
+    expect(fallbackInvoke).not.toHaveBeenCalled();
+  });
+
   it("routes destructive shared-profile and import commits through Core", async () => {
     const { coreInvoke, dispatcher, fallbackInvoke } = harness();
     const selection = {
@@ -385,6 +411,28 @@ describe("Electron Core-backed API dispatcher", () => {
     expect(fallbackInvoke).not.toHaveBeenCalled();
   });
 
+  it("routes page recovery, stop-all, trials and the run history through Core", async () => {
+    const { coreInvoke, dispatcher, fallbackInvoke } = harness();
+    const input = {
+      name: "Draft", roleIds: ["role-1"], repeat: { type: "once" as const },
+      shortcutSourceScope: { type: "all_execution_roles" as const },
+      steps: [{ id: "step-1", type: "delay" as const, ms: 5 }]
+    };
+
+    await dispatcher.invoke(identity, "restartRole", ["role-1"]);
+    await dispatcher.invoke(identity, "stopAllMacros", []);
+    await dispatcher.invoke(identity, "tryMacro", [{ macroId: "macro-1", input }]);
+    await dispatcher.invoke(identity, "listMacroRuns", []);
+
+    expect(coreInvoke.mock.calls.map(([command]) => command)).toMatchObject([
+      { type: "browserRoleRestart", roleId: "role-1" },
+      { type: "macroStopAll" },
+      { type: "macroTrialStart", request: { macroId: "macro-1", input: { name: "Draft", steps: input.steps } } },
+      { type: "macroRuns" }
+    ]);
+    expect(fallbackInvoke).not.toHaveBeenCalled();
+  });
+
   it("fails closed when tab audio mutation has no authenticated action lane", async () => {
     const { coreInvoke, dispatcher, fallbackInvoke } = harness();
 
@@ -402,6 +450,7 @@ describe("Electron Core-backed API dispatcher", () => {
     const { dispatcher, calls, coreInvoke, fallbackInvoke } = runtimeActionHarness();
     const preferences = {
       alwaysHideTabCloseButton: true,
+      alwaysOnTop: false,
       alwaysShowToolbarInFullScreen: false,
       restoreGameWindowsOnStartup: true
     };

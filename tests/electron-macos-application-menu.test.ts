@@ -15,6 +15,8 @@ describe("macOS native application menu", () => {
     const setApplicationMenu = vi.fn();
     const executeShortcut = vi.fn();
     const executeQuickAccess = vi.fn();
+    const activateTabAt = vi.fn();
+    const captureScreenshot = vi.fn();
 
     installMacosApplicationMenu(
       {
@@ -23,7 +25,9 @@ describe("macOS native application menu", () => {
       },
       "Rion Studio",
       executeShortcut,
-      executeQuickAccess
+      executeQuickAccess,
+      activateTabAt,
+      captureScreenshot
     );
 
     const appItems = Array.isArray(capturedTemplate[0]?.submenu)
@@ -63,8 +67,20 @@ describe("macOS native application menu", () => {
       "Command+-",
       null,
       "Control+Command+F",
-      "Command+="
+      "Command+=",
+      null,
+      null,
+      "Command+Shift+S"
     ]);
+    const screenshot = viewItems.at(-1) as MenuItemConstructorOptions;
+    screenshot.click!({} as never, { id: 91 } as never, {} as never);
+    expect(captureScreenshot).toHaveBeenCalledWith({ id: 91 });
+    const tabItems = viewItems.at(-2)?.submenu as MenuItemConstructorOptions[];
+    expect(tabItems.map((item) => item.accelerator)).toEqual(
+      [1, 2, 3, 4, 5, 6, 7, 8, 9].map((position) => `Command+${position}`)
+    );
+    tabItems[2]!.click!({} as never, { id: 91 } as never, {} as never);
+    expect(activateTabAt).toHaveBeenCalledWith(3, { id: 91 });
     expect(fullscreen).toMatchObject({
       accelerator: "Control+Command+F",
       label: "Toggle Full Screen"

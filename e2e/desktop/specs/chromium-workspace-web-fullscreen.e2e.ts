@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { verifyTwoRoleWorkspaceWebRecovery } from "../support/workspace-web-mixed-recovery";
 import { installRuntimeTabShellErrorJournal } from "../support/native-runtime-tabs";
 import { clickWorkspaceSlot } from "../support/ui";
@@ -447,7 +449,7 @@ function expectNormalPairedProjection(
     .toBe(inspection.web.slotBounds.height);
 }
 
-async function exerciseDeniedPermissionAndDownload(input: Readonly<{
+async function exercisePermissionAndDownloadPolicy(input: Readonly<{
   inspection: ElectronDesktopE2eWorkspaceWebRuntimeInspection;
   mainWindowHandle: string;
 }>): Promise<void> {
@@ -521,6 +523,25 @@ async function exerciseDeniedPermissionAndDownload(input: Readonly<{
     roleId: WEB_FIXTURE_ID
   });
   const permissionSequence = afterPermission.observations.at(-1)?.sequence ?? 0;
+  // A download the person asks for is saved; only an unrequested one is blocked.
+  const savedCursor = await fixtureCursor();
+  await clickVisibleElectronPageElement(
+    configuredWebUrl(),
+    input.mainWindowHandle,
+    "#allowed-download"
+  );
+  expect(await waitFixtureEvent({
+    afterSequence: savedCursor,
+    kind: "download-requested",
+    roleId: WEB_FIXTURE_ID
+  })).toEqual(expect.objectContaining({ isTrusted: true, targetId: "allowed-download" }));
+  await browser.waitUntil(async () => await readFile(
+    join(required("RION_STUDIO_E2E_ARTIFACT_DIR"), "workspace-web-download.txt"),
+    "utf8"
+  ).catch(() => "") === "saved Chromium download fixture\n", {
+    timeout: 20_000,
+    timeoutMsg: "The requested Workspace Web download was not saved"
+  });
   const afterDownload = await electronDesktopE2eWorkspaceWebSecurityPolicy(
     input.inspection.windowId
   );
@@ -532,6 +553,11 @@ async function exerciseDeniedPermissionAndDownload(input: Readonly<{
     kind: "will-download",
     origin: new URL(configuredWebUrl()).origin,
     url: downloadUrl()
+  }), expect.objectContaining({
+    defaultPrevented: false,
+    kind: "will-download",
+    origin: new URL(configuredWebUrl()).origin,
+    url: `${downloadUrl()}?complete`
   })]);
   expect(afterDownload).toEqual(expect.objectContaining({
     contentProfilePath: before.contentProfilePath,
@@ -793,7 +819,7 @@ async function exerciseContainedFullscreen(input: Readonly<{
   expect(launched.presentation).toBe("normal");
   expect(launched.popups).toEqual([]);
   expectNormalPairedProjection(launched);
-  await exerciseDeniedPermissionAndDownload({
+  await exercisePermissionAndDownloadPolicy({
     inspection: launched,
     mainWindowHandle
   });

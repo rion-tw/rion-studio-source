@@ -25,6 +25,7 @@ pub mod migration_diagnostics;
 mod model;
 pub mod operation_actor;
 mod overlay;
+mod play_companion;
 mod popup_lifecycle;
 mod portable;
 mod role_browser_data;

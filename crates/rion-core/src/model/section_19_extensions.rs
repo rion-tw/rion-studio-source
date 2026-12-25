@@ -28,12 +28,52 @@ pub struct ExtensionPackageRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional, rename = "requiredApiPermissions")]
     pub required_api_permissions: Option<Vec<String>>,
+    /// Absent until the installed manifest has been read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pages: Option<ExtensionPagesRecord>,
     pub sha256: String,
     pub directory: String,
     pub enabled_role_ids: Vec<String>,
     #[serde(default)]
     pub apply_to_all_roles: bool,
     pub removed: bool,
+    /// A newer version that waits because it asks for more access.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, rename = "pendingUpdate")]
+    pub pending_update: Option<ExtensionPendingUpdateRecord>,
+    /// Replaced versions that a running role may still be using.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<String>>", rename = "supersededDirectories")]
+    pub superseded_directories: Vec<String>,
+}
+
+/// What a person can open while a role runs the extension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../../src/shared/generated/")]
+pub struct ExtensionPagesRecord {
+    /// The extension has a toolbar button: its popup, or a click it handles.
+    pub action: bool,
+    pub options: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../../src/shared/generated/")]
+pub struct ExtensionPendingUpdateRecord {
+    pub version: String,
+    pub added_permissions: Vec<String>,
+}
+
+/// How a check for newer extension versions ended.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../../src/shared/generated/")]
+pub struct ExtensionUpdateSummaryRecord {
+    pub updated_ids: Vec<String>,
+    pub waiting_ids: Vec<String>,
+    pub failed_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, TS)]
@@ -98,6 +138,13 @@ pub enum ExtensionCommand {
     Remove {
         id: String,
     },
+    /// Checks every installed extension, or approves one waiting update.
+    Update {
+        operation_id: String,
+        #[serde(default)]
+        #[ts(optional)]
+        approved_id: Option<String>,
+    },
     Acquire {
         role_id: String,
     },
@@ -120,4 +167,7 @@ pub struct ExtensionResultRecord {
     pub snapshot: ExtensionSnapshotRecord,
     pub prepared: Option<ExtensionPreparedRecord>,
     pub lease: Option<ExtensionRoleRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub update: Option<ExtensionUpdateSummaryRecord>,
 }

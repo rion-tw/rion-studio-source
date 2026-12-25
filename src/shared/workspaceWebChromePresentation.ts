@@ -14,7 +14,7 @@ export function renderWorkspaceWebChrome(
   const nav = document.querySelector("nav");
   nav?.setAttribute("aria-label", labels.navigation);
   nav?.setAttribute("aria-busy", String(state.loading === true));
-  for (const action of ["back", "forward", "reload", "home"] as const) {
+  for (const action of ["back", "forward", "reload", "home", "cell"] as const) {
     const button = document.querySelector<HTMLButtonElement>(`#${action}`);
     if (!button) continue;
     button.title = labels[action];
@@ -26,6 +26,23 @@ export function renderWorkspaceWebChrome(
     input.placeholder = labels.placeholder;
     input.setAttribute("aria-label", labels.address);
   }
+  for (const [id, label] of [
+    ["find", labels.find], ["find-next", labels.findNext],
+    ["find-previous", labels.findPrevious], ["find-close", labels.findClose]
+  ] as const) {
+    const button = document.querySelector<HTMLButtonElement>(`#${id}`);
+    if (!button) continue;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    if (id === "find") button.disabled = false;
+  }
+  const findText = document.querySelector<HTMLInputElement>("#find-text");
+  if (findText) {
+    findText.placeholder = labels.find;
+    findText.setAttribute("aria-label", labels.find);
+  }
+  const findStatus = document.querySelector<HTMLElement>("#find-status");
+  if (findStatus) findStatus.dataset.empty = labels.findNone;
   const kind = validation ? "invalid" : state.errorCode !== undefined ? "failed"
     : state.loading ? "loading" : isWorkspaceStartUrl(state.url) ? "home" : "idle";
   const detail = validation === "empty" ? labels.emptyAddress : validation === "invalid" ? labels.invalidAddress

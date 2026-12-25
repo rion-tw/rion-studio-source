@@ -7,7 +7,10 @@ import {
   AppWindow,
   Pencil,
   Plus,
+  RotateCcw,
   Search,
+  Square,
+  StickyNote,
   Trash2,
   Upload
 } from "lucide-react";
@@ -45,6 +48,7 @@ import {
   SelectionMarquee
 } from "../../components/ListSelection";
 import { SearchField } from "../../components/SearchField";
+import { TagFilter } from "../../components/TagField";
 import { getGameIconUrl } from "../../app/gamePresentation";
 import { moveItemById } from "../../app/reorderItems";
 import { DEFAULT_ROLE_COVER_COLOR, roleCoverPlaceholderUrl } from "../../app/roleCoverPlaceholder";
@@ -105,6 +109,11 @@ interface RolesViewProps {
   onEdit: (role: Role) => void;
   onFilterChange: (filter: SidebarFilter) => void;
   onLaunch: (roleId: string, destination?: RuntimeLaunchDestination) => void;
+  onLaunchMany?: (roles: Role[]) => Promise<void>;
+  onRestart?: (roleId: string) => void;
+  onStopMany?: (roles: Role[]) => Promise<void>;
+  onTagFilterChange?: (tag: string) => void;
+  tagFilter?: string;
   onNewRole: () => void;
   onQueryChange: (query: string) => void;
   onReorder: (orderedIds: string[]) => void;
@@ -134,6 +143,11 @@ function RolesView({
   onError,
   onFilterChange,
   onLaunch,
+  onLaunchMany,
+  onRestart,
+  onStopMany,
+  onTagFilterChange,
+  tagFilter = "",
   onNewRole,
   onQueryChange,
   onReorder
@@ -151,7 +165,7 @@ function RolesView({
     scrollContainerRef: pageRef
   });
   const gameById = new Map(games.map((game) => [game.id, game]));
-  const canReorder = activeFilter === "all" && gameFilterId === "all" && query.trim() === "" && !isReordering && !selection.hasSelection && roles.length > 1;
+  const canReorder = activeFilter === "all" && gameFilterId === "all" && tagFilter === "" && query.trim() === "" && !isReordering && !selection.hasSelection && roles.length > 1;
   const roleDrag = usePointerDrag<string>({
     disabled: !canReorder,
     getScrollContainer: () => pageRef.current,
@@ -178,6 +192,11 @@ function RolesView({
       selection.clearSelection();
     }
   }
+
+  const selectedRoles = visibleRoles.filter((role) => selection.selectedIds.has(role.id));
+  const launchableRoles = selectedRoles.filter((role) => !statusByRole.has(role.id));
+  const stoppableRoles = selectedRoles.filter((role) => statusByRole.get(role.id)?.state === "running");
+  const isSelectionBusy = [...selection.selectedIds].some((id) => busyRoleIds.has(id));
 
   const chromeImportFlow = chromeImportOpen ? (
     <Suspense fallback={null}>
@@ -248,7 +267,21 @@ function RolesView({
 
       {selection.hasSelection ? (
         <SelectionActionBar
-          isBusy={[...selection.selectedIds].some((id) => busyRoleIds.has(id))}
+          actions={onLaunchMany && onStopMany ? (
+            <>
+              <Button type="button" size="sm" variant="ghost" data-role-bulk="launch"
+                disabled={isSelectionBusy || launchableRoles.length === 0} onClick={() => void onLaunchMany(launchableRoles)}>
+                <AppWindow size={14} />
+                {t("roles.bulk.launchCount").replace("{count}", String(launchableRoles.length))}
+              </Button>
+              <Button type="button" size="sm" variant="ghost" data-role-bulk="stop"
+                disabled={isSelectionBusy || stoppableRoles.length === 0} onClick={() => void onStopMany(stoppableRoles)}>
+                <Square size={12} fill="currentColor" />
+                {t("roles.bulk.stopCount").replace("{count}", String(stoppableRoles.length))}
+              </Button>
+            </>
+          ) : undefined}
+          isBusy={isSelectionBusy}
           selectedCount={selection.selectedIds.size}
           t={t}
           totalCount={visibleRoles.length}
@@ -271,6 +304,9 @@ function RolesView({
             .replace("{total}", String(roles.length))}
         </p></div>
       </div>
+      {onTagFilterChange ? (
+        <TagFilter items={roles} t={t} value={tagFilter} onChange={onTagFilterChange} />
+      ) : null}
 
       {visibleRoles.length === 0 ? (
         <EmptyState
@@ -283,6 +319,7 @@ function RolesView({
             onClearQuery();
             onFilterChange("all");
             setGameFilterId("all");
+            onTagFilterChange?.("");
           }}
         />
       ) : (
@@ -321,6 +358,7 @@ function RolesView({
                     onLaunch(role.id);
                   }
                 }}
+                onRestart={onRestart && status?.state === "running" ? () => onRestart(role.id) : undefined}
                 onReorderPointerDown={(event) => roleDrag.start(event, role.id)}
                 onSelectionClick={(event) => selection.handleItemClick(event, role.id)}
               />
@@ -370,6 +408,7 @@ interface RoleCardProps {
   onClearBrowserData: () => void;
   onDelete: () => void;
   onEdit: () => void;
+  onRestart?: () => void;
   onReorderPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
   onLaunch: (destination?: RuntimeLaunchDestination) => void;
   onSelectionClick: (event: ReactMouseEvent<HTMLElement>) => void;
@@ -393,6 +432,7 @@ function RoleCard({
   onClearBrowserData,
   onDelete,
   onEdit,
+  onRestart,
   onReorderPointerDown,
   onLaunch,
   onSelectionClick,
@@ -413,6 +453,7 @@ function RoleCard({
     onDelete,
     onEdit,
     onLaunchDestination: onLaunch,
+    onRestart,
     runtime,
     source: { id: role.id, type: "role" },
     t
@@ -516,9 +557,14 @@ function RoleCard({
                   <CardTitle className="role-cover-title min-w-0 flex-1 truncate text-on-media">
                     {role.name}
                   </CardTitle>
+                  {role.notes.trim() ? (
+                    <span className="shrink-0 text-on-media-muted" role="img" aria-label={t("role.notes")} title={role.notes} data-role-notes>
+                      <StickyNote aria-hidden="true" size={13} />
+                    </span>
+                  ) : null}
                 </div>
                 <p className="min-w-0 truncate text-micro font-medium text-on-media-muted">
-                  {game?.name ?? role.launchUrl}
+                  {[game?.name ?? role.launchUrl, ...role.tags ?? []].join(" · ")}
                 </p>
               </div>
             </div>
@@ -543,6 +589,7 @@ interface RoleMenuItemsProps {
   onDelete: () => void;
   onEdit: () => void;
   onLaunchDestination: (destination?: RuntimeLaunchDestination) => void;
+  onRestart?: () => void;
   runtime: EmbeddedRuntimeState;
   source: { id: string; type: "role" };
   t: Translator;
@@ -602,6 +649,7 @@ function RoleMenuItems({
   onDelete,
   onEdit,
   onLaunchDestination,
+  onRestart,
   parts,
   runtime,
   source,
@@ -625,6 +673,12 @@ function RoleMenuItems({
         t={t}
         onSelect={onLaunchDestination}
       />
+      {onRestart ? (
+        <MenuActionItems
+          parts={parts}
+          actions={[{ Icon: RotateCcw, id: "restart", isDisabled: isBusy, label: t("role.restart"), onSelect: onRestart }]}
+        />
+      ) : null}
       <parts.Separator />
       <MenuActionItems
         parts={parts}

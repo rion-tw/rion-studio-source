@@ -245,9 +245,30 @@ pub(crate) enum StateMutation {
         item: QuickAccessItemRefRecord,
     },
     QuickAccessRecentClear,
+    DeletionUndo {
+        record: Box<DeletionUndoRecord>,
+        initializations: Vec<V23RoleInitializationEvidence>,
+    },
 }
 
 impl StateMutation {
+    /// The entities this mutation is asked to remove, when it is a deletion.
+    fn deletion_target(&self) -> Option<(&'static str, Vec<String>)> {
+        let (collection, ids) = match self {
+            Self::GameDelete { id } => ("games", std::slice::from_ref(id)),
+            Self::GamesDelete { ids } => ("games", ids.as_slice()),
+            Self::RoleDelete { id, .. } => ("roles", std::slice::from_ref(id)),
+            Self::RolesDelete { ids, .. } => ("roles", ids.as_slice()),
+            Self::WorkspaceDelete { id } => ("launchWorkspaces", std::slice::from_ref(id)),
+            Self::WorkspacesDelete { ids } => ("launchWorkspaces", ids.as_slice()),
+            Self::GameWindowDelete { id } => ("gameWindows", std::slice::from_ref(id)),
+            Self::MacroDelete { id } => ("macros", std::slice::from_ref(id)),
+            Self::MacrosDelete { ids } => ("macros", ids.as_slice()),
+            _ => return None,
+        };
+        Some((collection, ids.to_vec()))
+    }
+
     pub(crate) fn changed_collections(&self) -> Vec<StateCollection> {
         use StateCollection::{GameWindows, Games, LaunchWorkspaces, Macros, Roles};
 
@@ -294,6 +315,9 @@ impl StateMutation {
             Self::QuickAccessPinSet { .. }
             | Self::QuickAccessRecentRecord { .. }
             | Self::QuickAccessRecentClear => Vec::new(),
+            Self::DeletionUndo { .. } => {
+                vec![Games, Roles, LaunchWorkspaces, GameWindows, Macros]
+            }
         }
     }
 }
@@ -363,6 +387,14 @@ impl StateDatabaseWorker {
         request(&self.sender, |response| {
             Request::ReplaceScalar(key, value, response)
         })
+    }
+
+    /// Lets a worker that outlives one command save its own scalar.
+    pub(crate) fn scalar_writer(&self, key: &'static str) -> impl Fn(Value) -> CoreResult<u64> + use<> {
+        let sender = self.sender.clone();
+        move |value| {
+            request(&sender, |response| Request::ReplaceScalar(key.to_owned(), value, response))
+        }
     }
 
     pub(crate) fn mutate(&self, mutation: StateMutation) -> CoreResult<Value> {

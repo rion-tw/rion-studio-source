@@ -173,6 +173,7 @@ fn changed_macros_affect_their_callers_at_any_depth() {
         serde_json::from_value::<PortableDataRecord>(normalize(&fixture(23)).unwrap()).unwrap();
     let step = |index: usize| MacroStepDefinition::Macro {
         id: "call".to_owned(),
+        disabled: None,
         macro_id: format!("m{index}"),
         call_mode: None,
     };
@@ -183,6 +184,7 @@ fn changed_macros_affect_their_callers_at_any_depth() {
             enabled: true,
             activation_mode: None,
             name: format!("Macro {index}"),
+            tags: None,
             role_ids: Vec::new(),
             shortcut_source_scope: MacroShortcutSourceScope::AllExecutionRoles,
             trigger: None,
@@ -222,6 +224,7 @@ fn restoring_an_export_matches_same_named_macros_by_id() {
     twin.id = "twin".to_owned();
     twin.steps.push(MacroStepDefinition::Delay {
         id: "second".to_owned(),
+        disabled: None,
         ms: 5,
     });
     snapshot.macros.push(twin);

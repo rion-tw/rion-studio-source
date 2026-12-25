@@ -19,6 +19,7 @@
 
     fn chain_call(id: &str, macro_id: &str, call_mode: &str) -> MacroStepDefinition {
         MacroStepDefinition::Macro {
+            disabled: None,
             id: id.to_owned(),
             macro_id: macro_id.to_owned(),
             call_mode: Some(call_mode.to_owned()),
@@ -61,7 +62,7 @@
         let child = chain_definition("c", vec![chain_call("trig", "g", "trigger")], MacroRepeat::Once);
         let grandchild = chain_definition(
             "g",
-            vec![MacroStepDefinition::Delay { id: "d".to_owned(), ms: 60_000 }],
+            vec![MacroStepDefinition::Delay { disabled: None, id: "d".to_owned(), ms: 60_000 }],
             MacroRepeat::Once,
         );
         let mut start = request(Vec::new());
@@ -97,14 +98,14 @@
         let parent = chain_definition(
             "m1",
             vec![
-                MacroStepDefinition::Delay { id: "d".to_owned(), ms: 100 },
+                MacroStepDefinition::Delay { disabled: None, id: "d".to_owned(), ms: 100 },
                 chain_call("call", "x", "wait"),
             ],
-            MacroRepeat::Loop { interval_ms: 0 },
+            MacroRepeat::Loop { interval_ms: 0, max_iterations: None, max_duration_ms: None },
         );
         let child = chain_definition(
             "x",
-            vec![MacroStepDefinition::Delay { id: "xd".to_owned(), ms: 1 }],
+            vec![MacroStepDefinition::Delay { disabled: None, id: "xd".to_owned(), ms: 1 }],
             MacroRepeat::Once,
         );
         let mut start = request(Vec::new());
@@ -144,14 +145,14 @@
         let parent = chain_definition(
             "m1",
             vec![
-                MacroStepDefinition::Delay { id: "d".to_owned(), ms: 60_000 },
+                MacroStepDefinition::Delay { disabled: None, id: "d".to_owned(), ms: 60_000 },
                 chain_call("call", "x", "wait"),
             ],
             MacroRepeat::Once,
         );
         let child = chain_definition(
             "x",
-            vec![MacroStepDefinition::Delay { id: "xd".to_owned(), ms: 1 }],
+            vec![MacroStepDefinition::Delay { disabled: None, id: "xd".to_owned(), ms: 1 }],
             MacroRepeat::Once,
         );
         let mut start = request(Vec::new());
@@ -187,6 +188,7 @@
                 Duration::from_millis(300),
             );
             let mut start = request(vec![MacroStepDefinition::Key {
+                disabled: None,
                 id: "k".to_owned(),
                 code: "KeyA".to_owned(),
                 modifiers: None,
@@ -195,7 +197,7 @@
                 duration_ms: None,
             }]);
             start.macros[0].role_ids = vec!["r1".to_owned(), "r2".to_owned()];
-            start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 0 };
+            start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 0, max_iterations: None, max_duration_ms: None };
             start.active_role_ids = vec!["r1".to_owned(), "r2".to_owned()];
             let starting = runtime.clone();
             let handle = thread::spawn(move || starting.start(start));

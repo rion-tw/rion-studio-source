@@ -7,6 +7,10 @@ fn apply_domain_mutation(
         .map_err(|error| CoreError::StateDatabase(error.to_string()))?;
     compact_ordinals(&transaction)?;
     let mut state_changed = true;
+    let deletion_baseline = mutation
+        .deletion_target()
+        .map(|(collection, ids)| deletion_undo_baseline(&transaction, collection, &ids))
+        .transpose()?;
     let result = match mutation {
         StateMutation::GameCreate(input) => {
             let mut games = read_typed_collection::<StateGameRecord>(&transaction, "games")?;
@@ -749,8 +753,23 @@ fn apply_domain_mutation(
             let preferences = clear_quick_access_recent(&transaction)?;
             serde_json::to_value(preferences)
         }
+        StateMutation::DeletionUndo { record, initializations } => {
+            let restored = restore_deletion(&transaction, *record)?;
+            restored_references_exist(&transaction)?;
+            for initialization in &initializations {
+                crate::session_migration::insert_v23_role_initialization(
+                    &transaction,
+                    initialization,
+                )?;
+            }
+            Ok(json!(restored))
+        }
     }
     .map_err(|error| CoreError::Internal(error.to_string()))?;
+    let deletion_undo = deletion_baseline
+        .map(|baseline| capture_deletion_undo(&transaction, baseline))
+        .transpose()?
+        .flatten();
     let revision = if state_changed {
         increment_revision(&transaction)?
     } else {
@@ -759,7 +778,12 @@ fn apply_domain_mutation(
     transaction
         .commit()
         .map_err(|error| CoreError::StateDatabase(error.to_string()))?;
-    Ok(json!({ "revision": revision, "changed": state_changed, "value": result }))
+    Ok(json!({
+        "revision": revision,
+        "changed": state_changed,
+        "value": result,
+        "deletionUndo": deletion_undo,
+    }))
 }
 
 fn merge_runtime_restore_snapshot(
@@ -1274,18 +1298,7 @@ fn read_macro_configuration(
     let macros = serde_json::from_value::<Vec<StateMacroRecord>>(macros)
         .map_err(|error| CoreError::StateDatabase(format!("stored macros are invalid: {error}")))?
         .into_iter()
-        .map(|record| MacroDefinition {
-            execution_mode: record.execution_mode,
-            id: record.id,
-            enabled: record.enabled,
-            activation_mode: record.activation_mode,
-            name: record.name,
-            role_ids: record.role_ids,
-            shortcut_source_scope: record.shortcut_source_scope,
-            trigger: record.trigger,
-            repeat: record.repeat,
-            steps: record.steps,
-        })
+        .map(MacroDefinition::from)
         .collect();
     let settings = connection
         .query_row(

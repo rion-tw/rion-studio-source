@@ -1,6 +1,8 @@
 import {
   ArrowRight,
   Gamepad2,
+  Clock,
+  Gauge,
   Keyboard,
   LayoutDashboard,
   Loader2,
@@ -19,6 +21,8 @@ import { IconTile, PageFrame, PageHeader, StatusCallout, Surface } from "../../c
 import { CreateItemRow } from "../../components/CreateListItem";
 import { roleCoverPlaceholderUrl } from "../../app/roleCoverPlaceholder";
 import type { SidebarFilter } from "../../app/types";
+import { PlayTimeDialog } from "./PlayTimeDialog";
+import { ResourceUsageDialog } from "./ResourceUsageDialog";
 import { formatWorkspaceContentSummary } from "../../app/workspaceContent";
 import type { Translator } from "../../i18n";
 import { cn } from "../../lib/utils";
@@ -42,6 +46,8 @@ import {
   type DashboardWorkspaceItem
 } from "./dashboardUtils";
 
+function ignoreError(): void {}
+
 interface DashboardRouteProps {
   embeddedRuntime: EmbeddedRuntimeState;
   gameCount: number;
@@ -59,6 +65,7 @@ interface DashboardRouteProps {
   t: Translator;
   workspaces: LaunchWorkspace[];
   onCreateWorkspace: () => void;
+  onError?: (error: unknown) => void;
   onRestoreSavedGameWindows: (input: RestoreSavedGameWindowsInput) => Promise<void>;
   onDiscardSavedGameWindows: (input: DiscardSavedGameWindowsInput) => Promise<void>;
   onLaunchRole: (roleId: string) => void;
@@ -72,6 +79,8 @@ interface DashboardRouteProps {
   onNewRole: () => void;
   onStartMacro: (macroId: string) => void;
   onStopMacro: (macroId: string) => void;
+  isStoppingAllMacros?: boolean;
+  onStopAllMacros?: () => void;
 }
 
 function DashboardRoute({
@@ -91,6 +100,7 @@ function DashboardRoute({
   t,
   workspaces,
   onCreateWorkspace,
+  onError = ignoreError,
   onRestoreSavedGameWindows,
   onDiscardSavedGameWindows,
   onLaunchRole,
@@ -103,9 +113,12 @@ function DashboardRoute({
   onNewMacro,
   onNewRole,
   onStartMacro,
-  onStopMacro
+  onStopMacro,
+  isStoppingAllMacros = false,
+  onStopAllMacros
 }: DashboardRouteProps): JSX.Element {
   const [isRecoveryBusy, setIsRecoveryBusy] = useState(false);
+  const [openDialog, setOpenDialog] = useState<"play-time" | "usage" | null>(null);
   function runRecoveryAction(action: () => Promise<void>): void {
     if (isRecoveryBusy) return;
     setIsRecoveryBusy(true);
@@ -148,6 +161,29 @@ function DashboardRoute({
         description={t("dashboard.description")}
         actions={
           <>
+            <Button
+              className="page-header-control gap-1.5"
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={roles.length === 0}
+              onClick={() => setOpenDialog("play-time")}
+            >
+              <Clock aria-hidden="true" size={14} />
+              {t("playTime.title")}
+            </Button>
+            {summary.runningRoles > 0 ? (
+              <Button
+                className="page-header-control gap-1.5"
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setOpenDialog("usage")}
+              >
+                <Gauge aria-hidden="true" size={14} />
+                {t("usage.title")}
+              </Button>
+            ) : null}
             {embeddedRuntime.windows.length > 0 || (embeddedRuntime.savedWindows?.length ?? 0) > 0 ? (
               <Button className="page-header-control gap-1.5" type="button" variant="outline" size="sm" onClick={onNavigateGameWindows}>
                 <MonitorUp aria-hidden="true" size={14} />
@@ -302,6 +338,20 @@ function DashboardRoute({
           count={macros.length}
           actionLabel={t("dashboard.viewMacros")}
           onAction={onNavigateMacros}
+          extraAction={onStopAllMacros && summary.runningMacros > 0 ? (
+            <Button
+              className="shrink-0 gap-1 px-2 text-caption text-destructive"
+              type="button"
+              variant="ghost"
+              size="sm"
+              data-dashboard-stop-all
+              disabled={isStoppingAllMacros}
+              onClick={onStopAllMacros}
+            >
+              <Square aria-hidden="true" size={11} fill="currentColor" />
+              {t("macros.stopAll")}
+            </Button>
+          ) : undefined}
         >
           {macroItems.length === 0 ? (
             <PanelEmpty
@@ -327,6 +377,12 @@ function DashboardRoute({
           )}
         </Panel>
       </div>
+      {openDialog === "play-time" ? (
+        <PlayTimeDialog roles={roles} t={t} onClose={() => setOpenDialog(null)} onError={onError} />
+      ) : null}
+      {openDialog === "usage" ? (
+        <ResourceUsageDialog roles={roles} t={t} onClose={() => setOpenDialog(null)} onError={onError} />
+      ) : null}
     </PageFrame>
   );
 }
@@ -409,11 +465,12 @@ interface PanelProps {
   actionLabel: string;
   children: JSX.Element;
   count: number;
+  extraAction?: JSX.Element;
   onAction: () => void;
   title: string;
 }
 
-function Panel({ actionLabel, children, count, onAction, title }: PanelProps): JSX.Element {
+function Panel({ actionLabel, children, count, extraAction, onAction, title }: PanelProps): JSX.Element {
   return (
     <Surface className="min-w-0 p-3.5" variant="panel">
       <div className="mb-3 flex min-w-0 items-center justify-between gap-3">
@@ -423,6 +480,7 @@ function Panel({ actionLabel, children, count, onAction, title }: PanelProps): J
             {count}
           </Badge>
         </div>
+        {extraAction ? <div className="ml-auto">{extraAction}</div> : null}
         <Button
           aria-label={`${actionLabel}: ${title}`}
           className="shrink-0 gap-1 px-2 text-caption"

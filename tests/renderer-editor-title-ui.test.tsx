@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { EditorPage } from "../src/renderer/src/components/EditorPage";
+import { TagField } from "../src/renderer/src/components/TagField";
+import type { Translator } from "../src/renderer/src/i18n";
+import en from "../src/renderer/src/i18n/en.json";
+
+const t: Translator = (key) => en[key] ?? key;
 
 afterEach(cleanup);
 
@@ -27,6 +33,34 @@ describe("editor page title", () => {
 
     expect(screen.getByRole("heading", { level: 1, name: "Edit item" })).toBeTruthy();
     expect(document.querySelector("[contenteditable]")).toBeNull();
+  });
+
+  it.each([{ metaKey: true }, { ctrlKey: true }])("saves a tag still being typed with the save shortcut (%o)", (modifier) => {
+    const onSave = vi.fn();
+    function Editor() {
+      const [tags, setTags] = useState<string[]>(["Tank"]);
+      return (
+        <EditorPage
+          backActionLabel="Back"
+          backLabel="Back to list"
+          description="Edit this item"
+          isSaving={false}
+          onCancel={vi.fn()}
+          onSubmit={(event) => { event.preventDefault(); onSave(tags); }}
+          saveIcon={null}
+          saveLabel="Save"
+          title="Edit item"
+        >
+          <TagField description="" disabled={false} id="tags" suggestions={[]} t={t} tags={tags} onChange={setTags} />
+        </EditorPage>
+      );
+    }
+    render(<Editor />);
+    const input = screen.getByLabelText(en["tags.label"], { selector: "input" });
+    input.focus();
+    fireEvent.change(input, { target: { value: "Healer" } });
+    fireEvent.keyDown(input, { key: "s", ...modifier });
+    expect(onSave).toHaveBeenCalledExactlyOnceWith(["Tank", "Healer"]);
   });
 
   it("leaves only on an Escape that no open layer or IME composition consumed", () => {

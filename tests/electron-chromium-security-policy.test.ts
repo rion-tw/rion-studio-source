@@ -104,6 +104,29 @@ describe("Chromium process security policy", () => {
       .toBeNull();
   });
 
+  it("lets only an accepted download continue and records the decision", () => {
+    const session = fakeSession();
+    const acceptDownload = vi.fn((item: { getURL: () => string }) => item.getURL().endsWith("/asked"));
+    installChromiumSessionSecurityPolicy(session.port as never);
+    installChromiumSessionSecurityPolicy(session.port as never, { acceptDownload });
+    // A later plain install never takes the upgrade away.
+    installChromiumSessionSecurityPolicy(session.port as never);
+    const start = (path: string) => {
+      const event = {
+        defaultPrevented: false,
+        preventDefault(this: { defaultPrevented: boolean }) { this.defaultPrevented = true; }
+      };
+      session.listeners.get("will-download")!(event, { getURL: () => `https://fixture.test/${path}` },
+        { getURL: () => "https://fixture.test/" });
+      return event.defaultPrevented;
+    };
+    expect(start("asked")).toBe(false);
+    expect(start("unasked")).toBe(true);
+    expect(session.port.on).toHaveBeenCalledOnce();
+    expect(readChromiumSessionSecurityPolicyJournal(session.port as never)?.observations)
+      .toMatchObject([{ defaultPrevented: false }, { defaultPrevented: true }]);
+  });
+
   it("upgrades only the global-Web policy for main-frame HTML fullscreen", () => {
     const session = fakeSession();
     installChromiumSessionSecurityPolicy(session.port as never);

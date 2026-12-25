@@ -7,6 +7,7 @@ import { recordTrustedInputTerminal } from "./chromiumTrustedInputTerminalJourna
 import { isChromiumModifierCode } from "./chromiumTrustedInputKeySequence";
 import { compatibleInputEventCount } from "./chromiumCompatibleInputEvidence";
 import { validateCompatibleInputReceipt } from "./chromiumCompatibleInputValidation";
+import { isPointerBrowserAction } from "./chromiumPointerBrowserAction";
 
 export interface ChromiumCompatibleInputPort {
   dispatchCompatibleInput: (frame: ChromiumRoleOverlayFrameIdentity, command: ChromiumCompatibleInputCommand) => Promise<unknown>;
@@ -38,21 +39,29 @@ export class ChromiumCompatibleInput {
       this.#documents.set(request.roleId, document);
     }
     const effect = request.keyEffect;
+    const pointer = isPointerBrowserAction(request.action) ? request.action : null;
+    // A drag ends without a click, so its release is the same release-only pair
+    // that settles an uncertain press.
+    const releaseOnly = request.pointerReleaseOnly === true ||
+      (pointer?.type === "pointer" && pointer.phase === "up");
     const command: ChromiumCompatibleInputCommand = {
       requestId: request.requestId, ownerId: request.action.type === "key" ? request.action.ownerId : "core-input-projection",
       roleId: request.roleId, generation: request.surfaceGeneration, inputEpoch: request.inputEpoch,
       frameToken: frame.frameToken, documentInstanceId: frame.documentInstanceId,
       sequence: ++document.sequence, deadlineMs: request.deadlineMs, intent: request.intent,
-      action: effect ? "key" : request.action.type === "click" ? "click" : "focus",
+      action: effect ? "key" : !pointer ? "focus" : releaseOnly ? "click" : pointer.type,
       ...(effect ? { key: { ...chromiumCdpKeyDescriptor({ ...effect,
         activeCodes: [...new Set([...effect.activeCodes, ...modifiers])] }, this.input.platform),
         shiftedKey: chromiumCdpKeyDescriptor({ ...effect,
           activeCodes: [...effect.activeCodes, "ShiftLeft"] }, this.input.platform).key },
         modifierState: { coreCodesBefore: effect.activeCodesBefore.filter(isChromiumModifierCode),
           coreCodesAfter: effect.activeCodes.filter(isChromiumModifierCode), nativePhysicalCodes: [...modifiers] } } : {}),
-      ...(request.action.type === "click" && point ? { pointer: {
-        ...point, button: request.action.button === "left" ? 0 : request.action.button === "middle" ? 1 : 2,
-        modifiers: chromiumCdpModifierMask(modifiers), releaseOnly: request.pointerReleaseOnly === true
+      ...(pointer && point ? { pointer: {
+        ...point,
+        button: pointer.type === "wheel" || pointer.button === "left" ? 0 : pointer.button === "middle" ? 1 : 2,
+        modifiers: chromiumCdpModifierMask(modifiers), releaseOnly,
+        ...(pointer.type === "pointer" && pointer.phase !== "up" ? { phase: pointer.phase } : {}),
+        ...(pointer.type === "wheel" ? { deltaX: pointer.deltaX, deltaY: pointer.deltaY } : {})
       } as const } : {})
     };
     const retained = document;
@@ -100,7 +109,7 @@ export class ChromiumCompatibleInput {
         "SYSTEM_COMPATIBLE_INPUT_DOCUMENT_SUPERSEDED");
       if (this.#pending.has(request.roleId)) { finish("failed", "SYSTEM_COMPATIBLE_INPUT_LANE_BUSY"); return; }
       this.#pending.set(request.roleId, cancelPending);
-      if ((request.action.type === "key" && !effect) || (request.action.type === "click" && !point)) {
+      if ((request.action.type === "key" && !effect) || (pointer !== null && !point)) {
         finish("failed", "SYSTEM_COMPATIBLE_INPUT_INVALID"); return;
       }
       if (this.input.nowMs() >= request.deadlineMs) { finish("failed", "BROWSER_ACTION_DEADLINE"); return; }

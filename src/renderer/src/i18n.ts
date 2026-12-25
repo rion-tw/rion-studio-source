@@ -76,6 +76,9 @@ const knownErrorMessages: Partial<Record<string, TranslationKey>> = {
   "Cancelled because a called macro was stopped.": "error.macroChildStopped",
   "Macro stopped because input delivery to this role could not be confirmed.":
     "error.macroInputUnconfirmedStopped",
+  "Macro stopped because the role page failed or closed unexpectedly.": "error.macroRolePageStopped",
+  "There is no deletion left to undo.": "error.deletionUndoUnavailable",
+  "The game used by the deleted role no longer exists.": "error.deletionUndoGameMissing",
   "Imported macro dependencies are invalid.": "error.portableMacroDependencyInvalid",
   "Portable import session expired. Choose the JSON file again.": "error.portableImportExpired",
   "Resolve every ambiguous macro before importing.": "error.portableImportConflictUnresolved",

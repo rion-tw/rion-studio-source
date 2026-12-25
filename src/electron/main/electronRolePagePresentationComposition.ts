@@ -7,6 +7,7 @@ import {
   CHROMIUM_ROLE_GAME_EFFECTS_SYNC_CHANNEL,
   CHROMIUM_ROLE_GAME_EFFECTS_TRACE_CHANNEL,
   CHROMIUM_ROLE_GAME_EFFECTS_TRACE_LINE_LIMIT,
+  CHROMIUM_ROLE_PAGE_PRESENTATION_CHANNEL,
   type ChromiumRoleGameEffectsStart
 } from "../ipc/chromiumRolePagePresentationProtocol";
 import type { ElectronCoreCommandPort } from "./coreApiDispatcher";
@@ -17,7 +18,7 @@ import {
 import type { ChromiumRoleSurfaceRegistry } from "./chromiumRoleSurfaceRegistry";
 import type { ChromiumRuntimeExecutorSnapshot } from "./chromiumRuntimeSnapshot";
 
-interface SyncIpcEvent { returnValue: unknown }
+interface SyncIpcEvent { readonly sender?: unknown; returnValue: unknown }
 
 export interface ElectronRolePagePresentationCompositionInput {
   readonly core: ElectronCoreCommandPort & {
@@ -43,6 +44,8 @@ const TRACE_FILE_LIMIT = 32 * 1024 * 1024;
 export interface ElectronRolePagePresentationComposition {
   readonly presentation: ChromiumRolePagePresentation;
   readonly bootstrapPort: ChromiumRuntimeBootstrapPresentationPort;
+  /** The live page of one exact surface, or null once it was replaced. */
+  readonly pageContents: ChromiumRoleSurfaceRegistry["activePageContents"];
   /** Resolves after the first authoritative settings read. */
   readonly start: () => Promise<void>;
   readonly dispose: () => void;
@@ -50,22 +53,28 @@ export interface ElectronRolePagePresentationComposition {
 
 /**
  * Settings follow Core `stateChanged` events through one coalescing read
- * lane; role documents read the cached projection synchronously at start.
+ * lane, running macros follow Core `macroStatuses` events directly, and role
+ * documents read the cached projection synchronously at start.
  */
 export function createElectronRolePagePresentation(
   input: ElectronRolePagePresentationCompositionInput
 ): ElectronRolePagePresentationComposition {
-  let surfaces: Pick<ChromiumRoleSurfaceRegistry, "sendPagePresentation"> | null = null;
+  let surfaces: Pick<ChromiumRoleSurfaceRegistry, "activePageContents" | "roleForContents"> | null = null;
   const presentation = new ChromiumRolePagePresentation({
-    send: (roleId, generation, message) =>
-      surfaces?.sendPagePresentation(roleId, generation, message) ?? false,
+    send: (roleId, generation, message) => {
+      const contents = surfaces?.activePageContents(roleId, generation);
+      contents?.send(CHROMIUM_ROLE_PAGE_PRESENTATION_CHANNEL, message);
+      return Boolean(contents);
+    },
     snapshot: input.snapshot
   });
   const onSync = (event: SyncIpcEvent) => {
     // A synchronous request must always receive an answer.
     try {
+      const roleId = event.sender ? surfaces?.roleForContents(event.sender) : null;
       const start: ChromiumRoleGameEffectsStart = {
-        effects: presentation.effectsForDocumentStart(),
+        effects: presentation.effectsForDocumentStart(roleId),
+        frameRate: presentation.frameRateForDocumentStart(roleId),
         trace: input.traceFile !== undefined
       };
       event.returnValue = start;
@@ -86,6 +95,7 @@ export function createElectronRolePagePresentation(
     traceLane = traceLane.then(() => appendFile(file, `${message}\n`)).catch(() => undefined);
   };
   let requested = 0;
+  let rolesChanged = true;
   let logged = false;
   let running: Promise<void> | null = null;
   let disposed = false;
@@ -97,7 +107,13 @@ export function createElectronRolePagePresentation(
       try {
         while (!disposed) {
           const target = requested;
+          const readRoles = rolesChanged;
+          rolesChanged = false;
           try {
+            // Role records carry cover images, so unrelated changes never read them.
+            if (readRoles) {
+              presentation.observeRolePages(await input.core.invoke({ type: "rolePageProjectionsList" }));
+            }
             const settings = await input.core.invoke({ type: "gameBrowserSettingsGet" });
             const before = presentation.effectsForDocumentStart();
             presentation.observeGameBrowserSettings(settings);
@@ -106,6 +122,7 @@ export function createElectronRolePagePresentation(
             logged = true;
           } catch {
             // The next state change retries; the cached projection stays valid.
+            rolesChanged ||= readRoles;
           }
           if (target === requested) break;
         }
@@ -120,12 +137,16 @@ export function createElectronRolePagePresentation(
     bootstrapPort: Object.freeze<ChromiumRuntimeBootstrapPresentationPort>({
       attachSurfaces: (registry) => { surfaces = registry; }
     }),
+    pageContents: (roleId: string, generation: number) => surfaces?.activePageContents(roleId, generation) ?? null,
     start: () => {
       if (!unsubscribe && !disposed) {
         input.ipcMain.on(CHROMIUM_ROLE_GAME_EFFECTS_SYNC_CHANNEL, onSync);
         if (input.traceFile) input.ipcMain.on(CHROMIUM_ROLE_GAME_EFFECTS_TRACE_CHANNEL, onTrace);
         unsubscribe = input.core.subscribeCoreEvents((event) => {
-          if (event.type === "stateChanged") void refresh();
+          if (event.type === "macroStatuses") presentation.observeMacroStatuses(event.statuses);
+          if (event.type !== "stateChanged") return;
+          rolesChanged ||= event.changedCollections.includes("roles");
+          void refresh();
         });
       }
       return refresh();

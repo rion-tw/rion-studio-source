@@ -734,8 +734,8 @@ fn appkit_tab_surface_layouts(
     geometry: AppKitTabSurfaceGeometry<'_>,
     owner_by_role: &std::collections::HashMap<&str, &crate::model::BrowserRuntimeRoleOwnerRecord>,
 ) -> CoreResult<AppKitTabSurfaceLayouts> {
-    let web_slots = tab
-        .workspace_slots
+    let workspace_slots = displayed_workspace_slots(tab);
+    let web_slots = workspace_slots
         .iter()
         .enumerate()
         .filter(|(_, slot)| slot.web.is_some())
@@ -771,7 +771,7 @@ fn appkit_tab_surface_layouts(
             ));
         }
     }
-    let roles = if tab.workspace_slots.is_empty() {
+    let roles = if workspace_slots.is_empty() {
         tab.role_slots
             .iter()
             .filter(|slot| {
@@ -792,7 +792,7 @@ fn appkit_tab_surface_layouts(
     } else {
         // An empty slot keeps its place in the complete Workspace layout but
         // owns no native surface and no divider identity of its own.
-        tab.workspace_slots
+        workspace_slots
             .iter()
             .enumerate()
             .filter(|(_, slot)| slot.role_id.is_some() || slot.web.is_some())
@@ -967,6 +967,7 @@ fn zoom_percent_without_noise(percent: f64) -> f64 {
 
 fn runtime_live_tab_from_effect(tab: &EmbeddedTabEffectRecord) -> crate::RuntimeLiveTabRecord {
     crate::RuntimeLiveTabRecord {
+        enlarged_slot_id: None,
         audio_muted: tab.audio_muted,
         closable: true,
         icon_data_url: None,

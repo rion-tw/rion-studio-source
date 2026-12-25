@@ -159,6 +159,8 @@ fn path_ends_with_role_chromium_store(path: &str, role_id: &str) -> bool {
 
 fn unused_chrome_profile_role_input(core: &AppCore) -> crate::model::RoleCreateInputRecord {
     crate::model::RoleCreateInputRecord {
+        tags: None,
+        page_settings: None,
         game_id: flyff_game_id(core),
         name: "Chrome profile replacement metadata".to_owned(),
         launch_url: Some("https://game.example/play".to_owned()),
@@ -348,7 +350,8 @@ fn chromium_import_contract_fences_pending_role_path_vault_and_fresh_process_com
 
     core.mutate_state(StateMutation::ChromeProfileImportMetadataCommit {
         id: role_id.clone(),
-        input: crate::model::RoleCreateInputRecord {
+        input: crate::model::RoleCreateInputRecord { page_settings: None,
+            tags: None,
             game_id: flyff_game_id(&core),
             name: "Imported Chrome Role".to_owned(),
             launch_url: Some("https://game.example/play".to_owned()),

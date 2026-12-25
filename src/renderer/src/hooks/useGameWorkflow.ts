@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 
 import { formatBulkDeleteResult } from "../app/bulkDelete";
+import type { NotifyUser } from "../app/notice";
 import type { GameFormState } from "../app/types";
 import { useConfirmation } from "../components/confirmation";
 import type { Translator } from "../i18n";
@@ -9,7 +10,7 @@ import type { Game, Role } from "../../../shared/types";
 interface UseGameWorkflowOptions {
   beginErrorOperation: () => (error: unknown) => void;
   roles: Role[];
-  setNotice?: (message: string | null) => void;
+  setNotice?: NotifyUser;
   t: Translator;
 }
 
@@ -111,7 +112,7 @@ export function useGameWorkflow({
     setNotice?.(null);
     try {
       const result = await window.rionStudio.deleteGames({ ids: games.map((game) => game.id) });
-      setNotice?.(formatBulkDeleteResult(result, t));
+      setNotice?.(formatBulkDeleteResult(result, t), { canUndo: result.deletedIds.length > 0 });
       return true;
     } catch (error) {
       reportError(error);

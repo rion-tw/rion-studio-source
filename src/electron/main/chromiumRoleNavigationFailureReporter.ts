@@ -5,16 +5,29 @@ import type {
 } from "../../shared/generated";
 import { RionBridgeError } from "../ipc/errors";
 
+/** Outside Chromium's net error range: the page process itself has ended. */
+export const CHROMIUM_PAGE_PROCESS_GONE_ERROR = -10_000;
+
 export interface ChromiumRoleActiveMainFrameFailure {
   readonly errorCode: number;
+  /** Defaults to a failed main-frame navigation. */
+  readonly reason?: "surface.navigation-failed" | "surface.process-gone";
   readonly roleId: string;
   readonly surfaceGeneration: number;
   readonly tabId: string;
   readonly validatedUrl: string;
 }
 
+export interface ChromiumRolePageHealthChange {
+  readonly roleId: string;
+  readonly surfaceGeneration: number;
+  readonly tabId: string;
+  readonly unresponsive: boolean;
+}
+
 export interface ChromiumRoleActiveMainFrameFailurePort {
   report: (failure: ChromiumRoleActiveMainFrameFailure) => void;
+  reportPageHealth?: (change: ChromiumRolePageHealthChange) => void;
 }
 
 interface ChromiumRoleNavigationFailureCorePort {
@@ -69,20 +82,11 @@ implements ChromiumRoleActiveMainFrameFailurePort {
   }
 
   report(failure: ChromiumRoleActiveMainFrameFailure): void {
-    if (!this.#accepting) return;
-    this.#tail = this.#tail.then(async () => {
-      const current = this.#currentSurface(failure.roleId);
-      if (
-        !current || current.roleId !== failure.roleId ||
-        current.tabId !== failure.tabId ||
-        current.surfaceGeneration !== failure.surfaceGeneration
-      ) {
-        return;
-      }
+    this.#enqueue(failure, async (current) => {
       const statuses = await this.#core.invoke({
         type: "embeddedSystemSurfaceFailed",
         roleId: failure.roleId,
-        reason: "surface.navigation-failed",
+        reason: failure.reason ?? "surface.navigation-failed",
         expectedTabId: current.tabId,
         expectedOwnerGeneration: current.ownerGeneration
       });
@@ -92,6 +96,36 @@ implements ChromiumRoleActiveMainFrameFailurePort {
           "Core did not acknowledge the exact failed Chromium Role surface."
         );
       }
+    });
+  }
+
+  reportPageHealth(change: ChromiumRolePageHealthChange): void {
+    this.#enqueue(change, async (current) => {
+      await this.#core.invoke({
+        type: "embeddedRolePageHealth",
+        roleId: change.roleId,
+        unresponsive: change.unresponsive,
+        expectedTabId: current.tabId,
+        expectedOwnerGeneration: current.ownerGeneration
+      });
+    });
+  }
+
+  #enqueue(
+    subject: Readonly<{ roleId: string; surfaceGeneration: number; tabId: string }>,
+    submit: (current: CurrentRoleSurfaceIdentity) => Promise<void>
+  ): void {
+    if (!this.#accepting) return;
+    this.#tail = this.#tail.then(async () => {
+      const current = this.#currentSurface(subject.roleId);
+      if (
+        !current || current.roleId !== subject.roleId ||
+        current.tabId !== subject.tabId ||
+        current.surfaceGeneration !== subject.surfaceGeneration
+      ) {
+        return;
+      }
+      await submit(current);
     }).catch((error: unknown) => {
       if (
         typeof error === "object" && error !== null &&

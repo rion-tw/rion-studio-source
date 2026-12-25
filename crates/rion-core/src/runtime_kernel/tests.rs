@@ -25,6 +25,7 @@ mod workspace_layout;
 
 fn tab(id: &str, source_id: &str) -> RuntimeLiveTabRecord {
     RuntimeLiveTabRecord {
+        enlarged_slot_id: None,
         audio_muted: false,
         closable: true,
         icon_data_url: None,

@@ -35,6 +35,7 @@ interface QuickMenuLabels {
   readonly reviewTerms: string;
   readonly roles: string;
   readonly stopAll: string;
+  readonly stopAllMacros: string;
   readonly temporaryWindow: string;
   readonly windows: string;
   readonly workspaces: string;
@@ -50,6 +51,7 @@ const LABELS: Readonly<Record<AppLanguage, QuickMenuLabels>> = Object.freeze({
     reviewTerms: "啟動前請先檢閱條款",
     roles: "角色",
     stopAll: "停止所有執行中的角色",
+    stopAllMacros: "停止所有巨集",
     temporaryWindow: "臨時視窗",
     windows: "視窗",
     workspaces: "工作區"
@@ -63,6 +65,7 @@ const LABELS: Readonly<Record<AppLanguage, QuickMenuLabels>> = Object.freeze({
     reviewTerms: "启动前请先查看条款",
     roles: "角色",
     stopAll: "停止所有运行中的角色",
+    stopAllMacros: "停止所有宏",
     temporaryWindow: "临时窗口",
     windows: "窗口",
     workspaces: "工作区"
@@ -76,6 +79,7 @@ const LABELS: Readonly<Record<AppLanguage, QuickMenuLabels>> = Object.freeze({
     reviewTerms: "起動前に利用規約を確認",
     roles: "ロール",
     stopAll: "実行中のロールをすべて停止",
+    stopAllMacros: "すべてのマクロを停止",
     temporaryWindow: "一時ウインドウ",
     windows: "ウインドウ",
     workspaces: "ワークスペース"
@@ -89,6 +93,7 @@ const LABELS: Readonly<Record<AppLanguage, QuickMenuLabels>> = Object.freeze({
     reviewTerms: "Review terms before launching",
     roles: "Roles",
     stopAll: "Stop All Running Roles",
+    stopAllMacros: "Stop All Macros",
     temporaryWindow: "Temporary Window",
     windows: "Windows",
     workspaces: "Workspaces"
@@ -107,6 +112,13 @@ function item(
     enabled,
     ...(checked ? { checked: true } : {})
   });
+}
+
+export function hasActiveMacro(
+  statuses: CoreAppSnapshotRecord["macroStatuses"]
+): boolean {
+  return statuses.some((status) =>
+    status.state === "running" || status.state === "recovering");
 }
 
 export function buildElectronQuickMenuStarter(
@@ -231,6 +243,9 @@ export function buildElectronQuickMenuModel(
     Object.freeze({ label: labels.windows, submenu: Object.freeze(windowItems) }),
     ...(snapshot.roleStatuses.length > 0
       ? [Object.freeze({ type: "separator" as const }),
+          ...(hasActiveMacro(snapshot.macroStatuses)
+            ? [item("stop-all-macros", labels.stopAllMacros, true)]
+            : []),
           item("stop-all", labels.stopAll, true)]
       : []),
     ...(input.platform === "win32"

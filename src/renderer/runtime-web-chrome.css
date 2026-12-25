@@ -64,7 +64,7 @@ svg {
   stroke-width: 1.6;
 }
 
-#location-form {
+#location-form, #find-form {
   display: flex;
   flex: 1 0 calc(var(--control-min-size) * 2);
   min-width: 0;
@@ -77,8 +77,8 @@ svg {
   background: hsl(var(--glass-inset));
   box-shadow: inset 0 1px 2px hsl(var(--glass-inner-shadow));
 }
-#location-form:hover { border-color: hsl(var(--input)); }
-#location-form:focus-within {
+#location-form:hover, #find-form:hover { border-color: hsl(var(--input)); }
+#location-form:focus-within, #find-form:focus-within {
   border-color: hsl(var(--ring));
   box-shadow: 0 0 0 2px hsl(var(--glass-focus));
   background: hsl(var(--glass-control-selected));
@@ -101,7 +101,7 @@ svg {
 .state-loading { animation: address-loading 1s linear infinite; }
 @keyframes address-loading { to { transform: rotate(360deg); } }
 
-#location {
+#location, #find-text {
   flex: 1;
   min-width: 0;
   width: 0;
@@ -114,9 +114,18 @@ svg {
   font: var(--type-control-size)/var(--type-control-line) var(--font-ui);
   text-overflow: ellipsis;
 }
-#location::placeholder { color: hsl(var(--muted-foreground)); }
+#location::placeholder, #find-text::placeholder { color: hsl(var(--muted-foreground)); }
 #location:focus { text-overflow: clip; }
-#location::selection { background: hsl(var(--activity) / 0.22); }
+#location::selection, #find-text::selection { background: hsl(var(--activity) / 0.22); }
+[hidden] { display: none !important; }
+#find-form { gap: 0; padding-right: 0; }
+#find-status {
+  flex: none;
+  padding: 0 var(--space-1);
+  color: hsl(var(--muted-foreground));
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line);
+}
 #navigation-summary {
   display: none;
   flex: 0 1 auto;
@@ -132,7 +141,7 @@ svg {
 @media (prefers-reduced-motion: reduce) { .state-loading { animation: none; } }
 @media (prefers-reduced-transparency: reduce) {
   nav { background: hsl(var(--background)); }
-  #location-form { background: hsl(var(--card)); }
+  #location-form, #find-form { background: hsl(var(--card)); }
 }
 .sr-only {
   position: absolute;

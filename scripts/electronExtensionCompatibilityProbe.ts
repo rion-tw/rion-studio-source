@@ -3,8 +3,9 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { isAbsolute, join } from "node:path";
 
-import { app, BaseWindow, session, WebContentsView } from "electron";
+import { app, BaseWindow, BrowserWindow, screen, session, WebContentsView } from "electron";
 
+import { ChromiumExtensionPageWindows } from "../src/electron/main/chromiumExtensionPageWindows";
 import { RionChromeExtensions } from
   "../third_party/electron-chrome-extensions/src/browser/rion";
 import type { CompatibilityReadyRecord } from
@@ -43,6 +44,8 @@ void app.whenReady().then(async () => {
     "utf8"
   ));
   writeFileSync(join(extensionPath, "manifest.json"), JSON.stringify({
+    action: { default_popup: "popup.html" },
+    options_ui: { page: "options.html" },
     background: { service_worker: "background.js", ...(workerType === "module" ? { type: "module" } : {}) },
     content_scripts: [{
       js: ["content.js"],
@@ -68,6 +71,20 @@ void app.whenReady().then(async () => {
     priority: 1
   }]));
   writeFileSync(join(extensionPath, "offscreen.html"), "<!doctype html><title>probe</title>");
+  writeFileSync(join(extensionPath, "popup.html"),
+    "<!doctype html><style>body{margin:0;width:320px;height:210px}</style><script src=popup.js></script>");
+  writeFileSync(join(extensionPath, "popup.js"), `
+    void (async () => {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const worker = await chrome.runtime.sendMessage({ popup: true });
+      await chrome.storage.local.set({ popup: 'seen' });
+      console.log('RION_EXTENSION_POPUP_REPLY=' + JSON.stringify({ tabId: tab?.id, worker }));
+    })().catch(error => console.log('RION_EXTENSION_POPUP_REPLY=' + JSON.stringify({ error: String(error) })));
+  `);
+  writeFileSync(join(extensionPath, "options.html"), "<!doctype html><title>options</title><script src=options.js></script>");
+  writeFileSync(join(extensionPath, "options.js"), `
+    chrome.storage.local.get('popup').then(({ popup }) => console.log('RION_EXTENSION_OPTIONS_REPLY=' + popup));
+  `);
   const topLevelListeners = `
     (self.browser || self.chrome).permissions.onRemoved.addListener(() => undefined);
     (self.browser || self.chrome).permissions.onAdded.addListener(() => undefined);
@@ -84,7 +101,12 @@ void app.whenReady().then(async () => {
     const parentEvents = [];
     chrome.tabs.onAttached.addListener((tabId, detail) => parentEvents.push({ type: 'attached', tabId, ...detail }));
     chrome.tabs.onDetached.addListener((tabId, detail) => parentEvents.push({ type: 'detached', tabId, ...detail }));
-    chrome.runtime.onMessage.addListener((_message, _sender, reply) => {
+    chrome.runtime.onMessage.addListener((message, _sender, reply) => {
+      if (message.popup) { reply('worker ready'); return; }
+      if (message.options) {
+        chrome.runtime.openOptionsPage().then(() => reply('opened'), error => reply(String(error)));
+        return true;
+      }
       void (async () => {
         await chrome.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_AND_UNTRUSTED_CONTEXTS' });
         await chrome.storage.session.set({ probe: 'ready' });
@@ -158,8 +180,31 @@ void app.whenReady().then(async () => {
   const nativeSession = session.fromPath(rolePath, { cache: false });
   let resolveReady!: (record: CompatibilityReadyRecord) => void;
   const ready = new Promise<CompatibilityReadyRecord>((resolve) => { resolveReady = resolve; });
+  const pageConsole = { popup: "", options: "" };
+  const pages = new Set<BrowserWindow>();
+  let pageReply: (() => void) | null = null;
+  const pageWindows = new ChromiumExtensionPageWindows({
+    createWindow: (options) => {
+      const page = new BrowserWindow(options);
+      pages.add(page);
+      page.once("closed", () => { pages.delete(page); });
+      page.webContents.on("console-message", ({ message }) => {
+        const [, kind, value] = /^RION_EXTENSION_(POPUP|OPTIONS)_REPLY=(.*)$/u.exec(message) ?? [];
+        if (!kind) return;
+        pageConsole[kind === "POPUP" ? "popup" : "options"] = value;
+        pageReply?.();
+      });
+      return page;
+    },
+    onError: (error) => { throw error; },
+    openExternal: async () => { throw new Error("The probe never opens the default browser."); },
+    pointer: () => ({ x: 200, y: 200 }),
+    workArea: (point) => screen.getDisplayNearestPoint(point).workArea
+  });
   const host = new RionChromeExtensions({
     license: "GPL-3.0",
+    openExtensionPage: ({ extension, opener, url }) =>
+      pageWindows.request(nativeSession, { extensionId: extension.id, opener, url }),
     onCompatibilityReady: (_extensionId, record) => resolveReady(record),
     preloadPath,
     requestPermissions: async () => false,
@@ -214,6 +259,33 @@ void app.whenReady().then(async () => {
     parentEvents: [],
     webNavigation: true
   });
+  const action = host.inspectAction(extension, view.webContents);
+  assert.deepEqual(action, { enabled: true, popupUrl: `${extension.url}popup.html` });
+  const target = {
+    extensionId: extension.id, extensionName: extension.name, roleName: "Probe", session: nativeSession,
+    url: action!.popupUrl!
+  };
+  const popupReply = new Promise<void>((resolveReply) => { pageReply = resolveReply; });
+  await withDeadline(pageWindows.openPopup(target, window));
+  await withDeadline(popupReply);
+  assert.deepEqual(JSON.parse(pageConsole.popup), { tabId: view.webContents.id, worker: "worker ready" });
+  const [popup] = pages;
+  assert.equal(popup.isVisible(), true);
+  assert.deepEqual(popup.getContentSize(), [320, 210]);
+  // A person opened the extension, so its worker may answer with one page.
+  const optionsReply = new Promise<void>((resolveReply) => { pageReply = resolveReply; });
+  assert.equal(await popup.webContents.executeJavaScript(
+    "chrome.runtime.sendMessage({ options: true })"), "opened");
+  await withDeadline(optionsReply);
+  assert.equal(pageConsole.options, "seen");
+  const options = [...pages].find((page) => page !== popup)!;
+  assert.equal(options.webContents.getURL(), `${extension.url}options.html`);
+  assert.equal(options.getParentWindow()?.id, window.id);
+  assert.match(options.getTitle(), / — /u, "The page must not replace the window title");
+  assert.match(await options.webContents.executeJavaScript(
+    "chrome.runtime.sendMessage({ options: true })"), /RION_EXTENSION_API_UNAVAILABLE:runtime.openOptionsPage/u);
+  pageWindows.closeSession(nativeSession);
+  assert.equal(pages.size, 0);
   const destination = new BaseWindow({ show: false });
   const sourceWindowId = window.id;
   window.contentView.removeChildView(view);

@@ -14,10 +14,12 @@ export type ElectronApplicationMenuShortcut = (
 export function createElectronApplicationMenuCommands(
   platform: "darwin" | "win32",
   applicationName: string,
-  executeShortcut: ElectronApplicationMenuShortcut
+  executeShortcut: ElectronApplicationMenuShortcut,
+  captureScreenshot: (focusedWindow?: BaseWindow) => void
 ): Readonly<{
   newWindow: MenuItemConstructorOptions;
   quit: MenuItemConstructorOptions;
+  screenshot: MenuItemConstructorOptions;
   view: MenuItemConstructorOptions[];
 }> {
   const macos = platform === "darwin";
@@ -42,6 +44,11 @@ export function createElectronApplicationMenuCommands(
   return {
     newWindow: command("newGameWindow", "N", "New Game Window", "&New Game Window"),
     quit: command("quitApplication", "Q", `Quit ${applicationName}`, "E&xit Rion Studio"),
+    screenshot: {
+      accelerator: `${modifier}+Shift+S`,
+      label: macos ? "Save Game Screenshot" : "Save Game &Screenshot",
+      click: (_item, focusedWindow) => captureScreenshot(focusedWindow)
+    },
     view: [
       command("zoomReset", "0", "Actual Size", "Actual Si&ze"),
       command("zoomIn", "Plus", "Zoom In", "Zoom &In"),

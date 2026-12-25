@@ -5,5 +5,15 @@ import type { MacroOverlaySettingsRecord } from "./MacroOverlaySettingsRecord";
 import type { MacroOverlayStartSummaryRecord } from "./MacroOverlayStartSummaryRecord";
 import type { MacroRunStatus } from "./MacroRunStatus";
 import type { MacroToolButtonPositionRecord } from "./MacroToolButtonPositionRecord";
+import type { RoleTimerRecord } from "./RoleTimerRecord";
 
-export type MacroOverlayViewModelRecord = { detached: boolean, language?: "en" | "zh-TW" | "zh-CN" | "ja", macroBadgePosition: MacroBadgePositionRecord, macroToolButtonPosition: MacroToolButtonPositionRecord, macroOverlay: MacroOverlaySettingsRecord, macros: Array<MacroDefinition>, shortcutMacroIds: Array<string>, shortcutStatuses: Array<MacroRunStatus>, resolvedTheme: "light" | "dark", startSummary?: MacroOverlayStartSummaryRecord, statuses: Array<MacroRunStatus>, };
+export type MacroOverlayViewModelRecord = { detached: boolean, language?: "en" | "zh-TW" | "zh-CN" | "ja", macroBadgePosition: MacroBadgePositionRecord, macroToolButtonPosition: MacroToolButtonPositionRecord, macroOverlay: MacroOverlaySettingsRecord, macros: Array<MacroDefinition>, shortcutMacroIds: Array<string>, shortcutStatuses: Array<MacroRunStatus>, resolvedTheme: "light" | "dark", startSummary?: MacroOverlayStartSummaryRecord, statuses: Array<MacroRunStatus>, timers: Array<RoleTimerRecord>, 
+/**
+ * Whether this role's Workspace cell is enlarged. Absent when the role is
+ * not in a Workspace that has more than one cell.
+ */
+cellEnlarged?: boolean, 
+/**
+ * This role runs an extension that has a popup or a settings page.
+ */
+hasExtensionPages: boolean, };

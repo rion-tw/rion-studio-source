@@ -494,9 +494,16 @@ it("accepts a matching compatibility receipt after static rulesets are enabled",
 
 it("keeps native lease commands out of the renderer bridge and fences store selection", async () => {
   const invoke = vi.fn();
-  const dispatcher = createExtensionApiDispatcher({ invoke } as never, { snapshot: () => ({ extensionId: id }) } as never, { invoke } as never);
+  const openPage = vi.fn(async () => undefined);
+  const dispatcher = createExtensionApiDispatcher({ invoke } as never, { snapshot: () => ({ extensionId: id }) } as never, openPage, { invoke } as never);
   await expect(dispatcher.invoke({} as never, "extensions", [{ type: "acquire", roleId: "role" } as never])).rejects.toThrow("EXTENSIONS_COMMAND_FORBIDDEN");
   await expect(dispatcher.invoke({} as never, "extensions", [{ type: "prepare", id: "b".repeat(32), operationId: "operation" }])).rejects.toThrow("EXTENSIONS_STORE_SELECTION_CHANGED");
+  for (const request of [undefined, { extensionId: "../a", page: "action", roleId: "role" }, { extensionId: id, page: "file", roleId: "role" }]) {
+    await expect(dispatcher.invoke({} as never, "openExtensionPage", [request as never])).rejects.toThrow("EXTENSIONS_PAGE_REQUEST_INVALID");
+  }
+  expect(openPage).not.toHaveBeenCalled();
+  await dispatcher.invoke({} as never, "openExtensionPage", [{ extensionId: id, page: "options", roleId: "role", url: "x" } as never]);
+  expect(openPage).toHaveBeenCalledExactlyOnceWith({ extensionId: id, page: "options", roleId: "role" });
   expect(invoke).not.toHaveBeenCalled();
 });
 

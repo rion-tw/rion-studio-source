@@ -58,10 +58,10 @@ describe("Windows Chromium physical input candidate gate", () => {
   });
 
   it("routes the foreground physical gate only through the Windows profile", async () => {
-    const [manifestSource, phaseSource, bootstrapSource] = await Promise.all([
+    const [manifestSource, phaseSource, registrationSource] = await Promise.all([
       readFile("docs/e2e-coverage.json", "utf8"),
       readFile("e2e/desktop/phaseSpecs.ts", "utf8"),
-      readFile("src/electron/main/chromiumRuntimeBootstrap.ts", "utf8")
+      readFile("src/electron/main/chromiumRuntimeRegistration.ts", "utf8")
     ]);
     const manifest = JSON.parse(manifestSource) as {
       profiles: Record<string, { phases: string[]; specs: string[] }>;
@@ -76,7 +76,7 @@ describe("Windows Chromium physical input candidate gate", () => {
     expect(manifest.profiles["chromium-macos-appkit-smoke"]?.specs)
       .not.toContain(spec);
     expect(phaseSource).toContain(`"${phase}": "${spec}"`);
-    expect(bootstrapSource).toMatch(
+    expect(registrationSource).toMatch(
       /trustedInput: "supported",\n\s+backgroundInput: "supported"/u
     );
   });

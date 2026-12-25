@@ -70,5 +70,7 @@ export function compatibleInputEvidenceFailure(command: Command, receipt: Receip
 export function compatibleInputEventCount(command: Command, receipt?: Receipt): number {
   if (command.action === "key") return receipt?.modifierEvidence?.disposition &&
     receipt.modifierEvidence.disposition !== "dispatch" ? 0 : 1;
+  if (command.action === "wheel") return 1;
+  if (command.action === "pointer") return 2;
   return command.action === "focus" ? 0 : command.pointer?.releaseOnly ? 2 : command.pointer?.button === 2 ? 6 : 5;
 }

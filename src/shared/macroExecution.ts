@@ -1,3 +1,4 @@
+import { getEnabledMacroDependencyIds } from "./macroDependencies";
 import type { Macro } from "./types";
 
 export function allowsMacroSource(macro: Pick<Macro, "executionMode" | "roleIds" | "shortcutSourceScope">, roleId: string): boolean {
@@ -17,7 +18,7 @@ export function sourceRoleDependencies(macros: Macro[], rootId: string): Macro[]
     const macro = byId.get(id);
     if (!macro) continue;
     if (macro.executionMode === "source_role") dynamic.push(macro);
-    pending.push(...macro.steps.flatMap((step) => step.type === "macro" ? [step.macroId] : []));
+    pending.push(...getEnabledMacroDependencyIds(macro));
   }
   return dynamic;
 }

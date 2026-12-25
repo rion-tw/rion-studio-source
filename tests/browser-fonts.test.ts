@@ -70,7 +70,8 @@ describe("browser font settings normalization", () => {
       macroToolButtonPosition: DEFAULT_GAME_BROWSER_SETTINGS.macroToolButtonPosition,
       macroOverlay: DEFAULT_GAME_BROWSER_SETTINGS.macroOverlay,
       workspace: DEFAULT_WORKSPACE_APPEARANCE_SETTINGS,
-      effects: DEFAULT_GAME_BROWSER_SETTINGS.effects
+      effects: DEFAULT_GAME_BROWSER_SETTINGS.effects,
+      backgroundFrameRate: 0
     });
   });
 

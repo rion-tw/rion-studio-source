@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   convertMacroCoordinateToOffset,
+  convertMacroOffset,
   findNearestMacroClickAnchor,
   formatMacroCoordinateClipboard,
   isValidMacroClickOffset,
@@ -158,6 +159,44 @@ describe("macro coordinate clipboard format", () => {
     "X: 123px (101%), Y: 456px (50%)"
   ])("rejects malformed clipboard text %j", (value) => {
     expect(parseMacroCoordinateClipboard(value)).toBeUndefined();
+  });
+});
+
+describe("macro offset conversion", () => {
+  // An odd size, so half-pixel anchor positions are rounded.
+  const page = {
+    appliedPageZoom: 0.5, referenceViewportWidthPx: 801, referenceViewportHeightPx: 451,
+    viewportWidthPx: 1602, viewportHeightPx: 902, xPercent: 0, xPx: 0, yPercent: 0, yPx: 0
+  };
+
+  it("keeps the point when the unit changes with the anchor", () => {
+    expect(convertMacroOffset(
+      { x: 25, y: -50 }, { anchor: "center", unit: "percent" }, { anchor: "top-left", unit: "reference-px" }, page
+    )).toEqual({ x: 601, y: 1 });
+    expect(convertMacroOffset(
+      { x: 100, y: 40 }, { anchor: "top-left", unit: "px" }, { anchor: "top-left", unit: "reference-px" }, page
+    )).toEqual({ x: 50, y: 20 });
+    expect(convertMacroOffset(
+      { x: 22.27, y: 0.1 }, { anchor: "center", unit: "percent" }, { anchor: "bottom-right", unit: "percent" }, page
+    )).toEqual({ x: -27.73, y: -49.9 });
+  });
+
+  it("does not drift through repeated anchor changes", () => {
+    const anchors = ["center", "bottom-right", "top-center", "center", "top-left"] as const;
+    let anchor: (typeof anchors)[number] = "top-left";
+    let offset = { x: 300, y: 200 };
+    for (const next of [...anchors, ...anchors]) {
+      offset = convertMacroOffset(offset, { anchor, unit: "reference-px" }, { anchor: next, unit: "reference-px" }, page)!;
+      anchor = next;
+    }
+    expect(offset).toEqual({ x: 300, y: 200 });
+  });
+
+  it("needs the page size only for a real change", () => {
+    const unknown = { xPercent: 0, xPx: 0, yPercent: 0, yPx: 0 };
+    const px = { anchor: "center", unit: "px" } as const;
+    expect(convertMacroOffset({ x: 1, y: 2 }, px, px, unknown)).toEqual({ x: 1, y: 2 });
+    expect(convertMacroOffset({ x: 1, y: 2 }, px, { ...px, anchor: "top-left" }, unknown)).toBeUndefined();
   });
 });
 

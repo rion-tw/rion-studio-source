@@ -166,6 +166,7 @@ function SettingsHarness({
           resolvedTheme="light"
           runtimeWindowPreferences={{
             alwaysHideTabCloseButton: false,
+            alwaysOnTop: false,
             alwaysShowToolbarInFullScreen: false,
             restoreGameWindowsOnStartup: true
           }}

@@ -14,6 +14,7 @@ fn intent_trace_identity(intent: &RuntimeIntent) -> (&'static str, &'static str)
         RuntimeIntent::ReplaceTabWorkspaceSlots { .. } => {
             ("replaceTabWorkspaceSlots", "command")
         }
+        RuntimeIntent::SetTabEnlargedSlot { .. } => ("setTabEnlargedSlot", "command"),
         RuntimeIntent::SetWindowZoomFactor { .. } => ("setWindowZoomFactor", "command"),
         RuntimeIntent::SetWindowPresentation { .. } => ("setWindowPresentation", "command"),
         RuntimeIntent::SeedDormantTabs { .. } => ("seedDormantTabs", "restore"),
@@ -116,6 +117,7 @@ fn intent_trace_context(intent: &RuntimeIntent) -> RuntimeTraceContext {
         RuntimeIntent::SetTabAudioMuted { tab_id, .. }
         | RuntimeIntent::SetRoleZoom { tab_id, .. }
         | RuntimeIntent::ReplaceTabRoleSlots { tab_id, .. }
+        | RuntimeIntent::SetTabEnlargedSlot { tab_id, .. }
         | RuntimeIntent::ReplaceTabWorkspaceSlots { tab_id, .. } => RuntimeTraceContext {
             tab_id: Some(tab_id.clone()),
             ..RuntimeTraceContext::default()

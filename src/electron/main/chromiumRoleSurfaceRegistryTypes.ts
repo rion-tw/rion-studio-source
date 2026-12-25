@@ -122,6 +122,9 @@ export interface ChromiumRoleSurfaceListeners {
   readonly didFailProvisionalLoad: ChromiumRoleSurfaceListeners["didFailLoad"];
   readonly didStopLoading: () => void;
   readonly destroyed: () => void;
+  readonly renderProcessGone: ChromiumRoleSurfaceEventMap["render-process-gone"];
+  readonly unresponsive: () => void;
+  readonly responsive: () => void;
   readonly willAttachWebview: (event: ChromiumRoleSurfaceEvent) => void;
   readonly willNavigate: (
     event: ChromiumRoleSurfaceEvent,
@@ -158,6 +161,8 @@ export interface ChromiumRoleSurfaceRecord {
   /** "stopped": the page aborted its own load after committing (window.stop()). */
   documentLoad: "none" | "committed" | "stopped";
   activeMainFrameFailureReported: boolean;
+  /** Chromium reported this page as hung and has not reported a recovery. */
+  pageUnresponsive: boolean;
   closePromise: Promise<boolean> | null;
   releasePromise: Promise<boolean> | null;
   terminalObservation: Promise<void> | null;

@@ -24,6 +24,8 @@ import type {
   PixelBounds,
   SavedEmbeddedRuntimeWindowSummary
 } from "../../../../shared/types";
+import { formatBulkDeleteResult } from "../../app/bulkDelete";
+import type { NotifyUser } from "../../app/notice";
 import { EmptyState } from "../../components/EmptyState";
 import { useConfirmation } from "../../components/confirmation";
 import { SelectionActionBar, SelectionGroupOutlines, SelectionMarquee } from "../../components/ListSelection";
@@ -89,6 +91,7 @@ interface GameWindowsRouteProps {
   runtime: EmbeddedRuntimeState;
   t: Translator;
   onError: (error: unknown) => void;
+  onNotify?: NotifyUser;
 }
 
 function GameWindowSortHeader({
@@ -136,7 +139,8 @@ export default function GameWindowsRoute({
   gameWindows,
   runtime,
   t,
-  onError
+  onError,
+  onNotify
 }: GameWindowsRouteProps): JSX.Element {
   const confirm = useConfirmation();
   const { beginBusyMany, busyIds } = useBusyIds();
@@ -257,6 +261,16 @@ export default function GameWindowsRoute({
       : { key, direction: "asc" });
   }
 
+  async function deleteWindow(gameWindow: GameWindow): Promise<void> {
+    // Core keeps one undo, so an earlier notice must not offer to undo this deletion.
+    onNotify?.(null);
+    await window.rionStudio.deleteGameWindow(gameWindow.id);
+  }
+
+  function notifyDeleted(gameWindow: GameWindow): void {
+    onNotify?.(t("gameWindows.deleted").replace("{name}", () => gameWindow.name), { canUndo: true });
+  }
+
   async function remove(gameWindow: GameWindow): Promise<void> {
     const accepted = await confirm({
       title: t("gameWindows.delete.title").replace("{name}", () => gameWindow.name),
@@ -265,8 +279,8 @@ export default function GameWindowsRoute({
       confirmLabel: t("confirm.delete"),
       tone: "destructive"
     });
-    if (accepted) {
-      await runWindow(gameWindow.id, () => window.rionStudio.deleteGameWindow(gameWindow.id));
+    if (accepted && await runWindow(gameWindow.id, () => deleteWindow(gameWindow))) {
+      notifyDeleted(gameWindow);
     }
   }
 
@@ -280,13 +294,23 @@ export default function GameWindowsRoute({
     });
     if (!accepted) return;
 
-    const completed = await runWindows(
-      selectedGameWindows,
-      (gameWindow) => window.rionStudio.deleteGameWindow(gameWindow.id)
-    );
+    const deleted: GameWindow[] = [];
+    const completed = await runWindows(selectedGameWindows, async (gameWindow) => {
+      await deleteWindow(gameWindow);
+      deleted.push(gameWindow);
+    });
     if (completed) {
       selection.clearSelection();
     }
+    if (deleted.length === 0) return;
+    // Each window is its own deletion, and Core can only undo the last one.
+    if (selectedGameWindows.length === 1) notifyDeleted(deleted[0]);
+    else onNotify?.(formatBulkDeleteResult({
+      deletedIds: deleted.map((gameWindow) => gameWindow.id),
+      skipped: selectedGameWindows
+        .filter((gameWindow) => !deleted.includes(gameWindow))
+        .map((gameWindow) => ({ id: gameWindow.id, reason: "failed" }))
+    }, t));
   }
 
   function renderMenuItems(gameWindow: GameWindow, parts: MenuParts): JSX.Element {

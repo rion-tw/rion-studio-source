@@ -948,7 +948,7 @@ describe("Electron desktop E2E-only bridge", () => {
       },
       {
         ...workspaceWebSecurityPolicyInspection,
-        observations: [{ ...observations[1], defaultPrevented: false }]
+        observations: [{ ...observations[1], defaultPrevented: "no" }]
       },
       {
         ...workspaceWebSecurityPolicyInspection,

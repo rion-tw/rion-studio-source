@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router";
 
 import { ConfirmationProvider } from "../src/renderer/src/components/ConfirmationDialog";
@@ -26,6 +26,14 @@ beforeAll(() => {
     scrollIntoView: { configurable: true, value: () => undefined },
     setPointerCapture: { configurable: true, value: () => undefined }
   });
+});
+
+beforeEach(() => {
+  Object.assign(window, { rionStudio: { getDesktopCompanionStatus: async () => ({
+    preferences: { systemNotifications: false, autoUpdateExtensions: true },
+    windowToggleShortcutActive: false,
+    loginItem: "off"
+  }) } });
 });
 
 afterEach(() => {
@@ -72,6 +80,7 @@ function renderSettings(
           resolvedTheme="light"
           runtimeWindowPreferences={{
             alwaysHideTabCloseButton: false,
+            alwaysOnTop: false,
             alwaysShowToolbarInFullScreen: false,
             restoreGameWindowsOnStartup: true
           }}

@@ -159,13 +159,13 @@ impl AppCore {
         }
     }
 
-    fn delete_role_saga(&self, id: &str) -> CoreResult<Value> {
+    fn discard_created_role(&self, id: &str) -> CoreResult<Value> {
         self.ensure_role_exists(id)?;
         let lease = self.browser_operations.acquire(BrowserOperationRequest {
             role_ids: vec![id.to_owned()],
             kind: "destructiveMutation".to_owned(),
         })?;
-        let result = self.delete_role_saga_under_active_lease(id);
+        let result = self.discard_created_role_under_active_lease(id);
         let completion = if result.is_ok() {
             self.browser_operations.complete(&lease.id)
         } else {
@@ -177,84 +177,46 @@ impl AppCore {
         }
     }
 
+    /// The Role never became the user's, so its browser data goes at once. Data
+    /// another process still locks keeps the journal that erases it at startup.
+    fn discard_created_role_under_active_lease(&self, id: &str) -> CoreResult<Value> {
+        self.ensure_role_exists(id)?;
+        self.macro_runtime.stop_role(id)?;
+        let operation_id = self.put_role_delete_journal(id)?;
+        let result = self
+            .roll_back_created_role(id, Some(operation_id.clone()))
+            .inspect_err(|_| delete_role_delete_journals(self, [&operation_id]))?;
+        if erase_role_data(&self.user_data_dir, id, &operation_id) {
+            delete_role_delete_journals(self, [&operation_id]);
+        }
+        Ok(result)
+    }
+
     fn delete_role_saga_under_active_lease(&self, id: &str) -> CoreResult<Value> {
         self.ensure_role_exists(id)?;
         self.macro_runtime.stop_role(id)?;
-        let operation_id = format!("role-delete-{}", uuid::Uuid::new_v4());
-        let mut journal = OperationJournalRecord {
-            id: operation_id.clone(),
-            kind: "role_delete_v1".to_owned(),
-            phase: "prepared".to_owned(),
-            payload: json!({ "roleId": id }),
-        };
-        self.with_runtime(|runtime| runtime.state.put_operation_journal(journal.clone()))?;
-        let deferred_cleanup = match crate::role_browser_data::quarantine_for_delete(
-            &self.user_data_dir,
-            id,
-            &operation_id,
-        ) {
-            Ok(crate::role_browser_data::DeleteQuarantineOutcome::DeferredByWindowsLock) => true,
-            Ok(crate::role_browser_data::DeleteQuarantineOutcome::Quarantined(_)) => {
-                journal.phase = "quarantined".to_owned();
-                if let Err(error) = self
-                    .with_runtime(|runtime| runtime.state.put_operation_journal(journal.clone()))
-                {
-                    let _ = crate::role_browser_data::restore_quarantine(
-                        &self.user_data_dir,
-                        id,
-                        &operation_id,
-                    );
-                    let _ = self.with_runtime(|runtime| {
-                        runtime.state.delete_operation_journal(operation_id.clone())
-                    });
-                    return Err(error);
-                }
-                false
-            }
-            Err(error) => {
-                let _ = self.with_runtime(|runtime| {
-                    runtime.state.delete_operation_journal(operation_id.clone())
-                });
-                return Err(error);
-            }
-        };
-        let deletion = self.mutate_state(StateMutation::RoleDelete {
+        let operation_id = self.put_role_delete_journal(id)?;
+        self.mutate_state(StateMutation::RoleDelete {
             id: id.to_owned(),
             operation_id: Some(operation_id.clone()),
-        });
-        let value = match deletion {
-            Ok(value) => value,
-            Err(error) => {
-                let restore = if deferred_cleanup {
-                    Ok(())
-                } else {
-                    crate::role_browser_data::restore_quarantine(
-                        &self.user_data_dir,
-                        id,
-                        &operation_id,
-                    )
-                };
-                let _ = self.with_runtime(|runtime| {
-                    runtime.state.delete_operation_journal(operation_id.clone())
-                });
-                restore?;
-                return Err(error);
-            }
-        };
-        if !deferred_cleanup {
-            self.discard_committed_role_delete(&operation_id);
-        }
-        Ok(value)
+        })
+        .inspect_err(|_| delete_role_delete_journals(self, [&operation_id]))
     }
 
-    /// The metadata commit already decided this deletion. A quarantine that
-    /// cannot be removed yet keeps its committed journal for the next startup.
-    fn discard_committed_role_delete(&self, operation_id: &str) {
-        if crate::role_browser_data::discard_quarantine(&self.user_data_dir, operation_id).is_ok() {
-            let _ = self.with_runtime(|runtime| {
-                runtime.state.delete_operation_journal(operation_id.to_owned())
-            });
-        }
+    /// Browser data stays in place while the deletion can be undone. The journal
+    /// commits with the deletion and owns the erasure from then on, so neither a
+    /// crash nor a Windows file lock can leave the data behind.
+    fn put_role_delete_journal(&self, role_id: &str) -> CoreResult<String> {
+        let operation_id = format!("role-delete-{}", uuid::Uuid::new_v4());
+        self.with_runtime(|runtime| {
+            runtime.state.put_operation_journal(OperationJournalRecord {
+                id: operation_id.clone(),
+                kind: crate::database::ROLE_DELETE_JOURNAL_KIND.to_owned(),
+                phase: "prepared".to_owned(),
+                payload: json!({ "roleId": role_id }),
+            })
+        })?;
+        Ok(operation_id)
     }
 
     fn delete_roles_saga_under_active_lease(&self, ids: Vec<String>) -> CoreResult<Value> {
@@ -262,74 +224,20 @@ impl AppCore {
             self.ensure_role_exists(id)?;
             self.macro_runtime.stop_role(id)?;
         }
-        (|| {
-            let mut journals = Vec::new();
-            for id in &ids {
-                let operation_id = format!("role-delete-{}", uuid::Uuid::new_v4());
-                let mut journal = OperationJournalRecord {
-                    id: operation_id.clone(),
-                    kind: "role_delete_v1".to_owned(),
-                    phase: "prepared".to_owned(),
-                    payload: json!({ "roleId": id }),
-                };
-                if let Err(error) = self
-                    .with_runtime(|runtime| runtime.state.put_operation_journal(journal.clone()))
-                {
-                    rollback_role_delete_journals(self, &journals);
-                    return Err(error);
-                }
-                let deferred_cleanup = match crate::role_browser_data::quarantine_for_delete(
-                    &self.user_data_dir,
-                    id,
-                    &operation_id,
-                ) {
-                    Ok(
-                        crate::role_browser_data::DeleteQuarantineOutcome::DeferredByWindowsLock,
-                    ) => true,
-                    Ok(crate::role_browser_data::DeleteQuarantineOutcome::Quarantined(_)) => {
-                        journal.phase = "quarantined".to_owned();
-                        if let Err(error) = self.with_runtime(|runtime| {
-                            runtime.state.put_operation_journal(journal.clone())
-                        }) {
-                            let current = vec![(id.clone(), journal.id.clone(), false)];
-                            rollback_role_delete_journals(self, &current);
-                            rollback_role_delete_journals(self, &journals);
-                            return Err(error);
-                        }
-                        false
-                    }
-                    Err(error) => {
-                        let _ = self.with_runtime(|runtime| {
-                            runtime.state.delete_operation_journal(operation_id)
-                        });
-                        rollback_role_delete_journals(self, &journals);
-                        return Err(error);
-                    }
-                };
-                journals.push((id.clone(), journal.id, deferred_cleanup));
-            }
-            let operation_ids = journals
-                .iter()
-                .map(|(role_id, operation_id, _)| (role_id.clone(), operation_id.clone()))
-                .collect();
-            let deletion = self.mutate_state(StateMutation::RolesDelete {
-                ids: ids.clone(),
-                operation_ids,
+        let mut operation_ids = std::collections::HashMap::new();
+        let result = ids
+            .iter()
+            .try_for_each(|id| {
+                operation_ids.insert(id.clone(), self.put_role_delete_journal(id)?);
+                Ok(())
+            })
+            .and_then(|()| {
+                self.mutate_state(StateMutation::RolesDelete {
+                    ids: ids.clone(),
+                    operation_ids: operation_ids.clone(),
+                })
             });
-            let value = match deletion {
-                Ok(value) => value,
-                Err(error) => {
-                    rollback_role_delete_journals(self, &journals);
-                    return Err(error);
-                }
-            };
-            for (_, operation_id, deferred_cleanup) in &journals {
-                if !*deferred_cleanup {
-                    self.discard_committed_role_delete(operation_id);
-                }
-            }
-            Ok(value)
-        })()
+        result.inspect_err(|_| delete_role_delete_journals(self, operation_ids.values()))
     }
 
     async fn clear_role_browser_data(self: &Arc<Self>, role_id: String) -> CoreResult<Value> {
@@ -815,6 +723,21 @@ impl AppCore {
                     shortcut_cycle_id,
                 })?;
             }
+            MacroOverlayRequestRecord::TimerStart { seconds } => {
+                self.play_companion.start_timer(role_id, seconds)?;
+            }
+            MacroOverlayRequestRecord::TimerClear { timer_id } => {
+                self.play_companion.clear_timer(role_id, &timer_id)?;
+            }
+            MacroOverlayRequestRecord::ToggleCell => {
+                let core = Arc::clone(self);
+                let role_id = role_id.to_owned();
+                tokio::task::spawn_blocking(move || {
+                    core.toggle_workspace_cell(WorkspaceCellContent::Role(&role_id))
+                })
+                .await
+                .map_err(|error| CoreError::Internal(error.to_string()))??;
+            }
         }
         self.overlay_view_model(role_id, language, start_summary)
     }
@@ -867,6 +790,9 @@ impl AppCore {
             resolved_theme,
             start_summary,
             statuses,
+            timers: self.play_companion.timers(role_id)?,
+            cell_enlarged: self.workspace_cell_enlarged(role_id)?,
+            has_extension_pages: self.role_has_extension_pages(role_id)?,
         })
     }
 }

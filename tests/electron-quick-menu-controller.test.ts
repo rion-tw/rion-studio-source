@@ -45,7 +45,8 @@ describe("Electron Quick Menu controller", () => {
         presentMainWindow: vi.fn(async () => undefined),
         requestQuit: vi.fn(async () => undefined),
         showGameWindow: vi.fn(async () => undefined),
-        stopAllRoles: vi.fn(async () => undefined)
+        stopAllMacros: vi.fn(async () => undefined),
+      stopAllRoles: vi.fn(async () => undefined)
       },
       apply: (entries, onAction) => {
         applied.push(entries);
@@ -85,6 +86,40 @@ describe("Electron Quick Menu controller", () => {
     expect(unsubscribe).toHaveBeenCalledOnce();
   });
 
+  it("offers Stop All Macros while one runs and ignores each round's progress", async () => {
+    let listener: (event: CoreEvent) => void = () => undefined;
+    let macroStatuses: CoreAppSnapshotRecord["macroStatuses"] = [];
+    const applied: Array<readonly ElectronQuickMenuEntry[]> = [];
+    const read = vi.fn(async () => ({ legal, snapshot: { ...snapshot, macroStatuses,
+      roleStatuses: [{ roleId: "role-one", state: "running" }] } as unknown as CoreAppSnapshotRecord }));
+    const controller = new ElectronQuickMenuController({
+      actions: {
+        launchRole: vi.fn(), launchWorkspace: vi.fn(), presentMainWindow: vi.fn(), requestQuit: vi.fn(),
+        showGameWindow: vi.fn(), stopAllMacros: vi.fn(), stopAllRoles: vi.fn()
+      },
+      apply: (entries) => { applied.push(entries); },
+      initialLanguage: "en", onError: vi.fn(), platform: "darwin",
+      state: { read, subscribe: (value) => { listener = value; return vi.fn(); } }
+    });
+    const offersStop = () => applied.at(-1)?.some((entry) => "id" in entry && entry.id === "stop-all-macros");
+    const publish = (state?: "running" | "failed") => {
+      macroStatuses = (state ? [{ macroId: "macro", roleId: "role-one", state }] : []) as unknown as typeof macroStatuses;
+      listener({ type: "macroStatuses", statuses: macroStatuses } as unknown as CoreEvent);
+    };
+    controller.start();
+    await vi.waitFor(() => expect(applied).toHaveLength(2));
+    expect(offersStop()).toBe(false);
+    publish("running");
+    await vi.waitFor(() => expect(offersStop()).toBe(true));
+    const reads = read.mock.calls.length;
+    publish("running");
+    publish("running");
+    expect(read).toHaveBeenCalledTimes(reads);
+    publish("failed");
+    await vi.waitFor(() => expect(offersStop()).toBe(false));
+    controller.dispose();
+  });
+
   it("routes every restored v8.4 action through the privileged action ports", async () => {
     let action: (id: string) => void = () => undefined;
     const actions = {
@@ -93,6 +128,7 @@ describe("Electron Quick Menu controller", () => {
       presentMainWindow: vi.fn(async () => undefined),
       requestQuit: vi.fn(async () => undefined),
       showGameWindow: vi.fn(async () => undefined),
+      stopAllMacros: vi.fn(async () => undefined),
       stopAllRoles: vi.fn(async () => undefined)
     };
     const controller = new ElectronQuickMenuController({
@@ -114,6 +150,7 @@ describe("Electron Quick Menu controller", () => {
       "launch-workspace:workspace-one",
       "show-display:window-live",
       "restore-window:window-saved",
+      "stop-all-macros",
       "stop-all",
       "quit-app"
     ]) action(id);
@@ -123,6 +160,7 @@ describe("Electron Quick Menu controller", () => {
       expect(actions.launchWorkspace).toHaveBeenCalledWith("workspace-one");
       expect(actions.showGameWindow).toHaveBeenNthCalledWith(1, "window-live");
       expect(actions.showGameWindow).toHaveBeenNthCalledWith(2, "window-saved");
+      expect(actions.stopAllMacros).toHaveBeenCalledOnce();
       expect(actions.stopAllRoles).toHaveBeenCalledOnce();
       expect(actions.requestQuit).toHaveBeenCalledOnce();
     });

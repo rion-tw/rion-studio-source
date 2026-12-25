@@ -11,8 +11,11 @@ invisible or exceed the chosen density; it never reduces what the game loads.
   (`enabled`, `level`, `dimBrightSkills`, `hideHitEffects`, `density`).
   Records written before a field existed deserialize to its default (disabled,
   density 100).
+- A Role may keep its own `RolePageSettingsRecord.effects`. It replaces the app-wide one for
+  that Role's pages; a Role without one follows Settings.
 - Electron main follows Core `stateChanged` events through one coalescing
-  `gameBrowserSettingsGet` lane and caches the page projection
+  `gameBrowserSettingsGet` lane, reads `roleGameEffectsList` only after a Role
+  change, and caches the page projection
   (`src/shared/gameEffects.ts`).
 - The role preload asks for that projection synchronously at document start.
   Shader source is rewritten only while the game compiles its shaders, so a page

@@ -4,6 +4,7 @@ import {
   type ElectronApplicationMenuPort,
   type ElectronApplicationMenuShortcut
 } from "./electronApplicationMenuCommands";
+import { createRuntimeTabPositionMenu } from "./runtimeTabIndexShortcut";
 
 export type MacosApplicationMenuPort = ElectronApplicationMenuPort;
 export type MacosApplicationMenuShortcut = ElectronApplicationMenuShortcut;
@@ -22,10 +23,12 @@ export function installMacosApplicationMenu(
   menu: MacosApplicationMenuPort,
   applicationName: string,
   executeShortcut: MacosApplicationMenuShortcut,
-  executeQuickAccess: MacosQuickAccessShortcut
+  executeQuickAccess: MacosQuickAccessShortcut,
+  activateTabAt: (position: number, focusedWindow?: BaseWindow) => void,
+  captureScreenshot: (focusedWindow?: BaseWindow) => void
 ): void {
   const commands = createElectronApplicationMenuCommands(
-    "darwin", applicationName, executeShortcut
+    "darwin", applicationName, executeShortcut, captureScreenshot
   );
   const applicationMenu = menu.buildFromTemplate([
     {
@@ -63,7 +66,10 @@ export function installMacosApplicationMenu(
         ...commands.view,
         // AppKit matches Command+Plus only with Shift held. The hidden item
         // keeps the unshifted Equal chord on the same focused-window callback.
-        { ...commands.view[1], accelerator: "Command+=", visible: false }
+        { ...commands.view[1], accelerator: "Command+=", visible: false },
+        { type: "separator" },
+        createRuntimeTabPositionMenu("darwin", activateTabAt),
+        commands.screenshot
       ]
     },
     { role: "windowMenu" }

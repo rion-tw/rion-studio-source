@@ -169,6 +169,8 @@ fn v23_initialization(
 
 fn v23_role_input(name: &str) -> crate::model::RoleCreateInputRecord {
     crate::model::RoleCreateInputRecord {
+        tags: None,
+        page_settings: None,
         game_id: "migration-game".to_owned(),
         name: name.to_owned(),
         launch_url: Some("https://example.test/play".to_owned()),

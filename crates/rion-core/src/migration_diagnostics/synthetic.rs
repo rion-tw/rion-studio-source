@@ -39,6 +39,8 @@ pub(super) fn prepare(output: &Path, fixture: Value) -> Result<Value> {
                     notes: None,
                     cover_image_data_url: None,
                     cover_image_dominant_color: None,
+                    page_settings: None,
+                    tags: None,
                 },
             })
             .map_err(|_| "FIXTURE_ROLE_FAILED")?;

@@ -276,6 +276,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.source_ref }}
+          fetch-depth: 0
 
       - name: Setup pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -303,7 +304,9 @@ jobs:
           VERSION: ${{ needs.validate.outputs.version }}
         run: |
           set -euo pipefail
+          node scripts/createUpdateNotes.mjs "${VERSION}" "${RUNNER_TEMP}/update-notes.txt"
           node scripts/createUpdaterManifest.mjs \
+            --notes-file "${RUNNER_TEMP}/update-notes.txt" \
             --version "${VERSION}" \
             --base-url "${UPDATER_BASE_URL}" \
             --mac-archive candidate/Rion.Studio-mac.app.tar.gz \

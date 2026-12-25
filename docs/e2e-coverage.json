@@ -85,8 +85,12 @@
         "chromium-app-crud-final-restart",
         "chromium-system-settings",
         "chromium-system-settings-restart",
+        "chromium-daily-tools-seed",
+        "chromium-daily-tools-restart",
         "chromium-graphics-settings-seed",
         "chromium-graphics-settings-restart",
+        "chromium-background-frame-rate-seed",
+        "chromium-background-frame-rate-restart",
         "chromium-quit-guard-seed",
         "chromium-quit-guard-restart",
         "chromium-role-session-isolation-seed",
@@ -137,7 +141,9 @@
         "e2e/desktop/specs/chromium-macro-cutover.e2e.ts",
         "e2e/desktop/specs/chromium-app-crud.e2e.ts",
         "e2e/desktop/specs/chromium-system-settings.e2e.ts",
+        "e2e/desktop/specs/chromium-daily-tools.e2e.ts",
         "e2e/desktop/specs/chromium-graphics-settings.e2e.ts",
+        "e2e/desktop/specs/chromium-background-frame-rate.e2e.ts",
         "e2e/desktop/specs/chromium-quit-guard.e2e.ts",
         "e2e/desktop/specs/chromium-role-session-isolation.e2e.ts",
         "e2e/desktop/specs/chromium-role-session-reset.e2e.ts",
@@ -200,8 +206,12 @@
         "chromium-app-crud-final-restart",
         "chromium-system-settings",
         "chromium-system-settings-restart",
+        "chromium-daily-tools-seed",
+        "chromium-daily-tools-restart",
         "chromium-graphics-settings-seed",
         "chromium-graphics-settings-restart",
+        "chromium-background-frame-rate-seed",
+        "chromium-background-frame-rate-restart",
         "chromium-quit-guard-seed",
         "chromium-quit-guard-restart",
         "chromium-windows-session-end",
@@ -253,7 +263,9 @@
         "e2e/desktop/specs/chromium-macro-cutover.e2e.ts",
         "e2e/desktop/specs/chromium-app-crud.e2e.ts",
         "e2e/desktop/specs/chromium-system-settings.e2e.ts",
+        "e2e/desktop/specs/chromium-daily-tools.e2e.ts",
         "e2e/desktop/specs/chromium-graphics-settings.e2e.ts",
+        "e2e/desktop/specs/chromium-background-frame-rate.e2e.ts",
         "e2e/desktop/specs/chromium-quit-guard.e2e.ts",
         "e2e/desktop/specs/chromium-windows-session-end.e2e.ts",
         "e2e/desktop/specs/chromium-role-session-isolation.e2e.ts",
@@ -2467,10 +2479,11 @@
       "kind": "ui",
       "risk": "native",
       "outcomes": [
+        "success",
         "failure",
         "restart"
       ],
-      "description": "From the visible remote global-Web page inside the retained AppKit host, request geolocation and an attachment download. The exact persistent Chromium Session journal must bind the fixture origin and geolocation permission to callback=false, bind will-download to defaultPrevented=true, and the fixture must observe cancellation of the held attachment transport. Capabilities intentionally remain permissions=degraded and downloads=disabled, matching the stable v22 deny-policy semantics; this journey makes no file-upload parity claim. The HTTPS local-only DRM fixture additionally requests com.widevine.alpha through a visible trusted click and records EME completion separately from policy-version-2 permission decisions. Any observed DRM decision must allow the exact HTTPS origins; absence of a callback is accepted with NotSupportedError or granted temporary key-system access and is neither a permission decision nor playback evidence. Origin rejection and session isolation are covered by platform-explicit permission unit tests. Exercise visible same-document Back/Forward then Home, supersede a held main-frame response with Home, recover from a real network failure inside the Web slot without shell errors or stopping Roles, and verify the localized DRM limitation notice. DRM permission evidence does not prove CDM availability or streaming playback. The security-policy seed also repeats recovery in a native fullscreen workspace with two live Roles and one Web slot. Opt-in RION_STUDIO_E2E_DRM_DIAGNOSTIC runs a visible HTTPS capability matrix in the actual Web slot with two live Roles before and after restart, recording sanitized runtime versions, switch names, distribution component filenames, exact Session ownership, permission decisions, public Widevine manifest reachability. Capability and network results never count as encrypted or Netflix playback acceptance. Verify the address-field loading and failure indicators, busy semantics, unchanged Reload action during loading, explicit reload after failure, and Home recovery."
+      "description": "From the visible remote global-Web page inside the retained AppKit host, request geolocation and attachment downloads. The exact persistent Chromium Session journal must bind the fixture origin and geolocation permission to callback=false, bind a download the page starts by itself to defaultPrevented=true with cancellation of its held attachment transport, and let a clicked download reach a complete saved file. The E2E build supplies the save path, because WebDriver cannot reach the operating system save dialog. Capabilities intentionally remain permissions=degraded and downloads=disabled, matching the stable v22 deny-policy semantics; this journey makes no file-upload parity claim. The HTTPS local-only DRM fixture additionally requests com.widevine.alpha through a visible trusted click and records EME completion separately from policy-version-2 permission decisions. Any observed DRM decision must allow the exact HTTPS origins; absence of a callback is accepted with NotSupportedError or granted temporary key-system access and is neither a permission decision nor playback evidence. Origin rejection and session isolation are covered by platform-explicit permission unit tests. Exercise visible same-document Back/Forward then Home, supersede a held main-frame response with Home, recover from a real network failure inside the Web slot without shell errors or stopping Roles, and verify the localized DRM limitation notice. DRM permission evidence does not prove CDM availability or streaming playback. The security-policy seed also repeats recovery in a native fullscreen workspace with two live Roles and one Web slot. Opt-in RION_STUDIO_E2E_DRM_DIAGNOSTIC runs a visible HTTPS capability matrix in the actual Web slot with two live Roles before and after restart, recording sanitized runtime versions, switch names, distribution component filenames, exact Session ownership, permission decisions, public Widevine manifest reachability. Capability and network results never count as encrypted or Netflix playback acceptance. Verify the address-field loading and failure indicators, busy semantics, unchanged Reload action during loading, explicit reload after failure, and Home recovery."
     },
     {
       "id": "CHROMIUM-MACOS-APPKIT-WORKSPACE-WEB-FILE-UPLOAD-028",
@@ -2640,10 +2653,11 @@
       "kind": "ui",
       "risk": "native",
       "outcomes": [
+        "success",
         "failure",
         "restart"
       ],
-      "description": "From the same visible remote global-Web page in the bundled Windows Chromium host, request geolocation and an attachment download. The exact persistent Chromium Session journal must bind the fixture origin and geolocation permission to callback=false, bind will-download to defaultPrevented=true, and the fixture must observe cancellation of the held attachment transport. Capabilities intentionally remain permissions=degraded and downloads=disabled, matching the stable v22 deny-policy semantics; this journey makes no file-upload parity claim and Windows retains an independent CI verdict. The HTTPS local-only DRM fixture additionally requests com.widevine.alpha through a visible trusted click and records EME completion separately from policy-version-2 permission decisions. Any observed DRM decision must allow the exact HTTPS origins; absence of a callback is accepted with NotSupportedError or granted temporary key-system access and is neither a permission decision nor playback evidence. Origin rejection and session isolation are covered by platform-explicit permission unit tests. Exercise visible same-document Back/Forward then Home, supersede a held main-frame response with Home, recover from a real network failure inside the Web slot without shell errors or stopping Roles, and verify the localized DRM limitation notice. DRM permission evidence does not prove CDM availability or streaming playback. The security-policy seed also repeats recovery in a native fullscreen workspace with two live Roles and one Web slot. Opt-in RION_STUDIO_E2E_DRM_DIAGNOSTIC runs a visible HTTPS capability matrix in the actual Web slot with two live Roles before and after restart, recording sanitized runtime versions, switch names, distribution component filenames, exact Session ownership, permission decisions, public Widevine manifest reachability. Capability and network results never count as encrypted or Netflix playback acceptance. Verify the address-field loading and failure indicators, busy semantics, unchanged Reload action during loading, explicit reload after failure, and Home recovery."
+      "description": "From the same visible remote global-Web page in the bundled Windows Chromium host, request geolocation and attachment downloads. The exact persistent Chromium Session journal must bind the fixture origin and geolocation permission to callback=false, bind a download the page starts by itself to defaultPrevented=true with cancellation of its held attachment transport, and let a clicked download reach a complete saved file. The E2E build supplies the save path, because WebDriver cannot reach the operating system save dialog. Capabilities intentionally remain permissions=degraded and downloads=disabled, matching the stable v22 deny-policy semantics; this journey makes no file-upload parity claim and Windows retains an independent CI verdict. The HTTPS local-only DRM fixture additionally requests com.widevine.alpha through a visible trusted click and records EME completion separately from policy-version-2 permission decisions. Any observed DRM decision must allow the exact HTTPS origins; absence of a callback is accepted with NotSupportedError or granted temporary key-system access and is neither a permission decision nor playback evidence. Origin rejection and session isolation are covered by platform-explicit permission unit tests. Exercise visible same-document Back/Forward then Home, supersede a held main-frame response with Home, recover from a real network failure inside the Web slot without shell errors or stopping Roles, and verify the localized DRM limitation notice. DRM permission evidence does not prove CDM availability or streaming playback. The security-policy seed also repeats recovery in a native fullscreen workspace with two live Roles and one Web slot. Opt-in RION_STUDIO_E2E_DRM_DIAGNOSTIC runs a visible HTTPS capability matrix in the actual Web slot with two live Roles before and after restart, recording sanitized runtime versions, switch names, distribution component filenames, exact Session ownership, permission decisions, public Widevine manifest reachability. Capability and network results never count as encrypted or Netflix playback acceptance. Verify the address-field loading and failure indicators, busy semantics, unchanged Reload action during loading, explicit reload after failure, and Home recovery."
     },
     {
       "id": "CHROMIUM-WINDOWS-WORKSPACE-WEB-FILE-UPLOAD-028",
@@ -3511,6 +3525,236 @@
       "description": "Use an isolated Chrome-format fixture, cancel visible consent and final confirmation without a Role mutation, select the source through the native folder chooser, confirm import and exact origin-filtered counts, then visibly launch the imported Role before and after restart with the same cookie and LocalStorage markers and unchanged source bytes. macOS retains the AppKit host; Windows has its own verdict."
     },
     {
+      "id": "CHROMIUM-MACOS-APPKIT-ROLE-ORGANIZATION-096",
+      "coverageGroup": "chromium-v23-role-organization",
+      "feature": "roles",
+      "priority": "P1",
+      "status": "automated",
+      "profile": "chromium-macos-appkit-smoke",
+      "phases": [
+        "chromium-daily-tools-seed",
+        "chromium-daily-tools-restart"
+      ],
+      "spec": "e2e/desktop/specs/chromium-daily-tools.e2e.ts",
+      "platforms": [
+        "macos"
+      ],
+      "kind": "ui",
+      "risk": "persistence",
+      "outcomes": [
+        "success",
+        "restart"
+      ],
+      "description": "Through the visible Role editor and list, add notes and a tag, narrow the list to that tag, open and then stop two selected Roles, reopen a stopped Role, and undo a Role deletion from its notice. The undone Role keeps its exact identity and opens again in the same process; notes and tags survive a fresh process. Core tests cover its retained sign-in and the later erasure."
+    },
+    {
+      "id": "CHROMIUM-MACOS-APPKIT-MACRO-LIMIT-HISTORY-SHARE-097",
+      "coverageGroup": "chromium-v23-macro-limit-history-share",
+      "feature": "macros",
+      "priority": "P1",
+      "status": "automated",
+      "profile": "chromium-macos-appkit-smoke",
+      "phases": [
+        "chromium-daily-tools-seed",
+        "chromium-daily-tools-restart"
+      ],
+      "spec": "e2e/desktop/specs/chromium-daily-tools.e2e.ts",
+      "platforms": [
+        "macos"
+      ],
+      "kind": "ui",
+      "risk": "standard",
+      "outcomes": [
+        "success",
+        "restart"
+      ],
+      "description": "Start a new Macro from a visible template, limit it to two runs, start it on a running Role, and require the Core scheduler to finish it without a stop action and record a completed two-run entry in the visible run history. Copy its share code and import it as a second Macro with the same steps and no Roles. The limit survives a fresh process. Scroll, drag, side-button, skipped-step and running-time semantics are covered by Core and dispatch tests."
+    },
+    {
+      "id": "CHROMIUM-MACOS-APPKIT-WORKSPACE-CELL-TOOLS-098",
+      "coverageGroup": "chromium-v23-workspace-cell-tools",
+      "feature": "workspaces",
+      "priority": "P1",
+      "status": "automated",
+      "profile": "chromium-macos-appkit-smoke",
+      "phases": [
+        "chromium-daily-tools-seed",
+        "chromium-daily-tools-restart"
+      ],
+      "spec": "e2e/desktop/specs/chromium-daily-tools.e2e.ts",
+      "platforms": [
+        "macos"
+      ],
+      "kind": "ui",
+      "risk": "standard",
+      "outcomes": [
+        "success",
+        "restart"
+      ],
+      "description": "In a Website + Role Workspace, open the person's own website from the start page, find text in the page, and enlarge then restore the Website cell from its toolbar. Native bounds must grow and return exactly while the saved layout never changes. The seed adds the website through visible Settings; the restart proves it is still listed."
+    },
+    {
+      "id": "CHROMIUM-MACOS-APPKIT-DATA-BACKUP-099",
+      "coverageGroup": "chromium-v23-data-backup",
+      "feature": "settings",
+      "priority": "P1",
+      "status": "automated",
+      "profile": "chromium-macos-appkit-smoke",
+      "phases": [
+        "chromium-daily-tools-seed",
+        "chromium-daily-tools-restart"
+      ],
+      "spec": "e2e/desktop/specs/chromium-daily-tools.e2e.ts",
+      "platforms": [
+        "macos"
+      ],
+      "kind": "ui",
+      "risk": "persistence",
+      "outcomes": [
+        "success",
+        "restart"
+      ],
+      "description": "Create a backup from Settings, delete a Macro, and bring it back through the visible restore preview. A safety copy made before the restore must be listed, and after a fresh process both the startup and the manual backups are listed. Retention and pruning boundaries are covered by Core catalog tests."
+    },
+    {
+      "id": "CHROMIUM-MACOS-APPKIT-DESKTOP-PREFERENCES-100",
+      "coverageGroup": "chromium-v23-desktop-preferences",
+      "feature": "settings",
+      "priority": "P1",
+      "status": "automated",
+      "profile": "chromium-macos-appkit-smoke",
+      "phases": [
+        "chromium-daily-tools-seed",
+        "chromium-daily-tools-restart"
+      ],
+      "spec": "e2e/desktop/specs/chromium-daily-tools.e2e.ts",
+      "platforms": [
+        "macos"
+      ],
+      "kind": "ui",
+      "risk": "persistence",
+      "outcomes": [
+        "success",
+        "restart"
+      ],
+      "description": "Set the break reminder, automatic extension updates and a personal website through visible Settings, then read the same values after a fresh process. The journey never registers a login item, a system-wide shortcut or a system notification on the test computer; those adapters are covered with explicit macOS and Windows platforms by focused unit tests."
+    },
+    {
+      "id": "CHROMIUM-WINDOWS-ROLE-ORGANIZATION-096",
+      "coverageGroup": "chromium-v23-role-organization",
+      "feature": "roles",
+      "priority": "P1",
+      "status": "automated",
+      "profile": "chromium-windows-smoke",
+      "phases": [
+        "chromium-daily-tools-seed",
+        "chromium-daily-tools-restart"
+      ],
+      "spec": "e2e/desktop/specs/chromium-daily-tools.e2e.ts",
+      "platforms": [
+        "windows"
+      ],
+      "kind": "ui",
+      "risk": "persistence",
+      "outcomes": [
+        "success",
+        "restart"
+      ],
+      "description": "Through the visible Role editor and list, add notes and a tag, narrow the list to that tag, open and then stop two selected Roles, reopen a stopped Role, and undo a Role deletion from its notice. The undone Role keeps its exact identity and opens again in the same process; notes and tags survive a fresh process. Core tests cover its retained sign-in and the later erasure."
+    },
+    {
+      "id": "CHROMIUM-WINDOWS-MACRO-LIMIT-HISTORY-SHARE-097",
+      "coverageGroup": "chromium-v23-macro-limit-history-share",
+      "feature": "macros",
+      "priority": "P1",
+      "status": "automated",
+      "profile": "chromium-windows-smoke",
+      "phases": [
+        "chromium-daily-tools-seed",
+        "chromium-daily-tools-restart"
+      ],
+      "spec": "e2e/desktop/specs/chromium-daily-tools.e2e.ts",
+      "platforms": [
+        "windows"
+      ],
+      "kind": "ui",
+      "risk": "standard",
+      "outcomes": [
+        "success",
+        "restart"
+      ],
+      "description": "Start a new Macro from a visible template, limit it to two runs, start it on a running Role, and require the Core scheduler to finish it without a stop action and record a completed two-run entry in the visible run history. Copy its share code and import it as a second Macro with the same steps and no Roles. The limit survives a fresh process. Scroll, drag, side-button, skipped-step and running-time semantics are covered by Core and dispatch tests."
+    },
+    {
+      "id": "CHROMIUM-WINDOWS-WORKSPACE-CELL-TOOLS-098",
+      "coverageGroup": "chromium-v23-workspace-cell-tools",
+      "feature": "workspaces",
+      "priority": "P1",
+      "status": "automated",
+      "profile": "chromium-windows-smoke",
+      "phases": [
+        "chromium-daily-tools-seed",
+        "chromium-daily-tools-restart"
+      ],
+      "spec": "e2e/desktop/specs/chromium-daily-tools.e2e.ts",
+      "platforms": [
+        "windows"
+      ],
+      "kind": "ui",
+      "risk": "standard",
+      "outcomes": [
+        "success",
+        "restart"
+      ],
+      "description": "In a Website + Role Workspace, open the person's own website from the start page, find text in the page, and enlarge then restore the Website cell from its toolbar. Native bounds must grow and return exactly while the saved layout never changes. The seed adds the website through visible Settings; the restart proves it is still listed."
+    },
+    {
+      "id": "CHROMIUM-WINDOWS-DATA-BACKUP-099",
+      "coverageGroup": "chromium-v23-data-backup",
+      "feature": "settings",
+      "priority": "P1",
+      "status": "automated",
+      "profile": "chromium-windows-smoke",
+      "phases": [
+        "chromium-daily-tools-seed",
+        "chromium-daily-tools-restart"
+      ],
+      "spec": "e2e/desktop/specs/chromium-daily-tools.e2e.ts",
+      "platforms": [
+        "windows"
+      ],
+      "kind": "ui",
+      "risk": "persistence",
+      "outcomes": [
+        "success",
+        "restart"
+      ],
+      "description": "Create a backup from Settings, delete a Macro, and bring it back through the visible restore preview. A safety copy made before the restore must be listed, and after a fresh process both the startup and the manual backups are listed. Retention and pruning boundaries are covered by Core catalog tests."
+    },
+    {
+      "id": "CHROMIUM-WINDOWS-DESKTOP-PREFERENCES-100",
+      "coverageGroup": "chromium-v23-desktop-preferences",
+      "feature": "settings",
+      "priority": "P1",
+      "status": "automated",
+      "profile": "chromium-windows-smoke",
+      "phases": [
+        "chromium-daily-tools-seed",
+        "chromium-daily-tools-restart"
+      ],
+      "spec": "e2e/desktop/specs/chromium-daily-tools.e2e.ts",
+      "platforms": [
+        "windows"
+      ],
+      "kind": "ui",
+      "risk": "persistence",
+      "outcomes": [
+        "success",
+        "restart"
+      ],
+      "description": "Set the break reminder, automatic extension updates and a personal website through visible Settings, then read the same values after a fresh process. The journey never registers a login item, a system-wide shortcut or a system notification on the test computer; those adapters are covered with explicit macOS and Windows platforms by focused unit tests."
+    },
+    {
       "id": "CHROMIUM-MACOS-APPKIT-GRAPHICS-SETTINGS-001",
       "coverageGroup": "chromium-v23-graphics-settings",
       "feature": "settings",
@@ -3868,6 +4112,96 @@
         "restart"
       ],
       "description": "Opt-in ECS prototype profile. A visible action in the exact persistent global-Web slot waits for the authoritative CDM completion, requests temporary Widevine MediaKeys, then plays the public Shaka Angel One encrypted sample. Require a license response, Widevine MediaKeys, active audio track, rendered frames and at least ten seconds of advancing frame media time with two live Roles and unchanged native shell errors, before and after restart. Missing prerequisites fail this profile. Sanitized evidence never includes license bodies, credentials or profiles. The same UAT license response must report a software-verified VMP status; the parser emits only its allowlisted platform status. Public UAT playback is not Netflix playback or production VMP certification. Ordinary smoke profiles keep their offline permission and navigation assertions."
+    },
+    {
+      "id": "CHROMIUM-MACOS-APPKIT-EXTENSION-PAGES-101",
+      "coverageGroup": "chromium-v23-extension-pages",
+      "feature": "extensions",
+      "priority": "P1",
+      "status": "automated",
+      "profile": "chromium-macos-appkit-smoke",
+      "phases": [
+        "chromium-extensions-seed"
+      ],
+      "spec": "e2e/desktop/specs/chromium-extensions.e2e.ts",
+      "platforms": [
+        "macos"
+      ],
+      "kind": "ui",
+      "risk": "native",
+      "outcomes": [
+        "success",
+        "cancel"
+      ],
+      "description": "Install AdBlock through the visible store confirmation, start a Role through visible UI, then open its popup and its options page from the Extensions editor and the options page again from the menu inside the game page after dismissing that native menu once with Escape. Each page is that extension's own drawn document in its own window: the popup sizes itself within Chrome's limits and closes with Escape, and a page window closes with the platform's close shortcut. Focused tests cover closing on lost focus, refused page requests from a service worker, and pages of a Role that stops."
+    },
+    {
+      "id": "CHROMIUM-MACOS-APPKIT-BACKGROUND-FRAME-RATE-102",
+      "coverageGroup": "chromium-v23-background-frame-rate",
+      "feature": "settings",
+      "priority": "P1",
+      "status": "automated",
+      "profile": "chromium-macos-appkit-smoke",
+      "phases": [
+        "chromium-background-frame-rate-seed",
+        "chromium-background-frame-rate-restart"
+      ],
+      "spec": "e2e/desktop/specs/chromium-background-frame-rate.e2e.ts",
+      "platforms": [
+        "macos"
+      ],
+      "kind": "ui",
+      "risk": "native",
+      "outcomes": [
+        "success",
+        "restart"
+      ],
+      "description": "With two Roles visible in one Workspace, choose 10 frames per second for unfocused pages in Settings, then play one Role and the other through native clicks on their canvases. The page with keyboard focus keeps the display's rate while the other draws about 10 frames per second, and a Role set to always draw at full speed in its editor is not slowed. Both choices apply to the pages a fresh process opens, and choosing full speed again reaches a page that is already slowed. The rates are counted in the pages over the same period. Focused tests cover running macros, page reloads, and saved settings."
+    },
+    {
+      "id": "CHROMIUM-WINDOWS-EXTENSION-PAGES-101",
+      "coverageGroup": "chromium-v23-extension-pages",
+      "feature": "extensions",
+      "priority": "P1",
+      "status": "automated",
+      "profile": "chromium-windows-smoke",
+      "phases": [
+        "chromium-extensions-seed"
+      ],
+      "spec": "e2e/desktop/specs/chromium-extensions.e2e.ts",
+      "platforms": [
+        "windows"
+      ],
+      "kind": "ui",
+      "risk": "native",
+      "outcomes": [
+        "success",
+        "cancel"
+      ],
+      "description": "Install AdBlock through the visible store confirmation, start a Role through visible UI, then open its popup and its options page from the Extensions editor and the options page again from the menu inside the game page after dismissing that native menu once with Escape. Each page is that extension's own drawn document in its own window: the popup sizes itself within Chrome's limits and closes with Escape, and a page window closes with the platform's close shortcut. Focused tests cover closing on lost focus, refused page requests from a service worker, and pages of a Role that stops."
+    },
+    {
+      "id": "CHROMIUM-WINDOWS-BACKGROUND-FRAME-RATE-102",
+      "coverageGroup": "chromium-v23-background-frame-rate",
+      "feature": "settings",
+      "priority": "P1",
+      "status": "automated",
+      "profile": "chromium-windows-smoke",
+      "phases": [
+        "chromium-background-frame-rate-seed",
+        "chromium-background-frame-rate-restart"
+      ],
+      "spec": "e2e/desktop/specs/chromium-background-frame-rate.e2e.ts",
+      "platforms": [
+        "windows"
+      ],
+      "kind": "ui",
+      "risk": "native",
+      "outcomes": [
+        "success",
+        "restart"
+      ],
+      "description": "With two Roles visible in one Workspace, choose 10 frames per second for unfocused pages in Settings, then play one Role and the other through native clicks on their canvases. The page with keyboard focus keeps the display's rate while the other draws about 10 frames per second, and a Role set to always draw at full speed in its editor is not slowed. Both choices apply to the pages a fresh process opens, and choosing full speed again reaches a page that is already slowed. The rates are counted in the pages over the same period. Focused tests cover running macros, page reloads, and saved settings."
     }
   ],
   "retiredCompatibility": {

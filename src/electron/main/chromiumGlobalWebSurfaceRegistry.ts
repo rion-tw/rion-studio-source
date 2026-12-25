@@ -725,6 +725,11 @@ export class ChromiumGlobalWebSurfaceRegistry {
     return this.#observeNavigation(record, () => contents.navigationHistory.goBack());
   }
 
+  /** The exact live page, for its paired local shell. */
+  pageContents(surfaceId: string, generation: number): ChromiumRoleSurfaceWebContentsPort {
+    return this.#projectableRecord(surfaceId, generation).contents;
+  }
+
   goForward(
     surfaceId: string,
     generation: number

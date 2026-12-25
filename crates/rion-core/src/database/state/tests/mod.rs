@@ -18,3 +18,4 @@ include!("behavior_15_dangling_game_window_source_migration.rs");
 include!("behavior_16_saved_workspace_tabs_follow_current_workspace.rs");
 include!("behavior_17_mutations_rewrite_only_affected_rows.rs");
 include!("behavior_18_snapshot_replacement_preserves_window_memory.rs");
+include!("behavior_19_deletion_undo_conflicts.rs");

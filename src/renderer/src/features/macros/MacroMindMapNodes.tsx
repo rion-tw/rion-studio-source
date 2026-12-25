@@ -6,6 +6,8 @@ import {
   GitBranch,
   Keyboard,
   MousePointer2,
+  Mouse,
+  Move,
   Settings2,
   Workflow
 } from "lucide-react";
@@ -128,8 +130,10 @@ export const MacroSettingsNode = memo(function MacroSettingsNode({ data, selecte
 const stepIconByType = {
   click: MousePointer2,
   delay: Clock3,
+  drag: Move,
   key: Keyboard,
-  macro: GitBranch
+  macro: GitBranch,
+  scroll: Mouse
 } as const;
 
 export const MacroStepNode = memo(function MacroStepNode({ data, selected }: MindMapNodeProps): JSX.Element {

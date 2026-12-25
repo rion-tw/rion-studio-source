@@ -53,6 +53,8 @@ fn build_import_plan(
                 updated.name = role.name.clone();
                 updated.launch_url = role.launch_url.clone();
                 updated.notes = role.notes.clone();
+                updated.tags = role.tags.clone();
+                updated.page_settings = role.page_settings.clone();
                 updated.cover_image_data_url = role.cover_image_data_url.clone();
                 updated.cover_image_dominant_color = role
                     .cover_image_data_url
@@ -67,6 +69,8 @@ fn build_import_plan(
                 }
             } else {
                 let created = StateRoleRecord {
+                    tags: role.tags.clone(),
+                    page_settings: role.page_settings.clone(),
                     id: Uuid::new_v4().to_string(),
                     game_id,
                     name: role.name.clone(),
@@ -638,6 +642,7 @@ fn build_import_plan(
                 .map(|step| remap_macro_step(step, &macro_id_map))
                 .collect::<CoreResult<Vec<_>>>()?;
             let merged = StateMacroRecord {
+                tags: item.macro_record.tags.clone(),
                 execution_mode: item.macro_record.execution_mode,
                 id: item.destination_id,
                 enabled: item.macro_record.enabled,

@@ -84,12 +84,24 @@ pub(crate) fn download(id: &str, cancelled: &AtomicBool) -> Result<Vec<u8>> {
     if cancelled.load(Ordering::Acquire) {
         return Err(ExtensionPackageError::Cancelled);
     }
+    let mut response = store_request("redirect", &format!("id={id}&installsource=ondemand&uc"))?;
+    if cancelled.load(Ordering::Acquire) {
+        return Err(ExtensionPackageError::Cancelled);
+    }
+    let content_length = response.content_length();
+    read_download(&mut response, content_length, cancelled, MAX_PACKAGE)
+}
+
+pub(super) fn store_request(
+    response: &str,
+    extension: &str,
+) -> Result<reqwest::blocking::Response> {
     let mut url = url::Url::parse("https://clients2.google.com/service/update2/crx").unwrap();
     url.query_pairs_mut()
-        .append_pair("response", "redirect")
+        .append_pair("response", response)
         .append_pair("prodversion", "150.0.7871.224")
         .append_pair("acceptformat", "crx3")
-        .append_pair("x", &format!("id={id}&installsource=ondemand&uc"));
+        .append_pair("x", extension);
     // DeadlineBound: an unknown external HTTP acknowledgement is failure, never installation success.
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(10))
@@ -109,18 +121,15 @@ pub(crate) fn download(id: &str, cancelled: &AtomicBool) -> Result<Vec<u8>> {
         }))
         .build()
         .map_err(|_| ExtensionPackageError::StoreUnavailable)?;
-    let mut response = client
+    let response = client
         .get(url)
         .send()
         .map_err(|_| ExtensionPackageError::StoreUnavailable)?;
-    if cancelled.load(Ordering::Acquire) {
-        return Err(ExtensionPackageError::Cancelled);
+    if response.status() == reqwest::StatusCode::OK {
+        Ok(response)
+    } else {
+        Err(ExtensionPackageError::StoreUnavailable)
     }
-    if response.status() != reqwest::StatusCode::OK {
-        return Err(ExtensionPackageError::StoreUnavailable);
-    }
-    let content_length = response.content_length();
-    read_download(&mut response, content_length, cancelled, MAX_PACKAGE)
 }
 
 pub(super) fn read_download(
@@ -314,6 +323,14 @@ fn unpack_verified(
         .collect();
     let metadata = installed_metadata_from_manifest(&manifest, destination)?;
     Ok((manifest, digest, metadata))
+}
+
+pub(super) fn manifest_pages(manifest: &serde_json::Value) -> crate::model::ExtensionPagesRecord {
+    let page = |value: &serde_json::Value| value.as_str().is_some_and(|page| !page.is_empty());
+    crate::model::ExtensionPagesRecord {
+        action: manifest["action"].is_object(),
+        options: page(&manifest["options_ui"]["page"]) || page(&manifest["options_page"]),
+    }
 }
 
 pub(super) fn installed_metadata(directory: &Path) -> Result<PackageDisplayMetadata> {

@@ -17,6 +17,7 @@ import { findMacroIdsDependingOn } from "../../../../shared/macroDependencies";
 import { MACRO_DELAY_MAX_MS } from "../../../../shared/macroSettings";
 import type { MacroFormState } from "../../app/types";
 import type { TranslationKey, Translator } from "../../i18n";
+import { readMacroStepPosition } from "./macroStepPosition";
 
 export const MACRO_INTERVAL_PRESETS = [0, 250, 500, 1000, 2000, 5000, 10000] as const;
 export const MACRO_INTERVAL_CUSTOM_VALUE = "custom";
@@ -60,6 +61,20 @@ export function formatMacroIntervalPreset(value: number, t: Translator): string 
   const displayValue = value < 1000 ? value : value / 1000;
 
   return t(translationKey).replace("{value}", String(displayValue));
+}
+
+/** Elapsed wall time as hours, minutes and seconds, without empty units. */
+export function formatMacroRunDuration(durationMs: number, t: Translator): string {
+  const seconds = Math.max(0, Math.round(durationMs / 1_000));
+  const parts = [
+    [Math.floor(seconds / 3_600), "macroRuns.duration.hours"],
+    [Math.floor(seconds / 60) % 60, "macroRuns.duration.minutes"],
+    [seconds % 60, "macroRuns.duration.seconds"]
+  ] as const;
+  const used = parts.filter(([value]) => value > 0);
+  return (used.length > 0 ? used : parts.slice(-1))
+    .map(([value, key]) => t(key).replace("{value}", String(value)))
+    .join(" ");
 }
 
 export const commonMacroKeyCodes = [
@@ -205,8 +220,10 @@ const codeLabels: Record<string, string> = {
 const macroStepLabelKeys: Record<MacroStep["type"], TranslationKey> = {
   click: "macro.step.click",
   delay: "macro.step.delay",
+  drag: "macro.step.drag",
   key: "macro.step.key",
-  macro: "macro.step.macro"
+  macro: "macro.step.macro",
+  scroll: "macro.step.scroll"
 };
 
 function createEmptyMacroFormName(macros: Macro[], t: Translator): string {
@@ -246,7 +263,8 @@ export function createEmptyMacroForm(
     roleIds: requestedRoleIds?.length ? roleIds : [],
     shortcutSourceScope: { type: requestedRoleIds?.length ? "all_execution_roles" : "all_roles" },
     repeat: { type: "once" },
-    steps: []
+    steps: [],
+    tags: []
   };
 }
 
@@ -264,7 +282,8 @@ export function createMacroFormState(macro: Macro): MacroFormState {
       ...step,
       ...(step.type === "key" && step.modifiers ? { modifiers: [...step.modifiers] } : {})
     })),
-    trigger: macro.trigger ? { ...macro.trigger } : undefined
+    trigger: macro.trigger ? { ...macro.trigger } : undefined,
+    tags: [...macro.tags ?? []]
   };
 }
 
@@ -340,6 +359,17 @@ export function formatMacroModifierLabel(
   }
 }
 
+export function formatMacroTriggerButton(
+  button: Extract<MacroTrigger, { button: string }>["button"],
+  t: Translator
+): string {
+  switch (button) {
+    case "middle": return t("macroForm.mouseButton.middle");
+    case "back": return t("macroForm.mouseButton.back");
+    case "forward": return t("macroForm.mouseButton.forward");
+  }
+}
+
 export function formatMacroShortcut(trigger: MacroTrigger | undefined, t: Translator): string {
   if (!trigger) {
     return t("macros.noShortcut");
@@ -352,7 +382,7 @@ export function formatMacroShortcut(trigger: MacroTrigger | undefined, t: Transl
     trigger.alt ? formatMacroModifierLabel("alt", t, platform) : undefined,
     trigger.shift ? formatMacroModifierLabel("shift", t, platform) : undefined,
     trigger.meta ? formatMacroModifierLabel("meta", t, platform) : undefined,
-    "button" in trigger ? t("macroForm.mouseButton.middle") : formatMacroCode(trigger.code)
+    "button" in trigger ? formatMacroTriggerButton(trigger.button, t) : formatMacroCode(trigger.code)
   ].filter((part): part is string => Boolean(part));
 
   return parts.join("+");
@@ -369,9 +399,25 @@ export function formatMacroRepeat(repeat: MacroRepeat, t: Translator): string {
     return t("macros.repeat.once");
   }
 
-  return repeat.intervalMs === 0
+  const parts = [repeat.intervalMs === 0
     ? t("macros.repeat.loopImmediate")
-    : t("macros.repeat.loop").replace("{ms}", String(repeat.intervalMs));
+    : t("macros.repeat.loop").replace("{ms}", String(repeat.intervalMs))];
+  if (repeat.maxIterations !== undefined) {
+    parts.push(t("macros.repeat.maxIterations").replace("{count}", String(repeat.maxIterations)));
+  }
+  if (repeat.maxDurationMs !== undefined) {
+    parts.push(t("macros.repeat.maxDuration").replace(
+      "{duration}",
+      formatMacroLimitDuration(repeat.maxDurationMs, t)
+    ));
+  }
+  return parts.join(" · ");
+}
+
+function formatMacroLimitDuration(durationMs: number, t: Translator): string {
+  return durationMs % 60_000 === 0
+    ? t("macroForm.minutesValue").replace("{value}", String(durationMs / 60_000))
+    : t("macroForm.intervalSeconds").replace("{value}", String(durationMs / 1_000));
 }
 
 export function summarizeMacroSteps(
@@ -397,6 +443,15 @@ export function formatMacroStep(
   t: Translator,
   macroNameById?: ReadonlyMap<string, string>
 ): string {
+  const summary = formatEnabledMacroStep(step, t, macroNameById);
+  return step.disabled ? t("macros.steps.disabled").replace("{step}", () => summary) : summary;
+}
+
+function formatEnabledMacroStep(
+  step: MacroStep,
+  t: Translator,
+  macroNameById?: ReadonlyMap<string, string>
+): string {
   switch (step.type) {
     case "key":
       if (step.action === "hold_until_stop") {
@@ -414,6 +469,13 @@ export function formatMacroStep(
       return step.unit === "reference-px"
         ? `${t(macroStepLabelKeys.click)}:X ${step.xReferencePx}px, Y ${step.yReferencePx}px`
         : `${t(macroStepLabelKeys.click)}:X ${step.xPercent}%, Y ${step.yPercent}%`;
+    case "scroll":
+      return `${t(macroStepLabelKeys.scroll)}:X ${step.deltaX}px, Y ${step.deltaY}px`;
+    case "drag": {
+      const { unit, x, y } = readMacroStepPosition(step);
+      const suffix = unit === "percent" ? "%" : "px";
+      return `${t(macroStepLabelKeys.drag)}:${x}${suffix}, ${y}${suffix} → ${step.toX}${suffix}, ${step.toY}${suffix}`;
+    }
     case "delay":
       return `${t(macroStepLabelKeys.delay)}:${step.ms}ms`;
     case "macro":

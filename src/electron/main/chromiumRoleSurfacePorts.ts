@@ -97,6 +97,12 @@ export interface ChromiumRoleSurfaceEventMap {
     explicitSet: boolean
   ) => void;
   readonly "render-process-gone": (event: unknown, details: unknown) => void;
+  readonly unresponsive: () => void;
+  readonly "found-in-page": (
+    event: unknown,
+    result: Readonly<{ activeMatchOrdinal: number; matches: number; requestId: number }>
+  ) => void;
+  readonly responsive: () => void;
   readonly destroyed: () => void;
   readonly "will-attach-webview": (event: ChromiumRoleSurfaceEvent) => void;
   readonly "will-navigate": (
@@ -116,11 +122,14 @@ export interface ChromiumRoleSurfaceEventMap {
 export interface ChromiumRoleSurfaceWebContentsPort {
   readonly debugger?: ChromiumCdpDebuggerPort;
   focus?: () => void;
+  findInPage?: (text: string, options: { findNext: boolean; forward: boolean }) => number;
+  stopFindInPage?: (action: "keepSelection") => void;
   isFocused?: () => boolean;
   sendInputEvent?: (event: KeyboardInputEvent | MouseInputEvent) => void;
   readonly id?: number;
   readonly mainFrame?: Readonly<{
     readonly frameToken: string;
+    readonly framesInSubtree?: readonly Readonly<{ osProcessId: number }>[];
     readonly processId?: number;
     readonly routingId?: number;
   }>;
@@ -130,6 +139,7 @@ export interface ChromiumRoleSurfaceWebContentsPort {
     readonly routingId?: number;
   }> | null;
   readonly session: ChromiumRoleSessionPort;
+  capturePage?: () => Promise<Readonly<{ isEmpty: () => boolean; toPNG: () => Buffer }>>;
   close: (options?: { readonly waitForBeforeUnload?: boolean }) => void;
   executeJavaScriptInIsolatedWorld: (
     worldId: number,

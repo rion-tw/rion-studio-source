@@ -6,11 +6,13 @@
         }));
         let mut start = request(vec![
             MacroStepDefinition::Macro {
+                disabled: None,
                 id: "call-child".to_owned(),
                 macro_id: "child".to_owned(),
                 call_mode: Some("wait".to_owned()),
             },
             MacroStepDefinition::Key {
+                disabled: None,
                 id: "after".to_owned(),
                 code: "KeyC".to_owned(),
                 modifiers: None,
@@ -28,8 +30,9 @@
             role_ids: vec!["r2".to_owned()],
             shortcut_source_scope: Default::default(),
             trigger: None,
-            repeat: MacroRepeat::Loop { interval_ms: 0 },
+            repeat: MacroRepeat::Loop { interval_ms: 0, max_iterations: None, max_duration_ms: None },
             steps: vec![MacroStepDefinition::Key {
+                disabled: None,
                 id: "child-key".to_owned(),
                 code: "KeyB".to_owned(),
                 modifiers: None,
@@ -115,6 +118,7 @@
             let _ = events.send(batch);
         }));
         let press_request = request(vec![MacroStepDefinition::Delay {
+            disabled: None,
             id: "wait".to_owned(),
             ms: 60_000,
         }]);
@@ -166,6 +170,7 @@
             let _ = events.send(batch);
         }));
         let start = request(vec![MacroStepDefinition::Click {
+            disabled: None,
             button: None,
             id: "final-click".to_owned(),
             anchor: Some("center".to_owned()),
@@ -242,6 +247,7 @@
             let _ = events.send(batch);
         }));
         let start = request(vec![MacroStepDefinition::Delay {
+            disabled: None,
             id: "wait".to_owned(),
             ms: 60_000,
         }]);
@@ -278,6 +284,7 @@
                 let _ = events.send(batch);
             }));
             let mut start = request(vec![MacroStepDefinition::Macro {
+                disabled: None,
                 id: "call-child".to_owned(),
                 macro_id: "child".to_owned(),
                 call_mode: Some("wait".to_owned()),
@@ -345,6 +352,7 @@
             trigger: None,
             repeat: MacroRepeat::Once,
             steps: vec![MacroStepDefinition::Macro {
+                disabled: None,
                 id: "call-child".to_owned(),
                 macro_id: "child".to_owned(),
                 call_mode: Some("wait".to_owned()),
@@ -361,6 +369,7 @@
             trigger: None,
             repeat: MacroRepeat::Once,
             steps: vec![MacroStepDefinition::Delay {
+                disabled: None,
                 id: "wait".to_owned(),
                 ms: 60_000,
             }],
@@ -425,11 +434,13 @@
         }));
         let mut start = request(vec![
             MacroStepDefinition::Macro {
+                disabled: None,
                 id: "call-child".to_owned(),
                 macro_id: "child".to_owned(),
                 call_mode: Some("wait".to_owned()),
             },
             MacroStepDefinition::Key {
+                disabled: None,
                 id: "after".to_owned(),
                 code: "KeyC".to_owned(),
                 modifiers: None,
@@ -450,6 +461,7 @@
             trigger: None,
             repeat: MacroRepeat::Once,
             steps: vec![MacroStepDefinition::Key {
+                disabled: None,
                 id: "child-key".to_owned(),
                 code: "KeyB".to_owned(),
                 modifiers: None,
@@ -522,6 +534,7 @@
             trigger: None,
             repeat: MacroRepeat::Once,
             steps: vec![MacroStepDefinition::Key {
+                disabled: None,
                 id: "key-c".to_owned(),
                 code: "KeyC".to_owned(),
                 modifiers: None,
@@ -542,11 +555,13 @@
             repeat: MacroRepeat::Once,
             steps: vec![
                 MacroStepDefinition::Macro {
+                    disabled: None,
                     id: "call-c".to_owned(),
                     macro_id: "c".to_owned(),
                     call_mode: Some("wait".to_owned()),
                 },
                 MacroStepDefinition::Key {
+                    disabled: None,
                     id: "key-b".to_owned(),
                     code: "KeyB".to_owned(),
                     modifiers: None,
@@ -558,11 +573,13 @@
         };
         let mut start = request(vec![
             MacroStepDefinition::Macro {
+                disabled: None,
                 id: "call-b".to_owned(),
                 macro_id: "b".to_owned(),
                 call_mode: Some("wait".to_owned()),
             },
             MacroStepDefinition::Key {
+                disabled: None,
                 id: "key-a".to_owned(),
                 code: "KeyA".to_owned(),
                 modifiers: None,
@@ -608,6 +625,7 @@
             let _ = events.send(batch);
         }));
         let mut start = request(vec![MacroStepDefinition::Macro {
+            disabled: None,
             id: "call-child".to_owned(),
             macro_id: "child".to_owned(),
             call_mode: Some("wait".to_owned()),
@@ -623,6 +641,7 @@
             trigger: None,
             repeat: MacroRepeat::Once,
             steps: vec![MacroStepDefinition::Key {
+                disabled: None,
                 id: "fail".to_owned(),
                 code: "KeyF".to_owned(),
                 modifiers: None,

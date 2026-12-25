@@ -18,7 +18,7 @@ export type ElectronDesktopE2eWorkspaceWebSecurityPolicyObservation =
       sequence: number;
     }>
   | Readonly<{
-      defaultPrevented: true;
+      defaultPrevented: boolean;
       kind: "will-download";
       origin: string;
       sequence: number;
@@ -103,7 +103,7 @@ function observation(
   }
   return value.kind === "will-download" && exact(value, [
     "defaultPrevented", "kind", "origin", "sequence", "url"
-  ]) && value.defaultPrevented === true && canonicalWebUrl(value.url);
+  ]) && typeof value.defaultPrevented === "boolean" && canonicalWebUrl(value.url);
 }
 
 export function parseElectronDesktopE2eWorkspaceWebSecurityPolicyInspection(

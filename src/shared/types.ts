@@ -40,12 +40,14 @@ import type {
   MacroOverlaySettingsRecord,
   MacroToolButtonPositionRecord,
   MacroRepeat as RustMacroRepeat,
+  MacroRunRecord,
   MacroSettingsRecord,
   MacroShortcutSourceScope as RustMacroShortcutSourceScope,
   MacroStepDefinition,
   MacroTrigger as RustMacroTrigger,
   MacroUpdateRequest,
   NativeWindowStateRecord,
+  DataBackupRecord,
   PortableDataSelectionRecord,
   PortableExportResultRecord,
   PortableImportOperationsRecord,
@@ -285,6 +287,14 @@ export type CreateMacroInput = MacroCreateRequest;
 
 export type UpdateMacroInput = MacroUpdateRequest;
 
+export type MacroRun = MacroRunRecord;
+
+export interface TryMacroInput {
+  input: CreateMacroInput;
+  macroId?: string;
+  sourceRoleId?: string;
+}
+
 export interface MacroPageRequest {
   roleId: string;
 }
@@ -438,6 +448,8 @@ export type PortableImportWarning = PortableImportWarningRecord;
 export type PortableImportPreview = PortableImportPreviewRecord;
 
 export type PortableImportResult = PortableImportResultRecord;
+
+export type DataBackup = DataBackupRecord;
 
 export type ChromeProfileImportPreview = ChromeProfileImportPreviewRecord;
 

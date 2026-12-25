@@ -775,6 +775,30 @@ describe("Electron Chromium role-surface registry", () => {
     expect(report).toHaveBeenCalledTimes(2);
   });
 
+  it("reports a gone page process once and page health changes only while the page lives", async () => {
+    const report = vi.fn();
+    const reportPageHealth = vi.fn();
+    const subject = harness(undefined, undefined, null, null, { report, reportPageHealth });
+    const creation = subject.registry.create(subject.input());
+    const contents = subject.views[0].webContents;
+    contents.finish("https://game.test/launch");
+    await creation;
+
+    contents.emit("unresponsive");
+    contents.emit("responsive");
+    expect(reportPageHealth.mock.calls.map(([change]) => change)).toEqual([
+      { roleId: "role-1", surfaceGeneration: 1, tabId: "tab-1", unresponsive: true },
+      { roleId: "role-1", surfaceGeneration: 1, tabId: "tab-1", unresponsive: false }
+    ]);
+
+    contents.emit("render-process-gone", {}, { reason: "crashed", exitCode: 5 });
+    contents.emit("render-process-gone", {}, { reason: "crashed", exitCode: 5 });
+    expect(report).toHaveBeenCalledOnce();
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({
+      reason: "surface.process-gone", roleId: "role-1", surfaceGeneration: 1, tabId: "tab-1"
+    }));
+  });
+
   it("reports an exact active main-frame network failure without waiting for did-fail-load", async () => {
     const report = vi.fn();
     const subject = harness(undefined, undefined, null, null, { report });

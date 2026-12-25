@@ -112,10 +112,7 @@ impl AppCore {
                     .and_then(Value::as_str)
                     .ok_or_else(|| CoreError::Internal("created role has no id".to_owned()))?;
                 if let Err(error) = crate::role_browser_data::ensure(&self.user_data_dir, role_id) {
-                    let _ = self.mutate_state(StateMutation::RoleDelete {
-                        id: role_id.to_owned(),
-                        operation_id: None,
-                    });
+                    let _ = self.roll_back_created_role(role_id, None);
                     return Err(error);
                 }
                 Ok(role)
@@ -306,6 +303,15 @@ impl AppCore {
             CoreCommand::MacrosClearRole { role_id } => {
                 self.mutate_state(StateMutation::MacrosClearRole { role_id })
             }
+            CoreCommand::DesktopPreferencesGet => serialize_result(self.desktop_preferences()),
+            CoreCommand::DesktopPreferencesReplace { preferences } => {
+                serialize_result(self.replace_desktop_preferences(preferences))
+            }
+            CoreCommand::PlayTimeSummary => serialize_result(self.play_companion.summary()),
+            CoreCommand::DeletionUndo => serialize_result(self.undo_last_deletion()),
+            CoreCommand::RoleScreenshotSave { role_id, directory, png_base64 } => {
+                serialize_result(self.save_role_screenshot(&role_id, &directory, &png_base64))
+            }
             CoreCommand::GraphicsSettingsGet => {
                 let _guard = self.state_mutation_guard()?;
                 serde_json::to_value(self.read_optional_scalar_state::<crate::model::GraphicsSettingsSnapshotRecord>("graphicsSettings")?.unwrap_or_default())
@@ -367,7 +373,8 @@ impl AppCore {
                 crate::font_catalog::remove(&self.user_data_dir, &catalog_id)?,
             )
             .map_err(|error| CoreError::Internal(error.to_string())),
-            CoreCommand::BrowserFontRuntimePayload { settings } => {
+            CoreCommand::RolePageProjectionsList => serialize_result(self.role_page_projections()),
+            CoreCommand::BrowserFontRuntimePayload { role_id, settings } => {
                 let settings = if let Some(settings) = settings {
                     settings
                 } else {
@@ -377,6 +384,7 @@ impl AppCore {
                     )?
                     .fonts
                 };
+                let settings = self.role_font_settings(role_id.as_deref(), settings)?;
                 serde_json::to_value(crate::font_catalog::runtime_payload(
                     &self.user_data_dir,
                     settings,
@@ -534,6 +542,17 @@ impl AppCore {
             } => self.apply_portable_import(import_id, selection, resolutions),
             CoreCommand::PortableDiscard { import_id } => {
                 Ok(json!({ "discarded": self.portable()?.discard(&import_id) }))
+            }
+            CoreCommand::DataBackupsList => self.list_data_backups(),
+            CoreCommand::DataBackupCreate => self.create_data_backup("manual"),
+            CoreCommand::DataBackupPreview { id } => self.preview_data_backup(&id),
+            CoreCommand::DataBackupRestore {
+                import_id,
+                selection,
+                resolutions,
+            } => {
+                self.create_data_backup("before-restore")?;
+                self.apply_portable_import(import_id, selection, resolutions)
             }
             CoreCommand::LayoutResolve { input } => serde_json::to_value(layout::resolve(&input))
                 .map_err(|error| CoreError::Internal(error.to_string())),
@@ -731,6 +750,16 @@ impl AppCore {
                 self.macro_runtime.hold_release(request)?;
                 Ok(json!({ "released": true }))
             }
+            CoreCommand::MacroTrialStart { request } => {
+                serde_json::to_value(self.start_macro_trial(request)?)
+                    .map_err(|error| CoreError::Internal(error.to_string()))
+            }
+            CoreCommand::MacroRuns => serde_json::to_value(self.macro_runtime.run_history()?)
+                .map_err(|error| CoreError::Internal(error.to_string())),
+            CoreCommand::MacroStopAll => {
+                self.macro_runtime.stop_all_macros()?;
+                Ok(json!({ "stopped": true }))
+            }
             CoreCommand::MacroStop { macro_id } => {
                 self.macro_runtime.stop_macro(&macro_id)?;
                 Ok(json!({ "stopped": true }))
@@ -913,6 +942,18 @@ impl AppCore {
                 &role_id,
                 reason.as_deref(),
                 expected_tab_id.as_deref(),
+                expected_owner_generation,
+            )?)
+            .map_err(|error| CoreError::Internal(error.to_string())),
+            CoreCommand::EmbeddedRolePageHealth {
+                role_id,
+                unresponsive,
+                expected_tab_id,
+                expected_owner_generation,
+            } => serde_json::to_value(self.report_role_page_health(
+                &role_id,
+                unresponsive,
+                &expected_tab_id,
                 expected_owner_generation,
             )?)
             .map_err(|error| CoreError::Internal(error.to_string())),
@@ -1118,6 +1159,7 @@ impl AppCore {
                 };
                 self.application_suspended
                     .store(suspended, Ordering::Release);
+                self.play_companion.set_suspended(suspended)?;
                 drop(reload_admission);
                 Ok(json!({
                     "suspended": suspended,
@@ -1149,12 +1191,14 @@ impl AppCore {
             | CoreCommand::BrowserTabAudioMute { .. }
             | CoreCommand::BrowserRuntimeTabReload { .. }
             | CoreCommand::BrowserRoleStop { .. }
+            | CoreCommand::BrowserRoleRestart { .. }
             | CoreCommand::BrowserWorkspaceStop { .. }
             | CoreCommand::EmbeddedTabStop { .. }
             | CoreCommand::BrowserWindowCloseAdmit { .. }
             | CoreCommand::BrowserWindowStop { .. }
             | CoreCommand::BrowserWindowDelete { .. }
             | CoreCommand::BrowserAppKitRuntimeEvent { .. }
+            | CoreCommand::BrowserWorkspaceWebCellToggle { .. }
             | CoreCommand::BrowserWorkspaceDividerPointer { .. } => Err(CoreError::Internal(
                 "asynchronous browser intent reached the synchronous core dispatcher".to_owned(),
             )),

@@ -248,6 +248,14 @@ impl MacroRuntime {
         self.stop_macro_scoped(macro_id, None)
     }
 
+    /// Ends every invocation, including runs parked behind input recovery.
+    pub fn stop_all_macros(&self) -> CoreResult<()> {
+        self.cancel_input_restarts(|_| true)?;
+        let controls = self.controls_matching(|_| true)?;
+        cancel_and_wait_all(&controls)?;
+        self.remove_statuses(|_| true)
+    }
+
     fn stop_macro_scoped(&self, macro_id: &str, source: Option<&str>) -> CoreResult<()> {
         self.cancel_input_restarts(|intent| {
             intent.macro_id == macro_id
@@ -338,6 +346,9 @@ impl MacroRuntime {
             (controls, recovery_removed)
         };
         self.shared.role_transfer_changed.notify_all();
+        for control in &controls {
+            fail_for_role(control, role_id, ROLE_PAGE_STOPPED_MESSAGE);
+        }
         self.terminalize_controls(&controls)?;
         if recovery_removed && controls.is_empty() {
             self.emit_statuses();
@@ -368,6 +379,9 @@ impl MacroRuntime {
             (controls, recovery_removed)
         };
         self.shared.role_transfer_changed.notify_all();
+        for control in &controls {
+            fail_for_role(control, role_id, ROLE_PAGE_STOPPED_MESSAGE);
+        }
         self.terminalize_controls(&controls)?;
         if recovery_removed && controls.is_empty() {
             self.emit_statuses();
@@ -391,6 +405,9 @@ impl MacroRuntime {
                 .collect::<Vec<_>>()
         };
         self.shared.role_transfer_changed.notify_all();
+        for control in &controls {
+            fail_for_role(control, role_id, ROLE_PAGE_STOPPED_MESSAGE);
+        }
         self.terminalize_controls(&controls)
     }
 
@@ -1132,6 +1149,16 @@ impl MacroRuntime {
             }
         }
         let started_at = Utc::now().to_rfc3339();
+        *control
+            .history_seed
+            .lock()
+            .map_err(|_| CoreError::Internal("macro history lock poisoned".to_owned()))? =
+            Some(RunHistorySeed {
+                macro_id: request.macro_id.clone(),
+                macro_name: root.name.clone(),
+                started_at: started_at.clone(),
+                trial: false,
+            });
         let statuses = roles
             .iter()
             .map(|role_id| MacroRunStatus {

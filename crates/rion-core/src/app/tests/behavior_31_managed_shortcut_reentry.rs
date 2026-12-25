@@ -35,6 +35,7 @@ fn managed_shortcut_core() -> (tempfile::TempDir, Arc<AppCore>) {
                 active_tab_id: Some(SHORTCUT_TAB_ID.to_owned()),
                 hidden_tab_ids: std::collections::HashSet::new(),
                 tabs: vec![crate::RuntimeLiveTabRecord {
+                    enlarged_slot_id: None,
                     audio_muted: false,
                     closable: true,
                     icon_data_url: None,
@@ -201,6 +202,7 @@ fn managed_shortcut_exact_key_up_remains_admitted_after_tab_blur() {
                 hidden_tab_ids: std::collections::HashSet::new(),
                 tabs: vec![
                     crate::RuntimeLiveTabRecord {
+                        enlarged_slot_id: None,
                         audio_muted: false,
                         closable: true,
                         icon_data_url: None,
@@ -215,6 +217,7 @@ fn managed_shortcut_exact_key_up_remains_admitted_after_tab_blur() {
                         workspace_template: None,
                     },
                     crate::RuntimeLiveTabRecord {
+                        enlarged_slot_id: None,
                         audio_muted: false,
                         closable: true,
                         icon_data_url: None,

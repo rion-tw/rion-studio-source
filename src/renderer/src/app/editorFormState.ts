@@ -14,7 +14,9 @@ export function createNewRoleForm(game?: Game): RoleFormState {
     gameId: game?.id ?? "",
     name: "",
     launchUrl: game?.defaultLaunchUrl ?? DEFAULT_LAUNCH_URL,
-    notes: ""
+    notes: "",
+    tags: [],
+    pageSettings: { originalFonts: false }
   };
 }
 
@@ -25,6 +27,8 @@ export function createRoleFormState(role: Role): RoleFormState {
     name: role.name,
     launchUrl: role.launchUrl,
     notes: role.notes,
+    tags: [...role.tags ?? []],
+    pageSettings: role.pageSettings ?? { originalFonts: false },
     coverImageDataUrl: role.coverImageDataUrl,
     coverImageDominantColor: role.coverImageDominantColor
   };

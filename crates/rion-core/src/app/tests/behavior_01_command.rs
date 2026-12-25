@@ -207,6 +207,96 @@ use std::{
         stable.shutdown();
     }
 
+    #[test]
+    fn data_backup_restores_deleted_records_and_keeps_newer_ones() {
+        let directory = tempfile::tempdir().unwrap();
+        let core = AppCore::create(AppCoreOptions {
+            app_version: "9.6.0".to_owned(),
+            build_commit: None,
+            packaged: false,
+            platform: "darwin".to_owned(),
+            runtime_contract_version: Some(22),
+            user_data_dir: directory.path().to_string_lossy().into_owned(),
+        })
+        .unwrap();
+        let game_id = first_game_id(&core);
+        let deleted = create_role(&core, &game_id, 1);
+
+        let backups = core.invoke(CoreCommand::DataBackupCreate).unwrap();
+        assert_eq!(backups.as_array().unwrap().len(), 1);
+        assert_eq!(backups[0]["label"], "manual");
+        assert_eq!(backups[0]["appVersion"], "9.6.0");
+        assert!(backups[0]["sizeBytes"].as_u64().unwrap() > 0);
+        let backup_id = backups[0]["id"].as_str().unwrap().to_owned();
+
+        core.invoke(CoreCommand::RoleDelete {
+            id: deleted.clone(),
+        })
+        .unwrap();
+        let newer = create_role(&core, &game_id, 2);
+
+        let preview = core
+            .invoke(CoreCommand::DataBackupPreview {
+                id: backup_id.clone(),
+            })
+            .unwrap();
+        assert_eq!(preview["operations"]["roles"]["create"], 1);
+        core.invoke(command(json!({
+            "type": "dataBackupRestore",
+            "importId": preview["importId"],
+            "selection": {
+                "games": true,
+                "roles": true,
+                "launchWorkspaces": false,
+                "gameWindows": false,
+                "macros": false,
+                "preferences": false
+            }
+        })))
+        .unwrap();
+
+        let role_names = core
+            .invoke(CoreCommand::RolesList)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|role| role["name"].as_str().unwrap().to_owned())
+            .collect::<std::collections::HashSet<_>>();
+        assert!(role_names.contains("Role 1"));
+        assert!(role_names.contains("Role 2"));
+        core.invoke(CoreCommand::RoleGet { id: newer }).unwrap();
+
+        let labels = core
+            .invoke(CoreCommand::DataBackupsList)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|backup| backup["label"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>();
+        assert_eq!(labels.len(), 2);
+        assert!(labels.contains(&"before-restore".to_owned()));
+        assert!(
+            !fs::read_dir(directory.path().join("shell-migration-backups"))
+                .unwrap()
+                .any(|entry| entry
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".preview-"))
+        );
+        assert_eq!(
+            core.invoke(CoreCommand::DataBackupPreview {
+                id: "missing".to_owned(),
+            })
+            .unwrap_err()
+            .code(),
+            "DATA_BACKUP_NOT_FOUND"
+        );
+        core.shutdown();
+    }
+
     fn first_game_id(core: &AppCore) -> String {
         core.invoke(CoreCommand::GamesList).unwrap()[0]["id"]
             .as_str()

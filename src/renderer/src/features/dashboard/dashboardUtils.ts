@@ -1,3 +1,4 @@
+import type { Translator } from "../../i18n";
 import type {
   LaunchWorkspace,
   Macro,
@@ -247,4 +248,12 @@ function getRoleSortRank(item: DashboardRoleItem): number {
 
 function compareIsoDesc(left: string, right: string): number {
   return right.localeCompare(left);
+}
+
+export function formatPlayTime(milliseconds: number, t: Translator): string {
+  const totalMinutes = Math.floor(milliseconds / 60_000);
+  const hours = Math.floor(totalMinutes / 60);
+  return t(hours > 0 ? "playTime.hoursMinutes" : "playTime.minutes")
+    .replace("{hours}", hours.toLocaleString())
+    .replace("{minutes}", String(totalMinutes % 60));
 }

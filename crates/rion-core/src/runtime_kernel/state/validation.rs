@@ -203,3 +203,17 @@ fn validate_workspace_slots(
     }
     Ok(role_slots)
 }
+
+fn workspace_slot_topology_equal(
+    left: &[crate::model::StateWorkspaceSlotRecord],
+    right: &[crate::model::StateWorkspaceSlotRecord],
+) -> bool {
+    left.len() == right.len()
+        && left.iter().zip(right).all(|(left, right)| {
+            left.id == right.id
+                && left.role_id == right.role_id
+                && left.browser_zoom_percent == right.browser_zoom_percent
+                && left.rect == right.rect
+                && left.web.is_some() == right.web.is_some()
+        })
+}

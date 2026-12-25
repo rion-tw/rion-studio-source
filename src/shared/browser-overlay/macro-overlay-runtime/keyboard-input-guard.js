@@ -788,7 +788,7 @@
   }
 
   function cancelMiddleButtonShortcut() {
-    consumeNextMiddleButtonAuxClick = false;
+    consumedMouseShortcutAuxClicks.clear();
     const active = activeMiddleButtonShortcut;
     activeMiddleButtonShortcut = null;
     if (!active || active.activationMode !== "hold") return Promise.resolve();
@@ -797,10 +797,17 @@
     }, true, true);
   }
 
-  function middleButtonShortcutMatches(event, trigger) {
+  // DOM MouseEvent.button values that can start a macro.
+  const MOUSE_SHORTCUT_BUTTONS = {
+    1: { button: "middle", code: "MouseMiddle" },
+    3: { button: "back", code: "MouseBack" },
+    4: { button: "forward", code: "MouseForward" }
+  };
+
+  function mouseShortcutMatches(event, trigger, button) {
     return Boolean(
       trigger &&
-      trigger.button === "middle" &&
+      trigger.button === button &&
       Boolean(event.ctrlKey) === Boolean(trigger.ctrl) &&
       Boolean(event.altKey) === Boolean(trigger.alt) &&
       Boolean(event.shiftKey) === Boolean(trigger.shift) &&
@@ -829,8 +836,10 @@
     if (suppressedMiddleButtonShortcutPhase?.phase === "aux") {
       suppressedMiddleButtonShortcutPhase = null;
     }
-    if (mouseEventButton(event) !== 1) return;
-    consumeNextMiddleButtonAuxClick = false;
+    const domButton = mouseEventButton(event);
+    const shortcutButton = MOUSE_SHORTCUT_BUTTONS[domButton];
+    if (!shortcutButton) return;
+    consumedMouseShortcutAuxClicks.delete(domButton);
     const activeElement = gameInputContextActive ? undefined : document.activeElement;
     if (
       (!gameInputContextActive && !eventPathIncludesCanvas(event)) ||
@@ -843,29 +852,30 @@
       (macro) =>
         isShortcutMacroId(macro.id) &&
         macro.enabled !== false &&
-        middleButtonShortcutMatches(event, macro.trigger)
+        mouseShortcutMatches(event, macro.trigger, shortcutButton.button)
     );
     if (matchingMacros.length === 0) return;
     if (matchingMacros.length !== 1) {
-      console.warn("Multiple Rion Studio macros use the same middle-button shortcut for this role.");
+      console.warn("Multiple Rion Studio macros use the same mouse-button shortcut for this role.");
       return;
     }
     consumeShortcutEvent(event);
-    consumeNextMiddleButtonAuxClick = true;
+    consumedMouseShortcutAuxClicks.add(domButton);
     if (activeMiddleButtonShortcut) return;
     const macro = matchingMacros[0];
     const activationMode = macro.activationMode ?? "press";
     const active = {
       activationMode,
+      domButton,
       epoch: physicalShortcutEpoch,
       macroId: macro.id,
       mainReleased: false,
       modifiers: physicalShortcutTriggerSnapshot(macro.trigger),
       shortcutCycleId: `${Date.now()}-${nextShortcutCycleId++}`
     };
-    reportMacroShortcutLifecycle(macro.id, "MouseMiddle", "physical-keydown-managed");
+    reportMacroShortcutLifecycle(macro.id, shortcutButton.code, "physical-keydown-managed");
     activeMiddleButtonShortcut = active;
-    reportMacroShortcutLifecycle(macro.id, "MouseMiddle", "macro-dispatched");
+    reportMacroShortcutLifecycle(macro.id, shortcutButton.code, "macro-dispatched");
     active.actionPromise = runAction(
       activationMode === "hold" ? "hold-start" : "press",
       macro.id,
@@ -886,9 +896,14 @@
       return;
     }
     const active = activeMiddleButtonShortcut;
-    if (!active || !isMiddleButton) return;
+    if (!active || (button !== active.domButton && button !== -1)) {
+      // A second shortcut button pressed during another one's hold started
+      // nothing, but its press was consumed, so its release is too.
+      if (button !== 1 && consumedMouseShortcutAuxClicks.has(button)) consumeShortcutEvent(event);
+      return;
+    }
     consumeShortcutEvent(event);
-    consumeNextMiddleButtonAuxClick = true;
+    consumedMouseShortcutAuxClicks.add(active.domButton);
     activeMiddleButtonShortcut = null;
     active.mainReleased = true;
     if (active.activationMode === "hold") {
@@ -912,9 +927,12 @@
       reportObservedMiddleButton(guard, event);
       return;
     }
-    if (!consumeNextMiddleButtonAuxClick) return;
-    if (!isMiddleButton) return;
-    consumeNextMiddleButtonAuxClick = false;
+    if (button === -1) {
+      if (consumedMouseShortcutAuxClicks.size === 0) return;
+      consumedMouseShortcutAuxClicks.clear();
+    } else if (!consumedMouseShortcutAuxClicks.delete(button)) {
+      return;
+    }
     consumeShortcutEvent(event);
   }
 

@@ -4,6 +4,7 @@ import type {
   EmbeddedKeyEffectRecord
 } from "../../shared/generated";
 import { RionBridgeError } from "../ipc/errors";
+import { isPointerBrowserAction } from "./chromiumPointerBrowserAction";
 import {
   ChromiumTrustedInputSequenceFailure,
   executeChromiumTrustedKeySequence,
@@ -104,6 +105,12 @@ export interface ChromiumTrustedInputRecoveryProof {
   readonly surfaceGeneration: number;
 }
 
+type PressablePointerAction = Extract<BrowserAction, { type: "click" | "pointer" }>;
+
+function isPressablePointerAction(action: BrowserAction): action is PressablePointerAction {
+  return action.type === "click" || action.type === "pointer";
+}
+
 interface RoleLaneState {
   documentInstanceId: string;
   recoveryParentRequestId?: string;
@@ -113,7 +120,18 @@ interface RoleLaneState {
   hasHeldKeys: boolean;
   heldKeyCodes: Set<string>;
   uncertainKeyCodes: Set<string>;
-  uncertainPointer: Extract<BrowserAction, { type: "click" }> | null;
+  /** The button that may still be pressed: a held drag or an unproven press. */
+  uncertainPointer: PressablePointerAction | null;
+}
+
+/**
+ * Moves an unfenced lane to the document that replaced its own. A button held
+ * by a drag went away with the document that received its press.
+ */
+function adoptReplacementDocument(state: RoleLaneState, documentInstanceId: string): void {
+  if (state.documentInstanceId === documentInstanceId) return;
+  state.documentInstanceId = documentInstanceId;
+  state.uncertainPointer = null;
 }
 
 interface DocumentReplacementQuarantine {
@@ -196,7 +214,7 @@ function validateAction(action: BrowserAction): void {
     }
     return;
   }
-  if (action.type === "click") {
+  if (isPointerBrowserAction(action)) {
     const anchors = new Set([
       null,
       "top-left",
@@ -214,9 +232,13 @@ function validateAction(action: BrowserAction): void {
       !(["percent", "px", "reference-px"] as const).includes(action.unit) ||
       !Number.isFinite(action.x) ||
       !Number.isFinite(action.y) ||
-      !(["left", "middle", "right"] as const).includes(action.button)
+      (action.type === "wheel"
+        ? !Number.isFinite(action.deltaX) || !Number.isFinite(action.deltaY)
+        : !(["left", "middle", "right"] as const).includes(action.button)) ||
+      (action.type === "pointer" &&
+        !(["down", "move", "up"] as const).includes(action.phase))
     ) {
-      fail("ELECTRON_CHROMIUM_INPUT_INVALID", "Core supplied an invalid click action.");
+      fail("ELECTRON_CHROMIUM_INPUT_INVALID", "Core supplied an invalid pointer action.");
     }
     return;
   }
@@ -533,7 +555,7 @@ export class ChromiumTrustedInputCoordinator {
         state.inputEpoch > lease.inputEpoch
       ) return false;
       state.inputEpoch = lease.inputEpoch;
-      state.documentInstanceId = nextDocumentInstanceId;
+      adoptReplacementDocument(state, nextDocumentInstanceId);
       this.#documentReplacementLeases.delete(lease.roleId);
       return true;
     });
@@ -741,10 +763,11 @@ export class ChromiumTrustedInputCoordinator {
       );
     }
     if (state.documentInstanceId !== surface.documentInstanceId) {
-      if (state.quarantined || state.hasHeldKeys || state.uncertainKeyCodes.size || state.uncertainPointer) {
+      // An unproven press always quarantines; without that, the pointer is a held drag.
+      if (state.quarantined || state.hasHeldKeys || state.uncertainKeyCodes.size) {
         fail("SYSTEM_TRUSTED_INPUT_QUARANTINED", "The original input document has not been retired by recovery.");
       }
-      state.documentInstanceId = surface.documentInstanceId;
+      adoptReplacementDocument(state, surface.documentInstanceId);
     }
     if (request.action.type === "neutralizeInput") {
       if (request.intent !== "cleanup") {
@@ -827,6 +850,17 @@ export class ChromiumTrustedInputCoordinator {
         throw error;
       }
     }
+    const { action } = request;
+    // No button is held here, so a move would drag nothing and a release has
+    // nothing to release: the press never landed or its document is gone.
+    const dragEnded = action.type === "pointer" && action.phase !== "down" &&
+      !state.quarantined && state.uncertainPointer === null;
+    if (dragEnded && action.phase === "move") {
+      fail(
+        "BROWSER_ACTION_STALE",
+        "The drag no longer holds a button because its page was replaced or its input was released."
+      );
+    }
     const nativeRequest: ChromiumNativeTrustedInputRequest = Object.freeze({
       requestId: request.requestId,
       roleId: request.roleId,
@@ -837,17 +871,22 @@ export class ChromiumTrustedInputCoordinator {
       surfaceGeneration: surface.surfaceGeneration,
       expectedInputNeutralityBefore: !state.hasHeldKeys,
       expectedInputNeutralityAfter: !state.hasHeldKeys,
-      action: request.action
+      action
     });
     let receipt: ChromiumNativeTrustedInputReceipt;
     try {
-      receipt = await this.#dispatchNative(nativeRequest);
+      receipt = dragEnded
+        ? this.#appliedReceipt(request, surface, !state.hasHeldKeys)
+        : await this.#dispatchNative(nativeRequest);
     } catch (error) {
       state.quarantined = true;
-      if (request.action.type === "click") state.uncertainPointer = request.action;
+      if (isPressablePointerAction(request.action)) state.uncertainPointer = request.action;
       throw error;
     }
     if (receipt.status === "applied") {
+      if (request.action.type === "pointer") {
+        state.uncertainPointer = request.action.phase === "up" ? null : request.action;
+      }
       if (request.intent === "cleanup" && state.quarantined &&
           (state.uncertainKeyCodes.size > 0 || state.uncertainPointer !== null)) {
         fail("SYSTEM_TRUSTED_INPUT_INDETERMINATE", "Cleanup did not prove release of every uncertain input.");
@@ -868,7 +907,7 @@ export class ChromiumTrustedInputCoordinator {
     }
     if (receipt.status === "indeterminate" || !receipt.confirmedInputNeutrality) {
       state.quarantined = true;
-      if (request.action.type === "click") state.uncertainPointer = request.action;
+      if (isPressablePointerAction(request.action)) state.uncertainPointer = request.action;
       fail(
         "SYSTEM_TRUSTED_INPUT_INDETERMINATE",
         receipt.errorMessage ?? "Native input completion is indeterminate."
@@ -973,21 +1012,29 @@ export class ChromiumTrustedInputCoordinator {
       state.heldKeyCodes.clear();
       state.uncertainKeyCodes.clear();
       state.uncertainPointer = null;
-      return Object.freeze({
-        requestId: request.requestId,
-        roleId: request.roleId,
-        inputEpoch: request.inputEpoch,
-        surfaceGeneration: surface.surfaceGeneration,
-        status: "applied" as const,
-        completedAtMs: this.#input.nowMs(),
-        errorCode: null,
-        errorMessage: null,
-        confirmedInputNeutrality: true
-      });
+      return this.#appliedReceipt(request, surface, true);
     } catch (error) {
       state.quarantined = true;
       throw error;
     }
+  }
+
+  #appliedReceipt(
+    request: BrowserActionRequest,
+    surface: ChromiumTrustedInputSurfaceIdentity,
+    confirmedInputNeutrality: boolean
+  ): ChromiumNativeTrustedInputReceipt {
+    return Object.freeze({
+      requestId: request.requestId,
+      roleId: request.roleId,
+      inputEpoch: request.inputEpoch,
+      surfaceGeneration: surface.surfaceGeneration,
+      status: "applied" as const,
+      completedAtMs: this.#input.nowMs(),
+      errorCode: null,
+      errorMessage: null,
+      confirmedInputNeutrality
+    });
   }
 
   async #dispatchNative(

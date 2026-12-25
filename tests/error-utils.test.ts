@@ -369,6 +369,28 @@ describe("renderer error localization", () => {
     }
   });
 
+  it("localizes the desktop companion and website failures", async () => {
+    const codes = {
+      DESKTOP_NOTIFICATION_FAILED: "error.desktopNotificationFailed",
+      LOGIN_ITEM_UPDATE_FAILED: "error.loginItemUpdateFailed",
+      ROLE_SCREENSHOT_EMPTY: "error.roleScreenshotFailed",
+      ROLE_SCREENSHOT_FAILED: "error.roleScreenshotFailed",
+      ROLE_SCREENSHOT_TARGET_REQUIRED: "error.roleScreenshotTargetRequired",
+      SCREENSHOT_FOLDER_OPEN_FAILED: "error.screenshotFolderOpenFailed",
+      WEB_SHORTCUT_DUPLICATE: "settings.webSitesDuplicate",
+      WEB_SHORTCUT_INVALID: "settings.webSitesInvalid",
+      WEB_SHORTCUT_LIMIT: "error.webShortcutLimit",
+      WINDOW_TOGGLE_SHORTCUT_UNAVAILABLE: "error.windowToggleShortcutUnavailable"
+    } as const satisfies Record<string, TranslationKey>;
+    for (const language of languages) {
+      const translations = await loadTranslations(language);
+      for (const [code, key] of Object.entries(codes)) {
+        expect(toMessage({ code, message: "English detail" }, language, (name) => translations[name]))
+          .toBe(translations[key]);
+      }
+    }
+  });
+
   it("localizes the unassigned macro workflow error", async () => {
     const message = "Assign a role to this macro and every called macro before running it.";
     await Promise.all([loadTranslations("zh-TW"), loadTranslations("zh-CN"), loadTranslations("ja")]);

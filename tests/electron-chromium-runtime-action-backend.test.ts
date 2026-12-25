@@ -34,16 +34,19 @@ const WORK_AREA = { x: 0, y: 0, width: 1440, height: 900 };
 
 const PRIOR_PREFERENCES: RuntimeWindowPreferencesRecord = {
   alwaysHideTabCloseButton: false,
+  alwaysOnTop: false,
   alwaysShowToolbarInFullScreen: false,
   restoreGameWindowsOnStartup: true
 };
 const NEXT_PREFERENCES: RuntimeWindowPreferencesRecord = {
   alwaysHideTabCloseButton: true,
+  alwaysOnTop: false,
   alwaysShowToolbarInFullScreen: true,
   restoreGameWindowsOnStartup: false
 };
 const FINAL_PREFERENCES: RuntimeWindowPreferencesRecord = {
   alwaysHideTabCloseButton: false,
+  alwaysOnTop: false,
   alwaysShowToolbarInFullScreen: true,
   restoreGameWindowsOnStartup: false
 };

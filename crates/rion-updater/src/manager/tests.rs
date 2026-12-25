@@ -131,6 +131,7 @@ fn check_streams_verifies_persists_and_orders_revision_fenced_statuses() {
     let events = fixture.manager.subscribe().unwrap();
     let terminal = fixture.manager.check_for_updates().unwrap();
     assert_eq!(terminal.status.state, "downloaded");
+    assert_eq!(terminal.status.release_notes.as_deref(), Some("Verified"));
     assert_eq!(fixture.transport.fetches.load(Ordering::Acquire), 1);
     assert_eq!(fixture.transport.downloads.load(Ordering::Acquire), 1);
     assert!(
@@ -1185,6 +1186,7 @@ fn construction_reclaims_abandoned_downloads_and_keeps_the_verified_pending_upda
     assert!(state.pending.is_some());
     assert_eq!(state.status.state, "downloaded");
     assert_eq!(state.status.available_version.as_deref(), Some("2.0.0"));
+    assert_eq!(state.status.release_notes.as_deref(), Some("Verified"));
 }
 
 #[test]

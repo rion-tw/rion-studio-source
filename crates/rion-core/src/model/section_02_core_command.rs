@@ -199,6 +199,21 @@ pub enum CoreCommand {
     GraphicsSettingsReplace {
         settings: GraphicsSettingsRecord,
     },
+    DesktopPreferencesGet,
+    DesktopPreferencesReplace {
+        preferences: DesktopPreferencesRecord,
+    },
+    PlayTimeSummary,
+    /// Reverses the most recent deletion made since the application started.
+    DeletionUndo,
+    /// Core owns the filesystem write; the shell only supplies the PNG bytes.
+    RoleScreenshotSave {
+        #[ts(rename = "roleId")]
+        role_id: String,
+        directory: String,
+        #[ts(rename = "pngBase64")]
+        png_base64: String,
+    },
     GameBrowserSettingsGet,
     GameBrowserSettingsReplace {
         settings: GameBrowserSettingsRecord,
@@ -218,7 +233,12 @@ pub enum CoreCommand {
         #[ts(rename = "catalogId")]
         catalog_id: String,
     },
+    RolePageProjectionsList,
     BrowserFontRuntimePayload {
+        /// Applies this role's own page settings to the shared fonts.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        role_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         settings: Option<BrowserFontSettingsRecord>,
@@ -295,6 +315,19 @@ pub enum CoreCommand {
         #[serde(rename = "importId")]
         #[ts(rename = "importId")]
         import_id: String,
+    },
+    DataBackupsList,
+    DataBackupCreate,
+    DataBackupPreview {
+        id: String,
+    },
+    DataBackupRestore {
+        #[serde(rename = "importId")]
+        #[ts(rename = "importId")]
+        import_id: String,
+        selection: PortableDataSelectionRecord,
+        #[serde(default)]
+        resolutions: Vec<PortableMacroConflictResolutionRecord>,
     },
     LayoutResolve {
         input: WorkspaceLayoutInput,
@@ -390,6 +423,11 @@ pub enum CoreCommand {
     MacroHoldRelease {
         request: MacroHoldReleaseRequest,
     },
+    MacroTrialStart {
+        request: MacroTrialRequest,
+    },
+    MacroRuns,
+    MacroStopAll,
     MacroStop {
         #[ts(rename = "macroId")]
         macro_id: String,
@@ -531,6 +569,15 @@ pub enum CoreCommand {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional, rename = "expectedOwnerGeneration", type = "number")]
         expected_owner_generation: Option<u64>,
+    },
+    EmbeddedRolePageHealth {
+        #[ts(rename = "roleId")]
+        role_id: String,
+        unresponsive: bool,
+        #[ts(rename = "expectedTabId")]
+        expected_tab_id: String,
+        #[ts(rename = "expectedOwnerGeneration", type = "number")]
+        expected_owner_generation: u64,
     },
     EmbeddedWindowRegister {
         target: EmbeddedLaunchTargetRecord,
@@ -755,6 +802,10 @@ pub enum CoreCommand {
     BrowserWindowsRuntimeWindowPlacement {
         event: WindowsRuntimeWindowPlacementEventRecord,
     },
+    BrowserWorkspaceWebCellToggle {
+        #[ts(rename = "surfaceId")]
+        surface_id: String,
+    },
     BrowserWorkspaceDividerPointer {
         event: BrowserWorkspaceDividerPointerRecord,
     },
@@ -765,6 +816,10 @@ pub enum CoreCommand {
         event: ChromiumPopupLifecycleEventRecord,
     },
     BrowserRoleStop {
+        #[ts(rename = "roleId")]
+        role_id: String,
+    },
+    BrowserRoleRestart {
         #[ts(rename = "roleId")]
         role_id: String,
     },
@@ -827,10 +882,12 @@ impl CoreCommand {
                 | Self::BrowserTabAudioMute { .. }
                 | Self::BrowserRuntimeTabReload { .. }
                 | Self::BrowserAppKitRuntimeEvent { .. }
+                | Self::BrowserWorkspaceWebCellToggle { .. }
                 | Self::BrowserWorkspaceDividerPointer { .. }
                 | Self::BrowserPopupOpenAdmit { .. }
                 | Self::BrowserPopupLifecycleCommit { .. }
                 | Self::BrowserRoleStop { .. }
+                | Self::BrowserRoleRestart { .. }
                 | Self::BrowserWorkspaceStop { .. }
                 | Self::EmbeddedTabStop { .. }
                 | Self::BrowserWindowCloseAdmit { .. }
@@ -926,6 +983,12 @@ pub struct PortableGameRecord {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../../src/shared/generated/")]
 pub struct PortableRoleRecord {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub page_settings: Option<RolePageSettingsRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tags: Option<Vec<String>>,
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -976,6 +1039,9 @@ pub struct PortableGameWindowRecord {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../../src/shared/generated/")]
 pub struct PortableMacroRecord {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tags: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub execution_mode: Option<MacroExecutionMode>,

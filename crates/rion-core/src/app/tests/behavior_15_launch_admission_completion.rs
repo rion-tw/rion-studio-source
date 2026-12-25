@@ -492,6 +492,7 @@ fn app_snapshot_projects_state_statuses_and_logical_topology_in_one_envelope() {
                     active_tab_id: Some("tab-a".to_owned()),
                     hidden_tab_ids: std::collections::HashSet::new(),
                     tabs: vec![crate::RuntimeLiveTabRecord {
+                        enlarged_slot_id: None,
                         audio_muted: false,
                         closable: true,
                         icon_data_url: None,

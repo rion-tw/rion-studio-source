@@ -1,10 +1,16 @@
+import type { ExtensionPageRequest } from "../../shared/extensions";
 import type { RionApiArgs, RionApiDispatchMethod, RionApiResult } from "../ipc/apiMethods";
 import type { ElectronCoreCommandPort } from "./coreApiDispatcher";
 import type { RionApiDispatcher } from "./registerIpcBridge";
 import type { RendererIdentity } from "./rendererIdentity";
 import type { ExtensionStoreHost } from "./extensionStoreHost";
 
-export function createExtensionApiDispatcher(core: ElectronCoreCommandPort, store: ExtensionStoreHost, delegate: RionApiDispatcher): RionApiDispatcher {
+export function createExtensionApiDispatcher(
+  core: ElectronCoreCommandPort,
+  store: ExtensionStoreHost,
+  openPage: (request: ExtensionPageRequest) => Promise<void>,
+  delegate: RionApiDispatcher
+): RionApiDispatcher {
   return { async invoke<Method extends RionApiDispatchMethod>(identity: RendererIdentity, method: Method, args: RionApiArgs<Method>): Promise<RionApiResult<Method>> {
     if (method === "extensionStore") {
       const [request] = args as unknown as RionApiArgs<"extensionStore">;
@@ -13,9 +19,16 @@ export function createExtensionApiDispatcher(core: ElectronCoreCommandPort, stor
     }
     if (method === "extensions") {
       const [command] = args as unknown as RionApiArgs<"extensions">;
-      if (!command || !["snapshot", "prepare", "cancel", "install", "configure", "remove"].includes(command.type)) throw new Error("EXTENSIONS_COMMAND_FORBIDDEN");
+      if (!command || !["snapshot", "prepare", "cancel", "install", "configure", "remove", "update"].includes(command.type)) throw new Error("EXTENSIONS_COMMAND_FORBIDDEN");
       if (command.type === "prepare" && command.id !== store.snapshot().extensionId) throw new Error("EXTENSIONS_STORE_SELECTION_CHANGED");
       return await core.invoke({ type: "extensions", command }) as RionApiResult<Method>;
+    }
+    if (method === "openExtensionPage") {
+      const [request] = args as unknown as RionApiArgs<"openExtensionPage">;
+      if (!request || typeof request.roleId !== "string" || !/^[a-p]{32}$/u.test(request.extensionId) ||
+          !["action", "options"].includes(request.page)) throw new Error("EXTENSIONS_PAGE_REQUEST_INVALID");
+      const { extensionId, page, roleId } = request;
+      return await openPage({ extensionId, page, roleId }) as RionApiResult<Method>;
     }
     return delegate.invoke(identity, method, args);
   } };

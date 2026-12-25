@@ -85,6 +85,7 @@ describe("editor form state", () => {
       id: a.id,
       enabled: a.enabled,
       activationMode: a.activationMode,
+      tags: [],
       trigger: undefined
     };
 

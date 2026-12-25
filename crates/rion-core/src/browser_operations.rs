@@ -241,6 +241,19 @@ impl BrowserOperationCoordinator {
         Ok(())
     }
 
+    /// A committed deletion blocks its Roles for good, except when it is undone.
+    pub fn unblock_restored_roles(&self, role_ids: &[String]) -> CoreResult<()> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| CoreError::Internal("browser operation lock poisoned".to_owned()))?;
+        for role_id in role_ids {
+            state.blocked_role_ids.remove(role_id);
+        }
+        self.changed.notify_all();
+        Ok(())
+    }
+
     pub fn abort(&self, id: &str) -> CoreResult<()> {
         let mut state = self
             .state

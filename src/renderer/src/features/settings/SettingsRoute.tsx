@@ -36,12 +36,17 @@ import { DiagnosticsSettingsSection } from "./DiagnosticsSettingsSection";
 
 import { ChromeProfileImportFlow } from "./ChromeProfileImportFlow";
 
+import { DataBackupSettingsSection } from "./DataBackupSettingsSection";
+
+import { DesktopSettingsSection } from "./DesktopSettingsSection";
+
 import { clearPortableDataSelection, createDefaultPortableDataSelection, hasPortableDataSelection } from "./portableSelection";
 
 import { readSettingsSection, type SettingsSectionId } from "./settingsNavigation";
 
 import { settingsSectionDescriptionKeys, settingsSectionTitleKeys } from "./settingsPresentation";
 
+import { BackgroundFrameRateSettingsRow } from "./BackgroundFrameRateSettingsRow";
 import { GameEffectsSettingsRows } from "./GameEffectsSettingsRows";
 import { MacroOverlaySettingsRows, ReadOnlyValue, createPortableExportAvailability, createPortableImportAvailability } from "./MacroBadgePositionSettingsRows";
 
@@ -84,7 +89,7 @@ interface SettingsViewProps {
   onRuntimeWindowPreferencesChange: (patch: Partial<RuntimeWindowPreferences>) => Promise<unknown>;
   onLoadSystemFonts: () => Promise<SystemFontFamily[]>;
   onPreviewPortableImport: () => Promise<PortableImportPreview | null>;
-  onApplyPortableImport: (input: PortableImportInput) => Promise<PortableImportResult>;
+  onApplyPortableImport: (input: PortableImportInput, isRestore?: boolean) => Promise<PortableImportResult>;
   onDiscardPortableImport: (importId: string) => Promise<void>;
   onOpenUpdateDownload: () => Promise<void>;
   onInstallDownloadedUpdate: () => Promise<void>;
@@ -145,6 +150,8 @@ function SettingsViewBase({
   const [portableImportResolutions, setPortableImportResolutions] = useState<PortableMacroConflictResolution[]>([]);
   const [portableMessage, setPortableMessage] = useState<string | null>(null);
   const [isPortableBusy, setIsPortableBusy] = useState(false);
+  const [isBackupRestore, setIsBackupRestore] = useState(false);
+  const [backupRevision, setBackupRevision] = useState(0);
   const [legalDocumentKind, setLegalDocumentKind] = useState<LegalDocumentKind | null>(null);
   const [isWorkspaceAppearanceSaving, setIsWorkspaceAppearanceSaving] = useState(false);
   const [isFontSmoothingSaving, setIsFontSmoothingSaving] = useState(false);
@@ -180,7 +187,8 @@ function SettingsViewBase({
         macroOverlay: { ...normalizedSettings.macroOverlay, ...patch.macroOverlay }
       } : {}),
       ...(patch.workspace ? { workspace: patch.workspace } : {}),
-      ...(patch.effects ? { effects: patch.effects } : {})
+      ...(patch.effects ? { effects: patch.effects } : {}),
+      ...(patch.backgroundFrameRate === undefined ? {} : { backgroundFrameRate: patch.backgroundFrameRate })
     });
   });
 
@@ -295,18 +303,22 @@ function SettingsViewBase({
 
     try {
       const preview = await onPreviewPortableImport();
-      if (preview) {
-        setPortableImportSelection(
-          createDefaultPortableDataSelection(createPortableImportAvailability(preview))
-        );
-        setPortableImportResolutions([]);
-        setPortableImportPreview(preview);
-      }
+      if (preview) openPortablePreview(preview, false);
     } catch (error) {
       onError(error);
     } finally {
       setIsPortableBusy(false);
     }
+  }
+
+  function openPortablePreview(preview: PortableImportPreview, isRestore: boolean): void {
+    setPortableImportSelection(
+      createDefaultPortableDataSelection(createPortableImportAvailability(preview))
+    );
+    setPortableImportResolutions([]);
+    setIsBackupRestore(isRestore);
+    setPortableMessage(null);
+    setPortableImportPreview(preview);
   }
 
   async function handleApplyPortableImport(): Promise<void> {
@@ -322,12 +334,13 @@ function SettingsViewBase({
         importId: portableImportPreview.importId,
         selection: portableImportSelection,
         resolutions: portableImportResolutions
-      });
+      }, isBackupRestore);
       setPortableImportPreview(null);
       setPortableMessage(formatPortableImportResult(result, t));
     } catch (error) {
       onError(error);
     } finally {
+      if (isBackupRestore) setBackupRevision((revision) => revision + 1);
       setIsPortableBusy(false);
     }
   }
@@ -466,6 +479,18 @@ function SettingsViewBase({
 
             <SettingsSection title={t("settings.gameWindows")}>
               <SettingsRow
+                title={t("settings.alwaysOnTop")}
+                description={t("settings.alwaysOnTopDescription")}
+                control={
+                  <Switch
+                    aria-label={t("settings.alwaysOnTop")}
+                    checked={runtimeWindowPreferences.alwaysOnTop}
+                    disabled={isRuntimeWindowPreferencesSaving}
+                    onCheckedChange={(alwaysOnTop) => saveRuntimeWindowPreference({ alwaysOnTop })}
+                  />
+                }
+              />
+              <SettingsRow
                 title={t("settings.alwaysHideTabCloseButton")}
                 description={t("settings.alwaysHideTabCloseButtonDescription")}
                 control={
@@ -503,6 +528,8 @@ function SettingsViewBase({
                 }
               />
             </SettingsSection>
+
+            <DesktopSettingsSection t={t} onError={onError} />
           </>
         ) : null}
 
@@ -510,6 +537,15 @@ function SettingsViewBase({
           <>
             <SettingsSection title={t("settings.gameEffects")}>
               <GameEffectsSettingsRows
+                settings={gameBrowserSettings}
+                t={t}
+                onError={onError}
+                onSave={saveNonFontPatch}
+              />
+            </SettingsSection>
+
+            <SettingsSection title={t("settings.backgroundRoles")}>
+              <BackgroundFrameRateSettingsRow
                 settings={gameBrowserSettings}
                 t={t}
                 onError={onError}
@@ -587,62 +623,71 @@ function SettingsViewBase({
         ) : null}
 
         {activeSection === "data" ? (
-          <SettingsSection>
-            <SettingsRow
-              title={t("settings.globalWebProfile")}
-              description={t("settings.globalWebProfileDescription")}
-              control={
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={isGlobalWebProfileClearing}
-                  onClick={() => void handleClearGlobalWebProfile()}
-                >
-                  <RotateCcw className={isGlobalWebProfileClearing ? "spin" : undefined} size={14} />
-                  {t("settings.globalWebProfileClear")}
-                </Button>
-              }
+          <>
+            <SettingsSection>
+              <SettingsRow
+                title={t("settings.globalWebProfile")}
+                description={t("settings.globalWebProfileDescription")}
+                control={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isGlobalWebProfileClearing}
+                    onClick={() => void handleClearGlobalWebProfile()}
+                  >
+                    <RotateCcw className={isGlobalWebProfileClearing ? "spin" : undefined} size={14} />
+                    {t("settings.globalWebProfileClear")}
+                  </Button>
+                }
+              />
+              <SettingsRow
+                title={t("settings.chromeImport")}
+                description={t("settings.chromeImportEntryDescription")}
+                control={<ChromeProfileImportFlow games={games} roles={roles} t={t} onError={onError} />}
+              />
+              <SettingsRow
+                title={t("settings.portableExport")}
+                description={t("settings.portableExportDescription")}
+                control={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isPortableBusy}
+                    onClick={handleOpenPortableExport}
+                  >
+                    <FileJson size={14} />
+                    {t("settings.exportJson")}
+                  </Button>
+                }
+              />
+              <SettingsRow
+                title={t("settings.portableImport")}
+                description={t("settings.portableImportDescription")}
+                control={
+                  <Button
+                    type="button"
+                    disabled={isPortableBusy}
+                    onClick={() => void handlePreviewPortableImport()}
+                  >
+                    <Upload size={14} />
+                    {t("settings.importJson")}
+                  </Button>
+                }
+              />
+              {portableMessage ? (
+                <div className="glass-divider border-b px-4 py-3 text-xs font-medium leading-5 text-muted-foreground last:border-b-0">
+                  {portableMessage}
+                </div>
+              ) : null}
+            </SettingsSection>
+            <DataBackupSettingsSection
+              disabled={isPortableBusy}
+              revision={backupRevision}
+              t={t}
+              onError={onError}
+              onPreview={(preview) => openPortablePreview(preview, true)}
             />
-            <SettingsRow
-              title={t("settings.chromeImport")}
-              description={t("settings.chromeImportEntryDescription")}
-              control={<ChromeProfileImportFlow games={games} roles={roles} t={t} onError={onError} />}
-            />
-            <SettingsRow
-              title={t("settings.portableExport")}
-              description={t("settings.portableExportDescription")}
-              control={
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={isPortableBusy}
-                  onClick={handleOpenPortableExport}
-                >
-                  <FileJson size={14} />
-                  {t("settings.exportJson")}
-                </Button>
-              }
-            />
-            <SettingsRow
-              title={t("settings.portableImport")}
-              description={t("settings.portableImportDescription")}
-              control={
-                <Button
-                  type="button"
-                  disabled={isPortableBusy}
-                  onClick={() => void handlePreviewPortableImport()}
-                >
-                  <Upload size={14} />
-                  {t("settings.importJson")}
-                </Button>
-              }
-            />
-            {portableMessage ? (
-              <div className="glass-divider border-b px-4 py-3 text-xs font-medium leading-5 text-muted-foreground last:border-b-0">
-                {portableMessage}
-              </div>
-            ) : null}
-          </SettingsSection>
+          </>
         ) : null}
 
         {activeSection === "updates" ? (
@@ -691,6 +736,21 @@ function SettingsViewBase({
                 </div>
               }
             />
+            {updateStatus?.releaseNotes && updateStatus.availableVersion ? (
+              <div className="grid gap-2 px-4 py-3">
+                <h3 className="text-body font-medium">
+                  {t("settings.updateNotes").replace("{version}", updateStatus.availableVersion)}
+                </h3>
+                <div
+                  className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words text-xs leading-5 text-muted-foreground"
+                  role="region"
+                  aria-label={t("settings.updateNotes").replace("{version}", updateStatus.availableVersion)}
+                  tabIndex={0}
+                >
+                  {updateStatus.releaseNotes}
+                </div>
+              </div>
+            ) : null}
           </SettingsSection>
         ) : null}
 
@@ -746,6 +806,7 @@ function SettingsViewBase({
       {portableImportPreview ? (
         <PortableImportDialog
           isBusy={isPortableBusy}
+          isRestore={isBackupRestore}
           preview={portableImportPreview}
           resolutions={portableImportResolutions}
           selection={portableImportSelection}

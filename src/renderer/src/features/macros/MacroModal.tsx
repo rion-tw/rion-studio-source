@@ -6,6 +6,8 @@ import { useLocation, useNavigate, useParams } from "react-router";
 
 import { EditorNotFound, EditorPage } from "../../components/EditorPage";
 
+import { TagField } from "../../components/TagField";
+
 import { moveItemById } from "../../app/reorderItems";
 
 import { Button } from "../../components/ui/button";
@@ -33,9 +35,9 @@ import { cn } from "../../lib/utils";
 
 import { areMacroTriggersEqual, isReservedBrowserZoomMacroTrigger, isReservedQuickAccessMacroTrigger, isReservedRuntimeTabSwitchMacroTrigger, macroShortcutSourcesOverlap, MACRO_OVERLAY_TRIGGER } from "../../../../shared/macroShortcuts";
 
-import { isValidMacroClickOffset } from "../../../../shared/macroCoordinates";
+import { areValidMacroLoopLimits, DEFAULT_MACRO_SETTINGS, MACRO_DELAY_MAX_MS } from "../../../../shared/macroSettings";
 
-import { DEFAULT_MACRO_SETTINGS, isValidMacroKeyHoldDuration, MACRO_DELAY_MAX_MS } from "../../../../shared/macroSettings";
+import { collectTags } from "../../../../shared/tags";
 
 import type { Game, Macro, MacroActivationMode, MacroKeyAction, MacroRepeat, MacroSettings, MacroStep, Role } from "../../../../shared/types";
 
@@ -51,6 +53,18 @@ import { MacroMindMapPanel } from "./MacroMindMap";
 
 import { MacroExecutionFields } from "./MacroExecutionFields";
 
+import { useMacroFormHistory } from "./macroFormHistory";
+
+import { MacroLoopLimitFields } from "./MacroLoopLimitFields";
+
+import { MacroStepToolbar, type MacroTrialControl } from "./MacroStepToolbar";
+
+import { findMacroStepError } from "./macroStepValidation";
+
+import { applyMacroTemplate, MACRO_TEMPLATES } from "./macroTemplates";
+
+import type { MacroTrialRun } from "./useMacroTrial";
+
 interface MacroEditorRouteProps {
   games: Game[];
   isSaving: boolean;
@@ -59,6 +73,15 @@ interface MacroEditorRouteProps {
   roles: Role[];
   t: Translator;
   onSave: (form: MacroFormState) => Promise<Macro | undefined>;
+  trial?: MacroEditorTrial;
+}
+
+export interface MacroEditorTrial {
+  getError: (run: MacroTrialRun | undefined) => string | undefined;
+  isRunning: (run: MacroTrialRun | undefined) => boolean;
+  isStarting: boolean;
+  onStart: (form: MacroFormState) => Promise<MacroTrialRun | undefined>;
+  onStop: (run: MacroTrialRun) => Promise<void>;
 }
 
 function MacroEditorRoute(props: MacroEditorRouteProps): JSX.Element {
@@ -97,11 +120,13 @@ function MacroEditor({
   macros,
   roles,
   t,
-  onSave
+  onSave,
+  trial
 }: MacroEditorRouteProps & { initialForm: MacroFormState; isRemoved: boolean }): JSX.Element {
   const navigate = useNavigate();
   const initialFormRef = useRef(initialForm);
-  const [form, setForm] = useState(initialForm);
+  const { canRedo, canUndo, form, redo, setForm, undo } = useMacroFormHistory(initialForm);
+  const [trialRun, setTrialRun] = useState<MacroTrialRun>();
   const isDirty = !areEditorFormsEqual(initialFormRef.current, form);
   const shortcutConflict = useMemo(() => {
     if (!form.trigger) {
@@ -139,24 +164,9 @@ function MacroEditor({
   ))
     ? t("macroForm.saveHint.invalidMacroTarget")
     : undefined;
-  const holdDurationError = form.steps.some((step) => (
-    step.type === "key" && (
-      step.action === "hold_for_duration"
-        ? !isValidMacroKeyHoldDuration(step.durationMs ?? Number.NaN)
-        : step.durationMs !== undefined
-    )
-  ))
-    ? t("macroForm.saveHint.invalidHoldDuration")
-    : undefined;
-  // Core stores delays as whole milliseconds (u32); a negative or fractional
-  // value would otherwise only fail on save with an untranslated decode error.
-  const delayError = form.steps.some((step) => step.type === "delay" && !isValidMacroInterval(step.ms))
-    ? t("macroForm.saveHint.invalidInterval").replace("{max}", MACRO_DELAY_MAX_MS.toLocaleString("en-US"))
-    : undefined;
-  // Core rejects out-of-range click offsets (MACRO_CLICK_PERCENT_INVALID) only
-  // on save; the number input's min/max attributes do not stop typed values.
-  const clickOffsetError = form.steps.some((step) => step.type === "click" && !hasValidClickOffsets(step))
-    ? t("macroForm.saveHint.invalidClickOffset")
+  const stepValueError = findMacroStepError(form.steps, t);
+  const loopLimitError = form.repeat.type === "loop" && !areValidMacroLoopLimits(form.repeat)
+    ? t("macroForm.saveHint.invalidLoopLimit")
     : undefined;
   const activationError = form.activationMode === "hold" && !form.trigger
     ? t("macroForm.saveHint.holdNeedsShortcut")
@@ -181,12 +191,11 @@ function MacroEditor({
     (form.repeat.type === "once" || isValidMacroInterval(form.repeat.intervalMs)) &&
     !activationError &&
     !shortcutSourceError &&
-    !holdDurationError &&
-    !delayError &&
-    !clickOffsetError &&
+    !stepValueError &&
+    !loopLimitError &&
     !macroStepError &&
     !shortcutConflict;
-  const saveHint = shortcutConflict ?? shortcutSourceError ?? activationError ?? holdDurationError ?? delayError ?? clickOffsetError ?? macroStepError ?? nameError ?? stepCountError ?? (
+  const saveHint = shortcutConflict ?? shortcutSourceError ?? activationError ?? stepValueError ?? loopLimitError ?? macroStepError ?? nameError ?? stepCountError ?? (
     form.executionMode !== "source_role" && form.roleIds.length === 0
       ? t(form.id ? "macroForm.saveHint.unassigned" : "macroForm.saveHint.needsRole")
       : form.steps.length === 0
@@ -207,6 +216,21 @@ function MacroEditor({
   function handleCancel(): void {
     navigate("/macros", { replace: true });
   }
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent): void {
+      // A recorder or an open dialog owns its own keys.
+      if (event.defaultPrevented || event.altKey || !(event.metaKey || event.ctrlKey) || isSaving ||
+        (event.target instanceof Element && event.target.closest("dialog"))) return;
+      const key = event.key.toLowerCase();
+      if (key !== "z" && !(key === "y" && event.ctrlKey && !event.shiftKey)) return;
+      event.preventDefault();
+      if (key === "y" || event.shiftKey) redo();
+      else undo();
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isSaving, redo, undo]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -258,9 +282,39 @@ function MacroEditor({
         shortcutSourceError={shortcutSourceError}
         t={t}
         onChange={setForm}
+        stepToolbar={(
+          <MacroStepToolbar
+            canRedo={canRedo}
+            canTry={!stepValueError && !macroStepError && !nameError && !stepCountError && !shortcutSourceError &&
+              form.steps.some((step) => !step.disabled) && !isRemoved}
+            canUndo={canUndo}
+            isSaving={isSaving}
+            t={t}
+            trial={createTrialControl(trial, form, trialRun, setTrialRun)}
+            onRedo={redo}
+            onUndo={undo}
+          />
+        )}
       />
     </EditorPage>
   );
+}
+
+function createTrialControl(
+  trial: MacroEditorTrial | undefined,
+  form: MacroFormState,
+  run: MacroTrialRun | undefined,
+  setRun: (run: MacroTrialRun) => void
+): MacroTrialControl | undefined {
+  return trial && {
+    error: trial.getError(run),
+    isRunning: trial.isRunning(run),
+    isStarting: trial.isStarting,
+    onStart: () => void trial.onStart(form).then((next) => next && setRun(next)),
+    onStop: () => {
+      if (run) void trial.onStop(run);
+    }
+  };
 }
 
 interface MacroFormProps {
@@ -274,6 +328,7 @@ interface MacroFormProps {
   roles: Role[];
   shortcutConflict?: string;
   shortcutSourceError?: string;
+  stepToolbar: JSX.Element;
   t: Translator;
 }
 
@@ -288,6 +343,7 @@ function MacroForm({
   roles,
   shortcutConflict,
   shortcutSourceError,
+  stepToolbar,
   t
 }: MacroFormProps): JSX.Element {
   const firstCallableMacroTargetId = macroTargetOptions.find(
@@ -302,6 +358,8 @@ function MacroForm({
     { type: "key", action: "hold_for_duration", label: t("macroForm.addTimedHold") },
     { type: "key", action: "hold_until_stop", label: t("macroForm.addHold") },
     { type: "click", label: t("macroForm.addClick") },
+    { type: "drag", label: t("macro.step.drag") },
+    { type: "scroll", label: t("macro.step.scroll") },
     { type: "delay", label: t("macroForm.addDelay") },
     { type: "macro", label: t("macroForm.addMacro") }
   ];
@@ -502,23 +560,30 @@ function MacroForm({
 
                       updateRepeat(
                         repeatType === "loop"
-                          ? {
-                              type: "loop",
-                              intervalMs: form.repeat.type === "loop"
-                                ? form.repeat.intervalMs
-                                : macroSettings.defaultLoopDelayMs
-                            }
+                          ? form.repeat.type === "loop"
+                            ? form.repeat
+                            : { type: "loop", intervalMs: macroSettings.defaultLoopDelayMs }
                           : { type: "once" }
                       );
                     }}
                   />
                   {form.repeat.type === "loop" ? (
-                    <MacroIntervalControl
-                      disabled={isSaving}
-                      t={t}
-                      value={form.repeat.intervalMs}
-                      onChange={(intervalMs) => updateRepeat({ type: "loop", intervalMs })}
-                    />
+                    <>
+                      <MacroIntervalControl
+                        disabled={isSaving}
+                        t={t}
+                        value={form.repeat.intervalMs}
+                        onChange={(intervalMs) => update((current) => current.repeat.type === "loop"
+                          ? { ...current, repeat: { ...current.repeat, intervalMs } }
+                          : current)}
+                      />
+                      <MacroLoopLimitFields
+                        disabled={isSaving}
+                        repeat={form.repeat}
+                        t={t}
+                        onChange={updateRepeat}
+                      />
+                    </>
                   ) : null}
                 </div>
               </FormField>
@@ -553,6 +618,18 @@ function MacroForm({
                 </MacroHelpSection>
               </HelpPanel>
             </div>
+
+            <Surface className="p-4" padding="none" variant="inset">
+              <TagField
+                description={t("macroForm.tagsDescription")}
+                disabled={isSaving}
+                id="macro-tags"
+                suggestions={collectTags(macros)}
+                t={t}
+                tags={form.tags ?? []}
+                onChange={(tags) => update((current) => ({ ...current, tags }))}
+              />
+            </Surface>
           </aside>
 
           <div className="grid content-start gap-4">
@@ -560,6 +637,7 @@ function MacroForm({
             <Surface className="grid content-start gap-3 p-4" padding="none" variant="inset">
               <FormField label={t("macroForm.steps")} description={t("macroForm.stepsDescription")}>
                 <div className="grid gap-3">
+                  {stepToolbar}
                   {form.steps.length === 0 ? (
                     <div className="glass-control grid min-h-44 place-items-center rounded-md border border-dashed border-border/60 p-6 text-center">
                       <div className="grid max-w-xs gap-2 text-muted-foreground">
@@ -567,6 +645,7 @@ function MacroForm({
                         <p className="text-xs font-semibold leading-5">{t("macroForm.stepsEmpty")}</p>
                         <p className="text-caption font-medium">{t("macroForm.stepsEmptyHint")}</p>
                       </div>
+                      <MacroTemplatePicker disabled={isSaving} form={form} t={t} onChange={onChange} />
                     </div>
                   ) : (
                     <div className="glass-control grid overflow-hidden rounded-md [&>*:last-child]:border-b-0">
@@ -657,13 +736,41 @@ function MacroForm({
   );
 }
 
-function hasValidClickOffsets(step: Extract<MacroStep, { type: "click" }>): boolean {
-  const [unit, x, y] = step.unit === "px"
-    ? [step.unit, step.xPx, step.yPx] as const
-    : step.unit === "reference-px"
-      ? [step.unit, step.xReferencePx, step.yReferencePx] as const
-      : ["percent", step.xPercent, step.yPercent] as const;
-  return isValidMacroClickOffset(x, unit) && isValidMacroClickOffset(y, unit);
+function MacroTemplatePicker({
+  disabled,
+  form,
+  onChange,
+  t
+}: {
+  disabled: boolean;
+  form: MacroFormState;
+  onChange: (form: MacroFormState) => void;
+  t: Translator;
+}): JSX.Element {
+  return (
+    <div className="mt-3 grid w-full gap-2 text-left" data-macro-templates>
+      <div>
+        <p className="text-control font-semibold text-foreground">{t("macroTemplate.title")}</p>
+        <p className="text-caption text-muted-foreground">{t("macroTemplate.hint")}</p>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {MACRO_TEMPLATES.map((template) => (
+          <Button
+            key={template.id}
+            type="button"
+            variant="outline"
+            className="h-auto min-w-0 flex-col items-start gap-0.5 whitespace-normal px-3 py-2 text-left"
+            data-macro-template={template.id}
+            disabled={disabled}
+            onClick={() => onChange(applyMacroTemplate(form, template))}
+          >
+            <span className="text-control font-semibold">{t(template.nameKey)}</span>
+            <span className="text-caption font-normal text-muted-foreground">{t(template.descriptionKey)}</span>
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export default MacroEditorRoute;

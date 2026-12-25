@@ -112,3 +112,6 @@ include!("behavior_73_appkit_failed_tab_selection.rs");
 include!("behavior_74_last_tab_close_recovery_cohort.rs");
 include!("behavior_75_move_launching_tab.rs");
 include!("behavior_76_closed_tabs_stay_saved.rs");
+include!("behavior_77_role_page_recovery.rs");
+include!("behavior_78_desktop_companion.rs");
+include!("behavior_79_workspace_cell_enlargement.rs");

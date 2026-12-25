@@ -1,4 +1,5 @@
 import { allowsMacroSource } from "../../../../shared/macroExecution";
+import { hasTag } from "../../../../shared/tags";
 import type { Macro, Role } from "../../../../shared/types";
 import type { Translator } from "../../i18n";
 import {
@@ -36,6 +37,7 @@ interface GetMacroListItemsOptions {
   roles: Role[];
   sort: MacroListSortState;
   t: Translator;
+  tagFilter?: string;
 }
 
 interface SortableMacro {
@@ -96,7 +98,8 @@ export function getMacroListItems({
   roleFilterId,
   roles,
   sort,
-  t
+  t,
+  tagFilter = ""
 }: GetMacroListItemsOptions): Macro[] {
   const roleById = new Map(roles.map((role) => [role.id, role]));
   const roleIndexById = createRoleIndex(roles);
@@ -108,6 +111,8 @@ export function getMacroListItems({
       if (roleFilterId && !(macro.executionMode === "source_role" ? allowsMacroSource(macro, roleFilterId) : macro.roleIds.includes(roleFilterId))) {
         return false;
       }
+
+      if (tagFilter && !hasTag(macro, tagFilter)) return false;
 
       if (!normalizedQuery) {
         return true;
@@ -124,6 +129,7 @@ export function getMacroListItems({
 
       return [
         macro.name,
+        ...macro.tags ?? [],
         ...roleNames,
         ...shortcutSourceRoleNames,
         formatMacroShortcut(macro.trigger, t),

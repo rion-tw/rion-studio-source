@@ -26,6 +26,7 @@
         let action = if duration_ms.is_some() { "hold_for_duration" } else { "tap" };
         MacroStepDefinition::Key {
             id: id.to_owned(),
+            disabled: None,
             code: code.to_owned(),
             modifiers: None,
             action: Some(action.to_owned()),

@@ -443,16 +443,28 @@ fn mark_stopped_roots_failed(
                     .any(|intent| intent.sequence == candidate.sequence)
             })
         });
-        if restarting || root.cancelled.load(Ordering::Acquire) {
-            continue;
+        if restarting {
+            root.restarting_after_recovery
+                .store(true, Ordering::Release);
         }
-        if let Ok(mut failed_role_id) = root.failed_role_id.lock()
-            && failed_role_id.is_none()
-        {
-            *failed_role_id = Some(role_id.to_owned());
-            if let Ok(mut message) = root.failure_message.lock() {
-                *message = Some(INPUT_RECOVERY_STOPPED_MESSAGE.to_owned());
-            }
+        if !restarting {
+            fail_for_role(root, role_id, INPUT_RECOVERY_STOPPED_MESSAGE);
+        }
+    }
+}
+
+/// Records why an external authority is about to cancel this invocation. A stop
+/// that came first stays a stop, and the first Role that failed is reported.
+fn fail_for_role(control: &InvocationControl, role_id: &str, message: &str) {
+    if control.cancelled.load(Ordering::Acquire) {
+        return;
+    }
+    if let Ok(mut failed_role_id) = control.failed_role_id.lock()
+        && failed_role_id.is_none()
+    {
+        *failed_role_id = Some(role_id.to_owned());
+        if let Ok(mut failure) = control.failure_message.lock() {
+            *failure = Some(message.to_owned());
         }
     }
 }

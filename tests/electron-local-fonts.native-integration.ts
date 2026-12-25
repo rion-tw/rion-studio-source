@@ -6,7 +6,9 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
 import { build } from "vite";
-import { ELECTRON_CHROMIUM_RUNTIME_CONTRACT_VERSION } from "../src/electron/main/chromiumRuntimeBootstrap";
+import {
+  ELECTRON_CHROMIUM_RUNTIME_CONTRACT_VERSION
+} from "../src/electron/main/chromiumRuntimeRegistration";
 
 const executeFile = promisify(execFile);
 const require = createRequire(import.meta.url);

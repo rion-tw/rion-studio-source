@@ -103,6 +103,37 @@ pub enum BrowserAction {
         #[ts(type = "\"left\" | \"middle\" | \"right\"")]
         button: String,
     },
+    Wheel {
+        #[ts(
+            type = "\"top-left\" | \"top-center\" | \"top-right\" | \"center-left\" | \"center\" | \"center-right\" | \"bottom-left\" | \"bottom-center\" | \"bottom-right\" | null"
+        )]
+        anchor: Option<String>,
+        #[ts(type = "\"percent\" | \"px\" | \"reference-px\"")]
+        unit: String,
+        x: f64,
+        y: f64,
+        #[serde(rename = "deltaX")]
+        #[ts(rename = "deltaX")]
+        delta_x: i32,
+        #[serde(rename = "deltaY")]
+        #[ts(rename = "deltaY")]
+        delta_y: i32,
+    },
+    /// One edge of a Core-paced drag. Core always pairs `down` with `up`.
+    Pointer {
+        #[ts(type = "\"down\" | \"move\" | \"up\"")]
+        phase: String,
+        #[ts(
+            type = "\"top-left\" | \"top-center\" | \"top-right\" | \"center-left\" | \"center\" | \"center-right\" | \"bottom-left\" | \"bottom-center\" | \"bottom-right\" | null"
+        )]
+        anchor: Option<String>,
+        #[ts(type = "\"percent\" | \"px\" | \"reference-px\"")]
+        unit: String,
+        x: f64,
+        y: f64,
+        #[ts(type = "\"left\" | \"middle\" | \"right\"")]
+        button: String,
+    },
 }
 
 fn default_browser_action_modifier_ownership() -> String {
@@ -930,7 +961,7 @@ pub enum MacroTrigger {
         meta: bool,
     },
     MouseButton {
-        #[ts(type = "\"middle\"")]
+        #[ts(type = "\"middle\" | \"back\" | \"forward\"")]
         button: String,
         ctrl: bool,
         alt: bool,
@@ -948,6 +979,22 @@ pub enum MacroRepeat {
         #[serde(rename = "intervalMs")]
         #[ts(rename = "intervalMs")]
         interval_ms: u32,
+        /// Stops the loop after this many finished rounds.
+        #[serde(
+            rename = "maxIterations",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[ts(rename = "maxIterations", optional)]
+        max_iterations: Option<u32>,
+        /// Starts no new round once the loop has run this long.
+        #[serde(
+            rename = "maxDurationMs",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[ts(rename = "maxDurationMs", optional)]
+        max_duration_ms: Option<u32>,
     },
 }
 
@@ -980,9 +1027,15 @@ pub enum MacroStepDefinition {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         label: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        disabled: Option<bool>,
     },
     Click {
         id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        disabled: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional, type = "\"left\" | \"middle\" | \"right\"")]
         button: Option<String>,
@@ -996,12 +1049,67 @@ pub enum MacroStepDefinition {
         #[ts(flatten)]
         position: MacroClickDefinition,
     },
+    Scroll {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        disabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(
+            optional,
+            type = "\"top-left\" | \"top-center\" | \"top-right\" | \"center-left\" | \"center\" | \"center-right\" | \"bottom-left\" | \"bottom-center\" | \"bottom-right\""
+        )]
+        anchor: Option<String>,
+        #[serde(flatten)]
+        #[ts(flatten)]
+        position: MacroClickDefinition,
+        #[serde(rename = "deltaX")]
+        #[ts(rename = "deltaX")]
+        delta_x: i32,
+        #[serde(rename = "deltaY")]
+        #[ts(rename = "deltaY")]
+        delta_y: i32,
+    },
+    Drag {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        disabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional, type = "\"left\" | \"middle\" | \"right\"")]
+        button: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(
+            optional,
+            type = "\"top-left\" | \"top-center\" | \"top-right\" | \"center-left\" | \"center\" | \"center-right\" | \"bottom-left\" | \"bottom-center\" | \"bottom-right\""
+        )]
+        anchor: Option<String>,
+        #[serde(flatten)]
+        #[ts(flatten)]
+        position: MacroClickDefinition,
+        /// The end point uses the unit and anchor of the start point.
+        #[serde(rename = "toX")]
+        #[ts(rename = "toX")]
+        to_x: f64,
+        #[serde(rename = "toY")]
+        #[ts(rename = "toY")]
+        to_y: f64,
+        #[serde(rename = "durationMs")]
+        #[ts(rename = "durationMs")]
+        duration_ms: u32,
+    },
     Delay {
         id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        disabled: Option<bool>,
         ms: u32,
     },
     Macro {
         id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        disabled: Option<bool>,
         #[serde(rename = "macroId")]
         #[ts(rename = "macroId")]
         macro_id: String,
@@ -1011,6 +1119,18 @@ pub enum MacroStepDefinition {
         #[ts(optional, type = "\"wait\" | \"trigger\"")]
         call_mode: Option<String>,
     },
+}
+
+impl MacroStepDefinition {
+    pub(crate) fn is_disabled(&self) -> bool {
+        let (Self::Key { disabled, .. }
+        | Self::Click { disabled, .. }
+        | Self::Scroll { disabled, .. }
+        | Self::Drag { disabled, .. }
+        | Self::Delay { disabled, .. }
+        | Self::Macro { disabled, .. }) = self;
+        disabled.unwrap_or(false)
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, TS)]
@@ -1048,6 +1168,24 @@ pub enum MacroClickDefinition {
         #[ts(rename = "yReferencePx")]
         y_reference_px: f64,
     },
+}
+
+impl MacroClickDefinition {
+    pub(crate) fn unit_and_point(&self) -> (&'static str, f64, f64) {
+        match self {
+            Self::Percent {
+                x_percent,
+                y_percent,
+                ..
+            } => ("percent", *x_percent, *y_percent),
+            Self::Pixels { x_px, y_px, .. } => ("px", *x_px, *y_px),
+            Self::ReferencePixels {
+                x_reference_px,
+                y_reference_px,
+                ..
+            } => ("reference-px", *x_reference_px, *y_reference_px),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, TS)]
@@ -1189,6 +1327,14 @@ pub enum MacroOverlayRequestRecord {
         #[ts(rename = "shortcutCycleId")]
         shortcut_cycle_id: String,
     },
+    TimerStart {
+        seconds: u32,
+    },
+    TimerClear {
+        #[ts(rename = "timerId")]
+        timer_id: String,
+    },
+    ToggleCell,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, TS)]
@@ -1230,6 +1376,23 @@ pub enum MacroExecutionMode {
     SourceRole,
     #[default]
     SelectedRoles,
+}
+
+impl From<StateMacroRecord> for MacroDefinition {
+    fn from(record: StateMacroRecord) -> Self {
+        Self {
+            execution_mode: record.execution_mode,
+            id: record.id,
+            enabled: record.enabled,
+            activation_mode: record.activation_mode,
+            name: record.name,
+            role_ids: record.role_ids,
+            shortcut_source_scope: record.shortcut_source_scope,
+            trigger: record.trigger,
+            repeat: record.repeat,
+            steps: record.steps,
+        }
+    }
 }
 
 impl MacroDefinition {

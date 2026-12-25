@@ -1,6 +1,7 @@
 import designTokensCss from "../../shared/designTokens.css?raw";
 import indicatorCss from "../../shared/browser-overlay/runtimeIndicators.css?raw";
 import indicatorSource from "../../shared/browser-overlay/runtimeIndicators.js?raw";
+import { isBackgroundFrameRate } from "../../shared/backgroundFrameRate";
 import {
   isGameEffectRuntimeSettings,
   type GameEffectRuntimeSettings
@@ -13,6 +14,7 @@ import {
   CHROMIUM_ROLE_PAGE_PRESENTATION_CHANNEL,
   isChromiumRolePagePresentationMessage
 } from "../ipc/chromiumRolePagePresentationProtocol";
+import { installChromiumRoleFrameRateRuntime } from "./chromiumRoleFrameRateRuntime";
 import { installChromiumRoleGameEffectsRuntime } from "./chromiumRoleGameEffectsRuntime";
 
 const INDICATOR_CSS_TOKEN = JSON.stringify("__RION_STUDIO_RUNTIME_INDICATOR_CSS__");
@@ -72,12 +74,32 @@ function installEffects(
   return typeof setter === "function" ? setter as EffectsSetter : null;
 }
 
+/** A page keeps the browser's own frame scheduling until a limit first applies to it. */
+function createFrameRateLimit(ports: ChromiumRolePagePresentationPorts): (limit: number) => void {
+  let setLimit: ((limit: number) => void) | null = null;
+  return (limit) => {
+    if (setLimit) {
+      setLimit(limit);
+      return;
+    }
+    if (limit === 0) return;
+    const setter = ports.contextBridge.executeInMainWorld({
+      func: installChromiumRoleFrameRateRuntime as (...args: never[]) => unknown,
+      args: [limit]
+    });
+    if (typeof setter === "function") setLimit = setter as (limit: number) => void;
+  };
+}
+
 export function installChromiumRolePagePresentation(ports: ChromiumRolePagePresentationPorts): boolean {
   if (!ports.isMainFrame) return false;
   let setEffects: EffectsSetter | null = null;
+  const setFrameRate = createFrameRateLimit(ports);
   try {
     const initial = ports.ipc.sendSync(CHROMIUM_ROLE_GAME_EFFECTS_SYNC_CHANNEL) as
-      Partial<Record<"effects" | "trace", unknown>> | null;
+      Partial<Record<"effects" | "frameRate" | "trace", unknown>> | null;
+    // Before the effect hooks: their per-frame copy counts follow the page's frames.
+    if (initial && isBackgroundFrameRate(initial.frameRate)) setFrameRate(initial.frameRate);
     if (initial && isGameEffectRuntimeSettings(initial.effects)) {
       setEffects = installEffects(ports, initial.effects, initial.trace === true);
     }
@@ -94,6 +116,14 @@ export function installChromiumRolePagePresentation(ports: ChromiumRolePagePrese
         setEffects?.(settings.brightness, settings.dimBrightSkills, settings.hideHitEffects, settings.density);
       } catch {
         // The main-world runtime is presentation-only.
+      }
+      return;
+    }
+    if (message.type === "frameRate") {
+      try {
+        setFrameRate(message.limit);
+      } catch {
+        // The page keeps the frame rate it had.
       }
       return;
     }

@@ -68,6 +68,9 @@ export function installElectronQuickMenu(
       presentMainWindow: () => input.lifecycle.presentMainWindow(),
       requestQuit: () => input.lifecycle.requestQuit(),
       showGameWindow: (windowId) => input.runtimeActions.showGameWindow(windowId),
+      stopAllMacros: async () => {
+        await input.core.invoke({ type: "macroStopAll" });
+      },
       stopAllRoles: () => stopAllRoles(input.core)
     },
     apply: (entries, onAction) => host.apply(entries, onAction),

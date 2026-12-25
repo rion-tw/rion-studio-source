@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 
-import type { BaseWindow, Session, WebContents } from "electron";
+import type { BaseWindow, Extension, Session, WebContents } from "electron";
 import type {
   ExtensionPackageRecord,
   ExtensionRoleRecord,
@@ -20,8 +20,17 @@ import {
 import type {
   CompatibilityReadyCallback
 } from "../../../third_party/electron-chrome-extensions/src/browser/api/compatibility";
+import type {
+  RionExtensionAction
+} from "../../../third_party/electron-chrome-extensions/src/browser/api/rion-action";
+import {
+  extensionOptionsUrl,
+  type OpenRionExtensionPage
+} from "../../../third_party/electron-chrome-extensions/src/browser/api/rion-pages";
 
+import type { ExtensionPageRequest } from "../../shared/extensions";
 import { ChromiumExtensionBootstrap } from "./chromiumExtensionBootstrap";
+import { extensionPageError, type ChromiumExtensionPageWindows } from "./chromiumExtensionPageWindows";
 
 const EXTENSION_DEADLINE_MS = 15_000;
 // Large MV3 workers can remain in native `starting` while Chromium initializes
@@ -55,6 +64,16 @@ interface CompatibilityHostPort {
   addTab: (tab: WebContents, window: BaseWindow) => void;
   moveTab: (tab: WebContents, previous: BaseWindow, next: BaseWindow) => void;
   removeTab: (tab: WebContents) => void;
+  clickAction: (extensionId: string, tab: WebContents) => void;
+  inspectAction: (extension: Extension, tab: WebContents) => RionExtensionAction | null;
+}
+
+/** What a person can open for one extension a running role has loaded. */
+export interface RoleExtensionPages {
+  readonly action: boolean;
+  readonly extensionId: string;
+  readonly name: string;
+  readonly options: boolean;
 }
 
 interface ExtensionLoggerPort {
@@ -72,11 +91,13 @@ export interface ChromiumExtensionSessionsInput {
   readonly compatibilityPreloadPath?: string;
   readonly createCompatibilityHost?: (
     session: Session,
-    onReady: CompatibilityReadyCallback
+    onReady: CompatibilityReadyCallback,
+    openPage: OpenRionExtensionPage
   ) => CompatibilityHostPort;
   readonly deadlineMs?: number;
   readonly logger?: ExtensionLoggerPort;
   readonly now?: () => string;
+  readonly pageWindows?: ChromiumExtensionPageWindows;
 }
 
 interface Entry {
@@ -396,12 +417,15 @@ export class ChromiumExtensionSessions {
       const onReady: CompatibilityReadyCallback = (extensionId, record, versionId) => {
         this.#bootstraps.get(session)?.get(extensionId)?.compatibilityReady(record, versionId);
       };
+      const openPage: OpenRionExtensionPage = ({ extension, opener, url }) =>
+        this.#input.pageWindows?.request(session, { extensionId: extension.id, opener, url }) ?? false;
       if (this.#input.createCompatibilityHost) {
-        host = this.#input.createCompatibilityHost(session, onReady);
+        host = this.#input.createCompatibilityHost(session, onReady, openPage);
       } else if (this.#input.compatibilityPreloadPath) {
         host = new RionChromeExtensions({
           license: "GPL-3.0",
           onCompatibilityReady: onReady,
+          openExtensionPage: openPage,
           preloadPath: this.#input.compatibilityPreloadPath,
           requestPermissions: async () => false,
           session
@@ -414,6 +438,68 @@ export class ChromiumExtensionSessions {
     host.addTab(surface.contents as WebContents, surface.window as BaseWindow);
     entry.surfaceState = "registered";
     return host;
+  }
+
+  /** The window of a running role and its extensions that have something to open. */
+  menu(roleId: string): Readonly<{ extensions: readonly RoleExtensionPages[]; window: BaseWindow }> | null {
+    const running = this.#running(roleId);
+    if (!running) return null;
+    const extensions = running.session.extensions.getAllExtensions().map((extension) => ({
+      action: running.host.inspectAction(extension, running.contents)?.enabled ?? false,
+      extensionId: extension.id,
+      name: extension.name,
+      options: extensionOptionsUrl(extension) !== null
+    })).filter((pages) => pages.action || pages.options);
+    return { extensions, window: running.window };
+  }
+
+  /** Opens a page over `parent`, or over the role's own window. */
+  async openPage({ extensionId, page, roleId }: ExtensionPageRequest, parent?: BaseWindow): Promise<void> {
+    const windows = this.#input.pageWindows;
+    const before = this.#running(roleId);
+    if (!windows || !before) {
+      throw extensionPageError("EXTENSIONS_ROLE_NOT_RUNNING", "The role is not running.");
+    }
+    const role = await this.core.invoke({ type: "roleGet", id: roleId });
+    // An idle service worker does not wake for the page's first message.
+    // Extensions without one reject here, which changes nothing.
+    await before.session.serviceWorkers
+      .startWorkerForScope(`chrome-extension://${extensionId}/`).catch(() => undefined);
+    const running = this.#running(roleId);
+    const extension = running?.session.extensions.getExtension(extensionId);
+    if (!running || running.entry !== before.entry) {
+      throw extensionPageError("EXTENSIONS_ROLE_NOT_RUNNING", "The role stopped before the page opened.");
+    }
+    const action = extension && page === "action"
+      ? running.host.inspectAction(extension, running.contents) : null;
+    const url = extension && page === "options" ? extensionOptionsUrl(extension) : action?.popupUrl;
+    if (!extension || (page === "action" ? !action?.enabled : !url)) {
+      throw extensionPageError("EXTENSIONS_PAGE_UNAVAILABLE", "The extension has no such page right now.");
+    }
+    const target = {
+      extensionId, extensionName: extension.name, roleName: role.name, session: running.session,
+      url: url ?? extension.url
+    };
+    const window = parent ?? running.window;
+    if (page === "options") return windows.openPage(target, window);
+    if (url) return windows.openPopup(target, window);
+    windows.allowAnswer(target, window);
+    running.host.clickAction(extensionId, running.contents);
+  }
+
+  #running(roleId: string): Readonly<{
+    contents: WebContents; entry: Entry; host: CompatibilityHostPort; session: Session; window: BaseWindow;
+  }> | null {
+    const entry = this.#entries.get(roleId);
+    if (!entry?.host || !entry.surface?.window || entry.released || entry.surfaceState !== "registered" ||
+        entry.compatibilityError) return null;
+    return {
+      contents: entry.surface.contents as WebContents,
+      entry,
+      host: entry.host,
+      session: entry.handle.session as Session,
+      window: entry.surface.window as BaseWindow
+    };
   }
 
   /** Follows the committed native parent; never replaces the Role or its Session. */
@@ -434,6 +520,9 @@ export class ChromiumExtensionSessions {
     try {
       if (!previous.window || !next.window) throw new Error("EXTENSIONS_PARENT_MISSING");
       entry.host.moveTab(next.contents as WebContents, previous.window as BaseWindow, next.window as BaseWindow);
+      this.#input.pageWindows?.reparent(
+        handle.session as Session, previous.window as BaseWindow, next.window as BaseWindow
+      );
     } catch {
       this.#disableCompatibilityHost(entry, "reparent_tab_failed");
     }
@@ -458,6 +547,7 @@ export class ChromiumExtensionSessions {
       this.#recordSurfaceRetirementFailure(entry, "surface_identity_mismatch");
       return;
     }
+    this.#input.pageWindows?.closeSession(handle.session as Session);
     const registered = entry.surfaceState === "registered";
     const host = entry.host;
     entry.surfaceState = "retired";
@@ -476,6 +566,7 @@ export class ChromiumExtensionSessions {
 
   #disableCompatibilityHost(entry: Entry, reason: string): void {
     const session = entry.handle.session as Session;
+    this.#input.pageWindows?.closeSession(session);
     this.#poisonedSessions.add(session);
     this.#hosts.delete(session);
     this.#cancelBootstraps(session, "ELECTRON_EXTENSION_COMPATIBILITY_TAB_RETIRE_FAILED");

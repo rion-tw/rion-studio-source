@@ -49,13 +49,13 @@ describe.each(['darwin', 'win32'])('extension namespace compatibility (%s)', () 
     const { chrome, browser } = fixture();
     const previous = { configurable: true, get: () => ({ message: 'prior browser error' }) };
     Object.defineProperty(browser!.runtime, 'lastError', previous);
-    await new Promise<void>(resolve => browser!.tabs.create({}, () => {
-      expect(browser!.runtime.lastError?.message).toBe('RION_EXTENSION_API_UNAVAILABLE:tabs.create');
+    await new Promise<void>(resolve => browser!.tabs.update({}, () => {
+      expect(browser!.runtime.lastError?.message).toBe('RION_EXTENSION_API_UNAVAILABLE:tabs.update');
       expect(chrome.runtime.lastError?.message).toBe(browser!.runtime.lastError?.message);
       resolve();
     }));
     expect(chrome.runtime.lastError).toBeUndefined();
     expect(Object.getOwnPropertyDescriptor(browser!.runtime, 'lastError')?.get).toBe(previous.get);
-    await expect(browser!.tabs.create({})).rejects.toThrow('RION_EXTENSION_API_UNAVAILABLE:tabs.create');
+    await expect(browser!.tabs.update({})).rejects.toThrow('RION_EXTENSION_API_UNAVAILABLE:tabs.update');
   });
 });

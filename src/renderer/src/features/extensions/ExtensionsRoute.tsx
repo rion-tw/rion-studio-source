@@ -2,7 +2,7 @@ import { ArrowLeft, ArrowRight, Plus, Puzzle, Search, RefreshCw } from "lucide-r
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
 import type { ExtensionPackageRecord, ExtensionSnapshotRecord } from "../../../../shared/generated";
-import type { ExtensionStoreState, ExtensionUserCommand } from "../../../../shared/extensions";
+import type { ExtensionPageRequest, ExtensionStoreState, ExtensionUserCommand } from "../../../../shared/extensions";
 import type { AppLanguage, Role } from "../../../../shared/types";
 import type { TranslationKey, Translator } from "../../i18n";
 import { Button } from "../../components/ui/button";
@@ -30,7 +30,10 @@ const extensionErrorKeys: Readonly<Record<string, TranslationKey>> = {
   EXTENSIONS_UNPACKED_TOO_LARGE: "extensions.unpackedTooLarge",
   EXTENSIONS_SIGNATURE_INVALID: "extensions.signatureInvalid",
   EXTENSIONS_MANIFEST_UNSUPPORTED: "extensions.manifestUnsupported",
-  EXTENSIONS_CANCELLED: "extensions.cancelled"
+  EXTENSIONS_CANCELLED: "extensions.cancelled",
+  EXTENSIONS_UPDATE_RUNNING: "extensions.updateRunning",
+  EXTENSIONS_ROLE_NOT_RUNNING: "extensions.roleNotRunning",
+  EXTENSIONS_PAGE_UNAVAILABLE: "extensions.pageUnavailable"
 };
 
 function extensionFailure(t: Translator, reason: unknown): string {
@@ -49,9 +52,11 @@ interface EditorProps {
   t: Translator;
   onSave: (packageRecord: ExtensionPackageRecord, roleIds: string[], applyToAllRoles: boolean, remove: boolean) => Promise<boolean>;
   onRemove: (packageRecord: ExtensionPackageRecord) => Promise<boolean>;
+  onApproveUpdate: (packageRecord: ExtensionPackageRecord) => void;
+  onOpenPage: (request: ExtensionPageRequest) => void;
 }
 
-function ManageEditor({ roles, snapshot, busy, error, language, t, onSave, onRemove }: EditorProps) {
+function ManageEditor({ roles, snapshot, busy, error, language, t, onSave, onRemove, onApproveUpdate, onOpenPage }: EditorProps) {
   const { id } = useParams();
   const navigate = useNavigate();
   // Tombstone cleanup drops the package from the catalogue after the last role
@@ -64,7 +69,8 @@ function ManageEditor({ roles, snapshot, busy, error, language, t, onSave, onRem
   if (!packageRecord) return <EditorNotFound title={t("editor.notFound.title")} description={t("extensions.notFound")} actionLabel={t("extensions.returnToList")} onAction={() => navigate(listPath, { replace: true })} />;
   return <ExtensionEditor key={packageRecord.id} packageRecord={packageRecord} installing={false} missing={isRemoved} roles={roles} runtimeRoles={snapshot.roles} busy={busy} error={error}
     language={language} t={t} onCancel={() => navigate(listPath, { replace: true })}
-    onSave={(ids, all, remove) => onSave(packageRecord, ids, all, remove)} onRemove={() => onRemove(packageRecord)} />;
+    onSave={(ids, all, remove) => onSave(packageRecord, ids, all, remove)} onRemove={() => onRemove(packageRecord)} onApproveUpdate={() => onApproveUpdate(packageRecord)}
+    onOpenPage={(roleId, page) => onOpenPage({ extensionId: packageRecord.id, page, roleId })} />;
 }
 
 export default function ExtensionsRoute({ roles, t, language, covered = false }: { roles: Role[]; t: Translator; language: AppLanguage; covered?: boolean }) {
@@ -80,6 +86,7 @@ export default function ExtensionsRoute({ roles, t, language, covered = false }:
   const commandBusy = useRef(false);
   const cancellation = useRef<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [updateResult, setUpdateResult] = useState("");
   const addButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<string | null>(null);
   const previousView = useRef(view);
@@ -98,6 +105,7 @@ export default function ExtensionsRoute({ roles, t, language, covered = false }:
     if (previousView.current !== view) {
       // An error belongs to the page that raised it, not to the next one.
       setError("");
+      setUpdateResult("");
       // Leaving the install confirmation any other way than Install or Cancel
       // must still release its prepared package in Core.
       if (previousView.current === "install" && pending.current && !commandBusy.current) {
@@ -259,14 +267,31 @@ export default function ExtensionsRoute({ roles, t, language, covered = false }:
     });
     return confirmed && alive.current ? save(packageRecord, [], false, true, null) : false;
   };
+  const update = async (approvedId?: string) => {
+    if (commandBusy.current) return;
+    setUpdateResult("");
+    const summary = (await command({ type: "update", operationId: crypto.randomUUID(), approvedId }))?.update;
+    if (!summary || !alive.current) return;
+    const { updatedIds: updated, waitingIds: waiting, failedIds: failed } = summary;
+    setUpdateResult(updated.length + waiting.length + failed.length === 0 ? t("extensions.updatesCurrent") : t("extensions.updatesResult")
+      .replace("{updated}", String(updated.length)).replace("{waiting}", String(waiting.length)).replace("{failed}", String(failed.length)));
+  };
+  const openPage = async (request: ExtensionPageRequest) => {
+    setError("");
+    try {
+      await window.rionStudio.openExtensionPage(request);
+    } catch (reason) { if (alive.current) setError(extensionFailure(t, reason)); }
+  };
   const visible = snapshot.installed.filter(p => `${p.name} ${p.id}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   const catalogue = <PageFrame className="h-full" contentClassName="flex h-full min-h-0 min-w-0 w-full flex-col gap-4">
     <PageHeader title={t(view === "store" ? "extensions.store" : "extensions.title")} description={t("extensions.description")}
       actions={view === "store" ? <Button className="page-header-control" variant="outline" disabled={busy} onClick={() => navigate(listPath)}><ArrowLeft size={14} />{t("extensions.returnToList")}</Button> : <>
         <SearchField className="page-header-control page-header-search" value={query} onChange={setQuery} placeholder={t("extensions.search")} />
+        {snapshot.installed.length > 0 ? <Button className="page-header-control" variant="outline" disabled={busy} onClick={() => void update()}><RefreshCw size={14} />{t(busy ? "extensions.checkingUpdates" : "extensions.checkUpdates")}</Button> : null}
         <Button ref={addButton} className="page-header-control" variant="outline" onClick={() => navigate(storePath)}><Plus size={14} />{t("extensions.add")}</Button>
       </>} />
     {error && <StatusCallout tone="destructive" role="alert">{error}</StatusCallout>}
+    {view === "installed" && updateResult && <StatusCallout role="status">{updateResult}</StatusCallout>}
     {view === "store" ? <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col gap-3">
       <div className="flex items-center gap-2">
         <Button variant="ghost" aria-label={t("extensions.back")} disabled={!store.canGoBack} onClick={() => void window.rionStudio.extensionStore({ action: "back" }).then(setStore).catch(() => setError(t("extensions.storeUnavailable")))}><ArrowLeft size={14} /></Button>
@@ -294,7 +319,8 @@ export default function ExtensionsRoute({ roles, t, language, covered = false }:
         onSave={(ids, all) => save(prepared.package, ids, all, false, prepared.operationId)} />
       : <Navigate to={listPath} replace />} />
     <Route path=":id/edit" element={<ManageEditor roles={roles} snapshot={snapshot} busy={busy} error={error} language={language} t={t}
-      onSave={(packageRecord, ids, all, remove) => save(packageRecord, ids, all, remove, null)} onRemove={remove} />} />
+      onSave={(packageRecord, ids, all, remove) => save(packageRecord, ids, all, remove, null)} onRemove={remove}
+      onApproveUpdate={(packageRecord) => void update(packageRecord.id)} onOpenPage={(request) => void openPage(request)} />} />
     <Route path="*" element={<Navigate to={listPath} replace />} />
   </Routes>;
 }

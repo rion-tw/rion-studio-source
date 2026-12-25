@@ -35,6 +35,7 @@ import type {
 } from "./chromiumRuntimeEffectExecutor";
 import type { ChromiumRuntimeTabAudioReader, ChromiumRuntimeWindowStateObserver } from
   "./chromiumRuntimeHostPorts";
+import { applyWindowsHostPreferences, requireWindowsHostPreferences } from "./windowsRuntimeHostPreferences";
 import {
   WindowsRuntimeHostChromeController
 } from "./windowsRuntimeHostChromeController";
@@ -439,6 +440,7 @@ implements ChromiumRuntimeHostFactoryPort {
   readonly #readCursorScreenPoint: (() => Readonly<{ x: number; y: number }>) | null;
   #windowPreferences: RuntimeWindowPreferencesRecord = Object.freeze({
     alwaysHideTabCloseButton: false,
+    alwaysOnTop: false,
     alwaysShowToolbarInFullScreen: false,
     restoreGameWindowsOnStartup: false
   });
@@ -555,12 +557,7 @@ implements ChromiumRuntimeHostFactoryPort {
   async applyWindowPreferences(
     preferences: RuntimeWindowPreferencesRecord
   ): Promise<void> {
-    if (typeof preferences.alwaysShowToolbarInFullScreen !== "boolean") {
-      fail(
-        "ELECTRON_RUNTIME_HOST_PREFERENCES_INVALID",
-        "Core supplied invalid runtime-window preferences."
-      );
-    }
+    requireWindowsHostPreferences(preferences);
     const prior = this.#windowPreferences;
     const applied: WindowsHostRecord[] = [];
     try {
@@ -569,7 +566,7 @@ implements ChromiumRuntimeHostFactoryPort {
       for (let pending = this.#activePreferenceTargets(applied); pending.length > 0;
         pending = this.#activePreferenceTargets(applied)) {
         for (const record of pending) {
-          await record.chrome.applyPreferences(preferences);
+          await applyWindowsHostPreferences(record, preferences);
           applied.push(record);
         }
       }
@@ -578,7 +575,7 @@ implements ChromiumRuntimeHostFactoryPort {
       const failures: unknown[] = [];
       for (const record of applied.reverse()) {
         try {
-          await record.chrome.applyPreferences(prior);
+          await applyWindowsHostPreferences(record, prior);
         } catch (rollbackError) {
           failures.push(rollbackError);
         }
@@ -758,7 +755,7 @@ implements ChromiumRuntimeHostFactoryPort {
     try {
       installDenyByDefaultPolicy(record.contents);
       record.creationPreferences = this.#windowPreferences;
-      void record.chrome.applyPreferences(this.#windowPreferences).catch((error) => {
+      void applyWindowsHostPreferences(record, this.#windowPreferences).catch((error) => {
         this.#failCreation(
           record,
           "ELECTRON_RUNTIME_HOST_PREFERENCES_APPLY_FAILED",
@@ -1280,7 +1277,7 @@ implements ChromiumRuntimeHostFactoryPort {
     // Preference changes skip hosts that are still opening; catch up once so a
     // window restored during startup does not keep the earlier toolbar options.
     if (record.creationPreferences !== this.#windowPreferences) {
-      void record.chrome.applyPreferences(this.#windowPreferences).catch(this.#onCommandError);
+      void applyWindowsHostPreferences(record, this.#windowPreferences).catch(this.#onCommandError);
     }
     record.creation.resolve(record.host);
   }

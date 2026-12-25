@@ -1,7 +1,7 @@
 // Focused implementation extracted from MacroModal.tsx.
-import { Copy, GripVertical, Trash2 } from "lucide-react";
+import { Copy, Eye, EyeOff, GripVertical, Trash2 } from "lucide-react";
 
-import { type ClipboardEvent, type JSX, memo, type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
+import { type JSX, memo, type PointerEvent as ReactPointerEvent, useEffect, useState } from "react";
 
 import { Button } from "../../components/ui/button";
 
@@ -13,11 +13,10 @@ import { cn } from "../../lib/utils";
 
 import { canonicalizeMacroKeyModifiers } from "../../../../shared/macroKeys";
 
-import { convertMacroCoordinateToOffset, DEFAULT_MACRO_CLICK_ANCHOR, findNearestMacroClickAnchor, MACRO_CLICK_ANCHORS, parseMacroCoordinateClipboard } from "../../../../shared/macroCoordinates";
+import { DEFAULT_MACRO_KEY_HOLD_DURATION_MS, MACRO_DRAG_DURATION_MAX_MS, MACRO_DRAG_DURATION_MIN_MS,
+  MACRO_KEY_HOLD_DURATION_MIN_MS, MACRO_SCROLL_MAX_DELTA } from "../../../../shared/macroSettings";
 
-import { DEFAULT_MACRO_KEY_HOLD_DURATION_MS, MACRO_KEY_HOLD_DURATION_MIN_MS } from "../../../../shared/macroSettings";
-
-import type { MacroCallMode, MacroClickAnchor, MacroClickUnit, MacroKeyAction, MacroKeyModifier, MacroMouseButton, MacroStep } from "../../../../shared/types";
+import type { MacroCallMode, MacroKeyAction, MacroKeyModifier, MacroStep } from "../../../../shared/types";
 
 import { createClientId, formatMacroCode, formatMacroKeyCombination,
   formatMacroModifierLabel, isMacroKeyCodeSupportedForCreation,
@@ -27,6 +26,7 @@ import { createClientId, formatMacroCode, formatMacroKeyCombination,
 import { AffixedInput, RecordingButton, TimeUnitSelect, fromDisplayTime, getTimeUnitMax, getTimeUnitStep, toDisplayTime } from "./MacroEditorControls";
 
 import type { TimeUnit } from "./MacroEditorControls";
+import { MacroMouseButtonSelect, MacroPositionFields } from "./MacroPositionFields";
 import { useExclusiveRecording } from "./useExclusiveRecording";
 
 interface MacroStepEditorProps {
@@ -69,10 +69,12 @@ export const MacroStepEditor = memo(function MacroStepEditor({
       <div
       data-testid={`macro-step-${step.id}`}
       data-macro-step-id={step.id}
+      data-macro-step-disabled={step.disabled ? "" : undefined}
       className={cn(
         "glass-divider flex flex-wrap items-center gap-2 border-b p-2.5 transition-[box-shadow,opacity] duration-200",
         isDragging && "opacity-50",
         isDropTarget && "ring-2 ring-activity/70 ring-offset-2 ring-offset-background",
+        step.disabled && "bg-muted/25",
         isMindMapTarget && "relative z-[1] bg-activity/8 ring-2 ring-inset ring-activity/45"
       )}
     >
@@ -124,7 +126,7 @@ export const MacroStepEditor = memo(function MacroStepEditor({
       </Select>
 
       <MacroStepFields
-        className="ml-0 flex-1"
+        className={cn("ml-0 flex-1", step.disabled && "opacity-55")}
         isSaving={isSaving}
         macroTargetOptions={macroTargetOptions}
         step={step}
@@ -133,6 +135,18 @@ export const MacroStepEditor = memo(function MacroStepEditor({
       />
 
       <div className="ml-auto flex shrink-0 justify-end gap-1">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={t(step.disabled ? "macroForm.enableStep" : "macroForm.disableStep")}
+          aria-pressed={Boolean(step.disabled)}
+          title={t(step.disabled ? "macroForm.enableStep" : "macroForm.disableStep")}
+          onClick={() => onUpdate({ ...step, disabled: step.disabled ? undefined : true })}
+          disabled={isSaving}
+        >
+          {step.disabled ? <EyeOff size={14} /> : <Eye size={14} />}
+        </Button>
         <Button
           type="button"
           variant="ghost"
@@ -158,25 +172,11 @@ export const MacroStepEditor = memo(function MacroStepEditor({
   );
 });
 
-const macroStepTypeOrder: Array<MacroStep["type"]> = ["key", "click", "delay", "macro"];
+const macroStepTypeOrder: Array<MacroStep["type"]> = ["key", "click", "drag", "scroll", "delay", "macro"];
 
 const macroKeyModifiers: MacroKeyModifier[] = ["primary", "ctrl", "alt", "shift", "meta"];
 
 export const MODIFIERS_NONE_VALUE = "__no_modifiers__";
-
-function macroClickAnchorLabel(anchor: MacroClickAnchor, t: Translator): string {
-  switch (anchor) {
-    case "top-left": return t("macroForm.clickAnchor.topLeft");
-    case "top-center": return t("macroForm.clickAnchor.topCenter");
-    case "top-right": return t("macroForm.clickAnchor.topRight");
-    case "center-left": return t("macroForm.clickAnchor.centerLeft");
-    case "center": return t("macroForm.clickAnchor.center");
-    case "center-right": return t("macroForm.clickAnchor.centerRight");
-    case "bottom-left": return t("macroForm.clickAnchor.bottomLeft");
-    case "bottom-center": return t("macroForm.clickAnchor.bottomCenter");
-    case "bottom-right": return t("macroForm.clickAnchor.bottomRight");
-  }
-}
 
 export function getModifierComboOptions(t: Translator): Array<{ value: string; label: string }> {
   const combinations: Array<{ value: string; label: string }> = [];
@@ -260,6 +260,10 @@ function getMacroStepTypeLabel(type: MacroStep["type"], t: Translator): string {
       return t("macro.step.key");
     case "click":
       return t("macro.step.click");
+    case "scroll":
+      return t("macro.step.scroll");
+    case "drag":
+      return t("macro.step.drag");
     case "delay":
       return t("macro.step.delay");
     case "macro":
@@ -311,10 +315,6 @@ function MacroStepFields({
 }): JSX.Element {
   const [isRecording, setIsRecording] = useExclusiveRecording();
   const [timeUnit, setTimeUnit] = useState<TimeUnit>("s");
-  const pastedMeasurementRef = useRef<{
-    measurement: NonNullable<ReturnType<typeof parseMacroCoordinateClipboard>>;
-    stepId: string;
-  } | undefined>(undefined);
   const isKeyStep = step.type === "key";
 
   useEffect(() => {
@@ -322,12 +322,6 @@ function MacroStepFields({
       setIsRecording(false);
     }
   }, [isKeyStep]);
-
-  useEffect(() => {
-    if (step.type !== "click" || pastedMeasurementRef.current?.stepId !== step.id) {
-      pastedMeasurementRef.current = undefined;
-    }
-  }, [step.id, step.type]);
 
   if (isKeyStep) {
     const modifiers = step.modifiers ?? [];
@@ -468,180 +462,66 @@ function MacroStepFields({
   }
 
   if (step.type === "click") {
-    const button: MacroMouseButton = step.button ?? "left";
-    const unit: MacroClickUnit = step.unit ?? "percent";
-    const isLegacyPixel = unit === "px";
-    const isPixel = unit !== "percent";
-    const anchor = step.anchor ?? DEFAULT_MACRO_CLICK_ANCHOR;
-    const storedAnchor = anchor === DEFAULT_MACRO_CLICK_ANCHOR ? {} : { anchor };
-    const x = step.unit === "px"
-      ? step.xPx
-      : step.unit === "reference-px"
-        ? step.xReferencePx
-        : step.xPercent;
-    const y = step.unit === "px"
-      ? step.yPx
-      : step.unit === "reference-px"
-        ? step.yReferencePx
-        : step.yPercent;
-    const createClickStep = (
-      nextUnit: MacroClickUnit,
-      nextStoredAnchor: { anchor?: MacroClickAnchor },
-      nextX: number,
-      nextY: number
-    ): Extract<MacroStep, { type: "click" }> => {
-      if (nextUnit === "px") {
-        return {
-          id: step.id,
-          type: "click",
-          ...(button === "left" ? {} : { button }),
-          unit: "px",
-          ...nextStoredAnchor,
-          xPx: nextX,
-          yPx: nextY
-        };
-      }
-      if (nextUnit === "reference-px") {
-        return {
-          id: step.id,
-          type: "click",
-          ...(button === "left" ? {} : { button }),
-          unit: "reference-px",
-          ...nextStoredAnchor,
-          xReferencePx: nextX,
-          yReferencePx: nextY
-        };
-      }
-      return {
-        id: step.id,
-        type: "click",
-        ...(button === "left" ? {} : { button }),
-        ...nextStoredAnchor,
-        xPercent: nextX,
-        yPercent: nextY
-      };
-    };
-    const handleCoordinatePaste = (event: ClipboardEvent<HTMLInputElement>): void => {
-      const measurement = parseMacroCoordinateClipboard(event.clipboardData.getData("text"));
-      const pastedUnit: MacroClickUnit = measurement?.xReferencePx !== undefined &&
-        measurement.yReferencePx !== undefined
-        ? "reference-px"
-        : unit;
-      const nextAnchor = measurement?.anchor
-        ?? (measurement ? findNearestMacroClickAnchor(measurement) : undefined)
-        ?? anchor;
-      const offset = measurement
-        ? convertMacroCoordinateToOffset(measurement, nextAnchor, pastedUnit)
-        : undefined;
-      if (!measurement || !offset) {
-        return;
-      }
-
-      event.preventDefault();
-      pastedMeasurementRef.current = { measurement, stepId: step.id };
-      const nextStoredAnchor = nextAnchor === DEFAULT_MACRO_CLICK_ANCHOR ? {} : { anchor: nextAnchor };
-      onUpdate(createClickStep(pastedUnit, nextStoredAnchor, offset.x, offset.y));
-    };
     return (
       <div className="flex min-w-0 flex-wrap items-center gap-2 md:flex-nowrap">
-        <Select
+        <MacroMouseButtonSelect
           disabled={isSaving}
-          value={button}
-          onValueChange={(nextButton) => onUpdate({
-            ...step,
-            button: nextButton === "left" ? undefined : nextButton as MacroMouseButton
-          })}
-        >
-          <SelectTrigger aria-label={t("macroForm.mouseButton")} className="w-fit shrink-0">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="left">{t("macroForm.mouseButton.left")}</SelectItem>
-            <SelectItem value="middle">{t("macroForm.mouseButton.middle")}</SelectItem>
-            <SelectItem value="right">{t("macroForm.mouseButton.right")}</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select
-          disabled={isSaving}
-          value={unit}
-          onValueChange={(nextUnitValue) => {
-            const nextUnit = nextUnitValue as MacroClickUnit;
-            pastedMeasurementRef.current = undefined;
-            onUpdate(createClickStep(nextUnit, storedAnchor, x, y));
-          }}
-        >
-          <SelectTrigger aria-label={t("macroForm.clickUnit")} className="w-fit shrink-0"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="percent">%</SelectItem>
-            <SelectItem value="reference-px">{t("macroForm.clickUnit.referencePx")}</SelectItem>
-            {isLegacyPixel ? (
-              <SelectItem value="px">{t("macroForm.clickUnit.legacyCssPx")}</SelectItem>
-            ) : null}
-          </SelectContent>
-        </Select>
-        <Select
-          disabled={isSaving}
-          value={anchor}
-          onValueChange={(nextAnchor) => {
-            const typedNextAnchor = nextAnchor as MacroClickAnchor;
-            const nextStoredAnchor = nextAnchor === DEFAULT_MACRO_CLICK_ANCHOR
-              ? {}
-              : { anchor: typedNextAnchor };
-            const measurement = pastedMeasurementRef.current?.stepId === step.id
-              ? pastedMeasurementRef.current.measurement
-              : undefined;
-            const offset = measurement
-              ? convertMacroCoordinateToOffset(measurement, typedNextAnchor, unit)
-              : undefined;
-            if (measurement && !offset) {
-              pastedMeasurementRef.current = undefined;
-            }
-            onUpdate(createClickStep(
-              unit,
-              nextStoredAnchor,
-              offset?.x ?? x,
-              offset?.y ?? y
-            ));
-          }}
-        >
-          <SelectTrigger aria-label={t("macroForm.clickAnchor")} className="w-fit shrink-0"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            {MACRO_CLICK_ANCHORS.map((option) => (
-              <SelectItem key={option} value={option}>{macroClickAnchorLabel(option, t)}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <AffixedInput
-          aria-label={t("macroForm.clickXOffset")}
-          disabled={isSaving}
-          max={isPixel ? Number.MAX_SAFE_INTEGER : 100}
-          min={isPixel ? Number.MIN_SAFE_INTEGER : -100}
-          prefix={t("macroForm.clickXOffset")}
-          suffix={isPixel ? "px" : "%"}
-          step={isPixel ? 1 : 0.01}
-          value={x}
-          widthClassName="w-full max-w-36 shrink-0"
-          onChange={(value) => {
-            pastedMeasurementRef.current = undefined;
-            onUpdate(createClickStep(unit, storedAnchor, value, y));
-          }}
-          onPaste={handleCoordinatePaste}
+          t={t}
+          value={step.button}
+          onChange={(button) => onUpdate({ ...step, button })}
         />
-        <AffixedInput
-          aria-label={t("macroForm.clickYOffset")}
+        <MacroPositionFields isSaving={isSaving} step={step} t={t} onUpdate={onUpdate} />
+      </div>
+    );
+  }
+
+  if (step.type === "scroll") {
+    return (
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <MacroPositionFields isSaving={isSaving} step={step} t={t} onUpdate={onUpdate} />
+        {(["deltaY", "deltaX"] as const).map((axis) => {
+          const label = t(axis === "deltaY" ? "macroForm.scrollVertical" : "macroForm.scrollHorizontal");
+          return (
+            <AffixedInput
+              key={axis}
+              aria-label={label}
+              disabled={isSaving}
+              max={MACRO_SCROLL_MAX_DELTA}
+              min={-MACRO_SCROLL_MAX_DELTA}
+              prefix={label}
+              step={1}
+              suffix="px"
+              value={step[axis]}
+              widthClassName="w-full max-w-44 shrink-0"
+              onChange={(value) => onUpdate({ ...step, [axis]: Math.round(value) })}
+            />
+          );
+        })}
+      </div>
+    );
+  }
+
+  if (step.type === "drag") {
+    return (
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <MacroMouseButtonSelect
           disabled={isSaving}
-          max={isPixel ? Number.MAX_SAFE_INTEGER : 100}
-          min={isPixel ? Number.MIN_SAFE_INTEGER : -100}
-          prefix={t("macroForm.clickYOffset")}
-          suffix={isPixel ? "px" : "%"}
-          step={isPixel ? 1 : 0.01}
-          value={y}
-          widthClassName="w-full max-w-36 shrink-0"
-          onChange={(value) => {
-            pastedMeasurementRef.current = undefined;
-            onUpdate(createClickStep(unit, storedAnchor, x, value));
-          }}
-          onPaste={handleCoordinatePaste}
+          t={t}
+          value={step.button}
+          onChange={(button) => onUpdate({ ...step, button })}
+        />
+        <MacroPositionFields isSaving={isSaving} step={step} t={t} onUpdate={onUpdate} />
+        <AffixedInput
+          aria-label={t("macroForm.dragDuration")}
+          disabled={isSaving}
+          max={MACRO_DRAG_DURATION_MAX_MS}
+          min={MACRO_DRAG_DURATION_MIN_MS}
+          prefix={t("macroForm.dragDuration")}
+          step={50}
+          suffix="ms"
+          value={step.durationMs}
+          widthClassName="w-full max-w-44 shrink-0"
+          onChange={(value) => onUpdate({ ...step, durationMs: Math.round(value) })}
         />
       </div>
     );
@@ -799,6 +679,29 @@ export function createStep(
         anchor: "center",
         xReferencePx: 0,
         yReferencePx: 0
+      };
+    case "scroll":
+      return {
+        id,
+        type: "scroll",
+        unit: "reference-px",
+        anchor: "center",
+        xReferencePx: 0,
+        yReferencePx: 0,
+        deltaX: 0,
+        deltaY: 300
+      };
+    case "drag":
+      return {
+        id,
+        type: "drag",
+        unit: "reference-px",
+        anchor: "center",
+        xReferencePx: 0,
+        yReferencePx: 0,
+        toX: 100,
+        toY: 0,
+        durationMs: 500
       };
     case "delay":
       return {

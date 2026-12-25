@@ -409,13 +409,15 @@ pub(crate) fn normalize_macro_trigger(trigger: MacroTrigger) -> CoreResult<Macro
             alt,
             shift,
             meta,
-        } if button == "middle" => Ok(MacroTrigger::MouseButton {
-            button,
-            ctrl,
-            alt,
-            shift,
-            meta,
-        }),
+        } if matches!(button.as_str(), "middle" | "back" | "forward") => {
+            Ok(MacroTrigger::MouseButton {
+                button,
+                ctrl,
+                alt,
+                shift,
+                meta,
+            })
+        }
         MacroTrigger::MouseButton { .. } => Err(domain(
             "MACRO_SHORTCUT_INVALID",
             "Macro shortcut mouse button is invalid.",
@@ -426,14 +428,66 @@ pub(crate) fn normalize_macro_trigger(trigger: MacroTrigger) -> CoreResult<Macro
 fn normalize_macro_repeat(repeat: Option<MacroRepeat>) -> CoreResult<MacroRepeat> {
     match repeat.unwrap_or(MacroRepeat::Once) {
         MacroRepeat::Once => Ok(MacroRepeat::Once),
-        MacroRepeat::Loop { interval_ms } if interval_ms <= 86_400_000 => {
-            Ok(MacroRepeat::Loop { interval_ms })
+        MacroRepeat::Loop {
+            interval_ms,
+            max_iterations,
+            max_duration_ms,
+        } if interval_ms <= 86_400_000 => {
+            if !macro_loop_limits_valid(max_iterations, max_duration_ms) {
+                return Err(domain(
+                    "MACRO_LOOP_LIMIT_INVALID",
+                    "Macro loop limits must be 1 to 1000000 rounds or 1000 to 86400000 ms.",
+                ));
+            }
+            Ok(MacroRepeat::Loop {
+                interval_ms,
+                max_iterations,
+                max_duration_ms,
+            })
         }
         MacroRepeat::Loop { .. } => Err(domain(
             "MACRO_TIME_INVALID",
             "Macro interval must be between 0 and 86400000 ms.",
         )),
     }
+}
+
+pub(crate) fn macro_loop_limits_valid(
+    max_iterations: Option<u32>,
+    max_duration_ms: Option<u32>,
+) -> bool {
+    max_iterations.is_none_or(|value| (1..=1_000_000).contains(&value))
+        && max_duration_ms.is_none_or(|value| (1_000..=86_400_000).contains(&value))
+}
+
+/// Tags are free text the user groups records by: trimmed, bounded, and unique
+/// without regard to case. An empty list is stored as absent.
+pub(crate) fn normalize_tags(tags: Option<Vec<String>>) -> CoreResult<Option<Vec<String>>> {
+    let mut seen = HashSet::new();
+    let tags = tags
+        .unwrap_or_default()
+        .into_iter()
+        .map(|tag| tag.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|tag| !tag.is_empty() && seen.insert(tag.to_lowercase()))
+        .collect::<Vec<_>>();
+    if tags.len() > 12 || tags.iter().any(|tag| tag.chars().count() > 24) {
+        return Err(domain(
+            "TAGS_INVALID",
+            "Use at most 12 tags of up to 24 characters each.",
+        ));
+    }
+    Ok((!tags.is_empty()).then_some(tags))
+}
+
+/// Settings that match the shared ones entirely are stored as absent.
+pub(crate) fn normalize_role_page_settings(
+    settings: Option<crate::model::RolePageSettingsRecord>,
+) -> CoreResult<Option<crate::model::RolePageSettingsRecord>> {
+    let settings = settings.unwrap_or_default();
+    if let Some(effects) = &settings.effects {
+        validate_game_effects(effects)?;
+    }
+    Ok((settings != crate::model::RolePageSettingsRecord::default()).then_some(settings))
 }
 
 fn normalize_macro_steps(steps: Vec<MacroStepInputRecord>) -> CoreResult<Vec<MacroStepDefinition>> {
@@ -470,9 +524,11 @@ fn normalize_macro_step(
         ids.insert(id.clone());
         id
     };
+    let normalize_disabled = |disabled: Option<bool>| disabled.filter(|disabled| *disabled);
     match step {
         MacroStepInputRecord::Key {
             id,
+            disabled,
             code,
             modifiers,
             action,
@@ -509,6 +565,7 @@ fn normalize_macro_step(
             }
             Ok(MacroStepDefinition::Key {
                 id: normalize_id(id, ids),
+                disabled: normalize_disabled(disabled),
                 code,
                 modifiers: (!modifiers.is_empty()).then_some(modifiers),
                 action: Some(action),
@@ -521,6 +578,7 @@ fn normalize_macro_step(
         }
         MacroStepInputRecord::Click {
             id,
+            disabled,
             button,
             unit,
             anchor,
@@ -530,46 +588,97 @@ fn normalize_macro_step(
             y_px,
             x_reference_px,
             y_reference_px,
+        } => Ok(MacroStepDefinition::Click {
+            id: normalize_id(id, ids),
+            disabled: normalize_disabled(disabled),
+            button: normalize_macro_mouse_button(button)?,
+            anchor: normalize_macro_click_anchor(anchor)?,
+            position: normalize_macro_position(
+                unit,
+                [x_percent, y_percent],
+                [x_px, y_px],
+                [x_reference_px, y_reference_px],
+            )?,
+        }),
+        MacroStepInputRecord::Scroll {
+            id,
+            disabled,
+            unit,
+            anchor,
+            x_percent,
+            y_percent,
+            x_px,
+            y_px,
+            x_reference_px,
+            y_reference_px,
+            delta_x,
+            delta_y,
         } => {
-            let unit = unit.unwrap_or_else(|| "percent".to_owned());
-            let button = normalize_macro_mouse_button(button)?;
-            let anchor = normalize_macro_click_anchor(anchor)?;
-            let id = normalize_id(id, ids);
-            match unit.as_str() {
-                "percent" => Ok(MacroStepDefinition::Click {
-                    id,
-                    button,
-                    anchor,
-                    position: crate::model::MacroClickDefinition::Percent {
-                        unit: None,
-                        x_percent: normalize_macro_percent(x_percent)?,
-                        y_percent: normalize_macro_percent(y_percent)?,
-                    },
-                }),
-                "px" => Ok(MacroStepDefinition::Click {
-                    id,
-                    button,
-                    anchor,
-                    position: crate::model::MacroClickDefinition::Pixels {
-                        unit: "px".to_owned(),
-                        x_px: normalize_macro_pixel(x_px)?,
-                        y_px: normalize_macro_pixel(y_px)?,
-                    },
-                }),
-                "reference-px" => Ok(MacroStepDefinition::Click {
-                    id,
-                    button,
-                    anchor,
-                    position: crate::model::MacroClickDefinition::ReferencePixels {
-                        unit: "reference-px".to_owned(),
-                        x_reference_px: normalize_macro_pixel(x_reference_px)?,
-                        y_reference_px: normalize_macro_pixel(y_reference_px)?,
-                    },
-                }),
-                _ => Err(domain("MACRO_STEP_INVALID", "Macro click unit is invalid.")),
+            if !macro_scroll_valid(delta_x, delta_y) {
+                return Err(domain(
+                    "MACRO_SCROLL_INVALID",
+                    "Macro scroll distance must be between -10000 and 10000 px and not zero.",
+                ));
             }
+            Ok(MacroStepDefinition::Scroll {
+                id: normalize_id(id, ids),
+                disabled: normalize_disabled(disabled),
+                anchor: normalize_macro_click_anchor(anchor)?,
+                position: normalize_macro_position(
+                    unit,
+                    [x_percent, y_percent],
+                    [x_px, y_px],
+                    [x_reference_px, y_reference_px],
+                )?,
+                delta_x,
+                delta_y,
+            })
         }
-        MacroStepInputRecord::Delay { id, ms } => {
+        MacroStepInputRecord::Drag {
+            id,
+            disabled,
+            button,
+            unit,
+            anchor,
+            x_percent,
+            y_percent,
+            x_px,
+            y_px,
+            x_reference_px,
+            y_reference_px,
+            to_x,
+            to_y,
+            duration_ms,
+        } => {
+            if !macro_drag_duration_valid(duration_ms) {
+                return Err(domain(
+                    "MACRO_DRAG_DURATION_INVALID",
+                    "Macro drag duration must be between 50 and 60000 ms.",
+                ));
+            }
+            let position = normalize_macro_position(
+                unit,
+                [x_percent, y_percent],
+                [x_px, y_px],
+                [x_reference_px, y_reference_px],
+            )?;
+            let normalize_end = if position.unit_and_point().0 == "percent" {
+                normalize_macro_percent
+            } else {
+                normalize_macro_pixel
+            };
+            Ok(MacroStepDefinition::Drag {
+                id: normalize_id(id, ids),
+                disabled: normalize_disabled(disabled),
+                button: normalize_macro_mouse_button(button)?,
+                anchor: normalize_macro_click_anchor(anchor)?,
+                position,
+                to_x: normalize_end(Some(to_x))?,
+                to_y: normalize_end(Some(to_y))?,
+                duration_ms,
+            })
+        }
+        MacroStepInputRecord::Delay { id, disabled, ms } => {
             if ms > 86_400_000 {
                 return Err(domain(
                     "MACRO_TIME_INVALID",
@@ -578,11 +687,13 @@ fn normalize_macro_step(
             }
             Ok(MacroStepDefinition::Delay {
                 id: normalize_id(id, ids),
+                disabled: normalize_disabled(disabled),
                 ms,
             })
         }
         MacroStepInputRecord::Macro {
             id,
+            disabled,
             macro_id,
             call_mode,
         } => {
@@ -602,10 +713,48 @@ fn normalize_macro_step(
             }
             Ok(MacroStepDefinition::Macro {
                 id: normalize_id(id, ids),
+                disabled: normalize_disabled(disabled),
                 macro_id,
                 call_mode: Some(call_mode),
             })
         }
+    }
+}
+
+pub(crate) fn macro_scroll_valid(delta_x: i32, delta_y: i32) -> bool {
+    (delta_x != 0 || delta_y != 0)
+        && [delta_x, delta_y]
+            .iter()
+            .all(|delta| (-10_000..=10_000).contains(delta))
+}
+
+pub(crate) fn macro_drag_duration_valid(duration_ms: u32) -> bool {
+    (50..=10_000).contains(&duration_ms)
+}
+
+fn normalize_macro_position(
+    unit: Option<String>,
+    percent: [Option<f64>; 2],
+    pixels: [Option<f64>; 2],
+    reference_pixels: [Option<f64>; 2],
+) -> CoreResult<crate::model::MacroClickDefinition> {
+    match unit.as_deref().unwrap_or("percent") {
+        "percent" => Ok(crate::model::MacroClickDefinition::Percent {
+            unit: None,
+            x_percent: normalize_macro_percent(percent[0])?,
+            y_percent: normalize_macro_percent(percent[1])?,
+        }),
+        "px" => Ok(crate::model::MacroClickDefinition::Pixels {
+            unit: "px".to_owned(),
+            x_px: normalize_macro_pixel(pixels[0])?,
+            y_px: normalize_macro_pixel(pixels[1])?,
+        }),
+        "reference-px" => Ok(crate::model::MacroClickDefinition::ReferencePixels {
+            unit: "reference-px".to_owned(),
+            x_reference_px: normalize_macro_pixel(reference_pixels[0])?,
+            y_reference_px: normalize_macro_pixel(reference_pixels[1])?,
+        }),
+        _ => Err(domain("MACRO_STEP_INVALID", "Macro click unit is invalid.")),
     }
 }
 
@@ -759,7 +908,7 @@ fn ensure_unique_workspace_name(
     Ok(())
 }
 
-fn validate_macro_candidate(
+pub(crate) fn validate_macro_candidate(
     macros: &[StateMacroRecord],
     candidate: &StateMacroRecord,
     current_id: Option<&str>,

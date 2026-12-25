@@ -4,7 +4,8 @@ import {
   observeWorkspaceStartPage,
   readWorkspaceWebLanguage,
   subscribeWorkspaceWebLanguage,
-  updateWorkspaceStartAppearance
+  updateWorkspaceStartAppearance,
+  updateWorkspaceStartSites
 } from "../src/electron/main/workspaceStartPage";
 import { readWorkspaceWebTheme, subscribeWorkspaceWebTheme } from "../src/electron/main/workspaceWebTheme";
 import type { ChromiumRoleSessionPort } from "../src/electron/main/chromiumRoleSessionRegistry";
@@ -27,6 +28,30 @@ describe("website entrance protocol and presentation", () => {
       { url: "rion-start://elsewhere/", method: "GET" },
       { url: "https://rion-start.home/", method: "GET" }
     ]) expect(handler(request).status).toBe(404);
+  });
+
+  it("reloads only open start pages when the person's websites change", () => {
+    let handler!: (request: { url: string; method: string }) => Response;
+    installWorkspaceStartProtocol({
+      protocol: { handle: (_scheme: string, listener: typeof handler) => { handler = listener; } }
+    } as unknown as ChromiumRoleSessionPort);
+    const surface = (url: string) => {
+      const target = { getURL: () => url, isDestroyed: () => false, on: vi.fn(), reload: vi.fn() };
+      observeWorkspaceStartPage(target as unknown as ChromiumRoleSurfaceWebContentsPort);
+      return target;
+    };
+    const start = surface("rion-start://home/");
+    const site = surface("https://guide.example/");
+    const sites = [{ name: "Guide", url: "https://guide.example/" }];
+    updateWorkspaceStartSites(sites);
+    updateWorkspaceStartSites([...sites]);
+    expect(start.reload).toHaveBeenCalledOnce();
+    expect(site.reload).not.toHaveBeenCalled();
+    updateWorkspaceStartSites([]);
+    expect(start.reload).toHaveBeenCalledTimes(2);
+    expect(handler({ url: "rion-start://home/", method: "GET" }).status).toBe(200);
+    start.isDestroyed = () => true;
+    site.isDestroyed = () => true;
   });
 
   it("delivers an acknowledged appearance to every consumer when one consumer fails", () => {

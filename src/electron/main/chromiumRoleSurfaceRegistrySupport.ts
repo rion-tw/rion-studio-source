@@ -1,5 +1,5 @@
 import { RionBridgeError } from "../ipc/errors";
-import type { BrowserAction } from "../../shared/generated";
+import type { PointerBrowserAction } from "./chromiumPointerBrowserAction";
 import type { ChromiumRoleSurfaceBounds } from "./chromiumRoleSurfacePorts";
 import type { ChromiumRoleOverlayFrameIdentity } from
   "./chromiumRoleSurfaceRegistry";
@@ -128,7 +128,7 @@ export function validateZoomFactor(zoomFactor: number): void {
 }
 
 export function resolveTrustedInputClickPoint(
-  action: Extract<BrowserAction, { type: "click" }>,
+  action: PointerBrowserAction,
   bounds: ChromiumRoleSurfaceBounds,
   zoomFactor: number
 ): Readonly<{ clientX: number; clientY: number; zoomFactor: number }> {

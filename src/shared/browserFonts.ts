@@ -16,6 +16,7 @@ import {
   normalizeMacroBadgePositionSettings,
   normalizeMacroToolButtonPosition
 } from "./macroOverlay";
+import { isBackgroundFrameRate } from "./backgroundFrameRate";
 import { DEFAULT_GAME_EFFECT_SETTINGS, normalizeGameEffectSettings } from "./gameEffects";
 
 export const browserFontSlots = ["cjk", "latin", "numeric", "monospace", "math"] as const;
@@ -222,7 +223,8 @@ export const DEFAULT_GAME_BROWSER_SETTINGS: GameBrowserSettings = {
   macroToolButtonPosition: DEFAULT_MACRO_TOOL_BUTTON_POSITION,
   macroOverlay: DEFAULT_MACRO_OVERLAY_SETTINGS,
   workspace: DEFAULT_WORKSPACE_APPEARANCE_SETTINGS,
-  effects: DEFAULT_GAME_EFFECT_SETTINGS
+  effects: DEFAULT_GAME_EFFECT_SETTINGS,
+  backgroundFrameRate: 0
 };
 
 export function normalizeGameBrowserSettings(
@@ -243,7 +245,10 @@ export function normalizeGameBrowserSettings(
     ),
     macroOverlay: normalizeMacroOverlaySettings(input.macroOverlay, fallback.macroOverlay),
     workspace: normalizeWorkspaceAppearanceSettings(input.workspace, fallback.workspace),
-    effects: normalizeGameEffectSettings(input.effects, fallback.effects)
+    effects: normalizeGameEffectSettings(input.effects, fallback.effects),
+    backgroundFrameRate: isBackgroundFrameRate(input.backgroundFrameRate)
+      ? input.backgroundFrameRate
+      : fallback.backgroundFrameRate
   };
 }
 

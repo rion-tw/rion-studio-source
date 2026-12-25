@@ -33,3 +33,6 @@ mod retired_performance_tests;
 
 include!("section_23_runtime_tab_drag.rs");
 include!("section_24_window_memory.rs");
+include!("section_25_data_backup.rs");
+include!("section_26_macro_run_history.rs");
+include!("section_27_desktop_companion.rs");

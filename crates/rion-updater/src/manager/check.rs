@@ -96,6 +96,10 @@ impl ChromiumUpdateManager {
         let terminal = match outcome {
             Ok(Some(pending)) => {
                 let available_version = pending.candidate.version.to_string();
+                state
+                    .status
+                    .release_notes
+                    .clone_from(&pending.candidate.notes);
                 state.pending = Some(pending);
                 state.preferences.pending_version = Some(available_version.clone());
                 state.preferences.last_attempt_at = Some(Utc::now().to_rfc3339());
@@ -115,6 +119,7 @@ impl ChromiumUpdateManager {
                 let _ = self.persist_preferences_locked(&state);
                 state.status.state = "not_available".to_owned();
                 state.status.available_version = None;
+                state.status.release_notes = None;
                 state.status.download_progress = None;
                 state.status.error = None;
                 state.status.error_code = None;

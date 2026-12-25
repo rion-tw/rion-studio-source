@@ -77,10 +77,10 @@ async fn concurrent_role_deletions_do_not_restore_either_role() {
                 .unwrap()
                 .is_empty()
         );
-        assert!(!directory.path().join("roles").join(first_id).exists());
-        assert!(!directory.path().join("roles").join(second_id).exists());
     };
     core.shutdown();
+    assert!(!directory.path().join("roles").join(first_id).exists());
+    assert!(!directory.path().join("roles").join(second_id).exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]

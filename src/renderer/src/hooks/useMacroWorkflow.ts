@@ -3,10 +3,11 @@ import { useCallback, useRef, useState } from "react";
 
 import { createCopyName } from "../app/copyName";
 import { formatBulkDeleteResult } from "../app/bulkDelete";
+import type { NotifyUser } from "../app/notice";
 import type { MacroFormState } from "../app/types";
 import { useConfirmation } from "../components/confirmation";
 import type { Translator } from "../i18n";
-import type { Macro, Role, RoleStatus } from "../../../shared/types";
+import type { Macro, MacroRunStatus, Role, RoleStatus } from "../../../shared/types";
 import {
   DEFAULT_MACRO_LIST_SORT,
   getMacroListItems,
@@ -17,6 +18,10 @@ import { getMacroPartialStartCounts } from "../features/macros/macroUtils";
 import { useBusyIds } from "./useBusyIds";
 
 import { useMacroSourcePicker } from "../features/macros/useMacroSourcePicker";
+import { sharedMacroCreateInput, type SharedMacroBundle } from "../features/macros/macroShare";
+import { createMacroInput, useMacroTrial } from "../features/macros/useMacroTrial";
+
+const NO_MACRO_STATUSES: readonly MacroRunStatus[] = [];
 
 interface UseMacroWorkflowOptions {
   roles?: Role[];
@@ -24,7 +29,8 @@ interface UseMacroWorkflowOptions {
   beginErrorOperation: () => (error: unknown) => void;
   macros: Macro[];
   runtimeInputAvailable?: boolean;
-  setNotice?: (message: string | null) => void;
+  macroStatuses?: readonly MacroRunStatus[];
+  setNotice?: NotifyUser;
   t: Translator;
 }
 
@@ -33,6 +39,7 @@ export function useMacroWorkflow({
   roles = [],
   statusByRole = new Map(),
   macros,
+  macroStatuses = NO_MACRO_STATUSES,
   runtimeInputAvailable = true,
   setNotice,
   t
@@ -50,17 +57,31 @@ export function useMacroWorkflow({
     () => new Set()
   );
   const [focusedMacroId, setFocusedMacroId] = useState<string | null>(null);
+  const [tagFilter, setTagFilter] = useState("");
+  const [isStoppingAll, setIsStoppingAll] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
+  const isStoppingAllRef = useRef(false);
+  const isImportingRef = useRef(false);
+  const trial = useMacroTrial({
+    beginErrorOperation,
+    macroStatuses,
+    macros,
+    pickSources: sourcePicker.pick,
+    t
+  });
   const isSavingMacroRef = useRef(false);
   const listScrollTopRef = useRef(0);
 
   const openListForRole = useCallback((roleId: string): void => {
     setQuery("");
+    setTagFilter("");
     setRoleFilterId(roleId);
     listScrollTopRef.current = 0;
   }, []);
 
   const openListForMacro = useCallback((macroId: string): void => {
     setQuery("");
+    setTagFilter("");
     setRoleFilterId("");
     setCollapsedGroupKeys(new Set());
     setFocusedMacroId(macroId);
@@ -89,17 +110,7 @@ export function useMacroWorkflow({
     const reportError = beginErrorOperation();
 
     try {
-      const input = {
-        executionMode: form.executionMode ?? "selected_roles",
-        enabled: form.enabled,
-        activationMode: form.activationMode,
-        name: form.name,
-        roleIds: form.executionMode === "source_role" ? [] : form.roleIds,
-        shortcutSourceScope: form.shortcutSourceScope,
-        repeat: form.repeat,
-        steps: form.steps,
-        trigger: form.trigger ?? null
-      };
+      const input = createMacroInput(form);
       const savedMacro = form.id
         ? await window.rionStudio.updateMacro(form.id, input)
         : await window.rionStudio.createMacro(input);
@@ -147,7 +158,7 @@ export function useMacroWorkflow({
 
     try {
       const result = await window.rionStudio.deleteMacros({ ids });
-      setNotice?.(formatBulkDeleteResult(result, t));
+      setNotice?.(formatBulkDeleteResult(result, t), { canUndo: result.deletedIds.length > 0 });
       return true;
     } catch (deleteError) {
       reportError(deleteError);
@@ -182,6 +193,7 @@ export function useMacroWorkflow({
           ...step,
           ...(step.type === "key" && step.modifiers ? { modifiers: [...step.modifiers] } : {})
         })),
+        ...(macro.tags ? { tags: [...macro.tags] } : {}),
         trigger: null
       });
       // Keep the user's role filter and sort: the copy has the same roles. A
@@ -345,7 +357,67 @@ export function useMacroWorkflow({
     }
   }
 
+  async function handleStopAllMacros(): Promise<void> {
+    if (isStoppingAllRef.current) return;
+    isStoppingAllRef.current = true;
+    setIsStoppingAll(true);
+    const reportError = beginErrorOperation();
+    setNotice?.(null);
+    try {
+      await window.rionStudio.stopAllMacros();
+      setNotice?.(t("macros.stopAllDone"));
+    } catch (stopError) {
+      reportError(stopError);
+    } finally {
+      isStoppingAllRef.current = false;
+      setIsStoppingAll(false);
+    }
+  }
+
+  /** Creates called Macros first; a failure removes what this import added. */
+  async function handleImportSharedMacros(bundle: SharedMacroBundle): Promise<boolean> {
+    if (isImportingRef.current) return false;
+    isImportingRef.current = true;
+    setIsImporting(true);
+    const reportError = beginErrorOperation();
+    setNotice?.(null);
+    const created: Macro[] = [];
+    try {
+      for (const shared of bundle.macros) {
+        const names = [...macros, ...created].map((macro) => macro.name);
+        const isTaken = names.some((name) => name.trim().toLocaleLowerCase() ===
+          shared.name.trim().toLocaleLowerCase());
+        created.push(await window.rionStudio.createMacro(sharedMacroCreateInput(shared, {
+          ids: created.map((macro) => macro.id),
+          name: isTaken ? createCopyName(shared.name, names, t("copyName.suffix")) : shared.name,
+          roleIds: roleFilterId ? [roleFilterId] : []
+        })));
+      }
+      const root = created[created.length - 1];
+      setNotice?.(t("macroShare.import.done").replace("{name}", () => root.name));
+      openListForMacro(root.id);
+      return true;
+    } catch (importError) {
+      if (created.length > 0) {
+        await window.rionStudio.deleteMacros({ ids: created.map((macro) => macro.id) })
+          .catch(() => undefined);
+      }
+      reportError(importError);
+      return false;
+    } finally {
+      isImportingRef.current = false;
+      setIsImporting(false);
+    }
+  }
+
   return {
+    handleImportSharedMacros,
+    handleStopAllMacros,
+    isImporting,
+    isStoppingAll,
+    setTagFilter,
+    tagFilter,
+    trial,
     sourcePickerDialog: sourcePicker.dialog,
     busyMacroIds,
     busyRunKeys,

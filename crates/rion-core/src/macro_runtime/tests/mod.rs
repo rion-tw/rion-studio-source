@@ -19,3 +19,5 @@ include!("behavior_16_call_chain_regressions.rs");
 include!("behavior_17_reload_replaced_recovery.rs");
 include!("behavior_18_input_sequence_admission.rs");
 include!("behavior_19_status_lifecycle.rs");
+include!("behavior_20_loop_limits_and_pointer_steps.rs");
+include!("behavior_21_run_history.rs");

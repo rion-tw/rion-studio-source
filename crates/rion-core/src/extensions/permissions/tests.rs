@@ -46,6 +46,33 @@ fn invalid_permission_metadata_never_becomes_an_empty_list() {
     }
 }
 
+#[test]
+fn a_manifest_offers_only_pages_a_person_can_open() {
+    let pages = |extra: Value| {
+        let mut value = manifest();
+        value
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let pages = super::super::package::manifest_pages(&value);
+        (pages.action, pages.options)
+    };
+    assert_eq!(pages(json!({})), (false, false));
+    assert_eq!(pages(json!({"action": {}})), (true, false));
+    assert_eq!(
+        pages(json!({"options_page": "options.html"})),
+        (false, true)
+    );
+    assert_eq!(
+        pages(json!({"options_ui": {"page": "options.html"}})),
+        (false, true)
+    );
+    assert_eq!(
+        pages(json!({"action": null, "options_page": "", "options_ui": {}})),
+        (false, false)
+    );
+}
+
 fn legacy_record(directory: &std::path::Path) -> ExtensionPackageRecord {
     serde_json::from_value(json!({
         "id": "a".repeat(32), "name": "Fixture", "version": "1",
@@ -65,6 +92,7 @@ fn complete_legacy_display_metadata_still_backfills_permissions_once() {
     let mut value = manifest();
     value["permissions"] = json!(["storage"]);
     value["optional_permissions"] = json!(["management"]);
+    value["action"] = json!({"default_popup": "popup.html"});
     let bytes = serde_json::to_vec(&value).unwrap();
     let path = directory.join("manifest.json");
     std::fs::write(&path, &bytes).unwrap();
@@ -73,6 +101,7 @@ fn complete_legacy_display_metadata_still_backfills_permissions_once() {
     assert!(record.required_api_permissions.is_none());
     assert!(backfill_metadata(root.path(), &mut record).unwrap());
     expected["requiredApiPermissions"] = json!(["storage"]);
+    expected["pages"] = json!({"action": true, "options": false});
     assert_eq!(serde_json::to_value(&record).unwrap(), expected);
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
     std::fs::remove_file(path).unwrap();

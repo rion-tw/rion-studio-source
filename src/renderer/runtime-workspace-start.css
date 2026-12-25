@@ -15,6 +15,7 @@ h1 { margin: 12px 0; font-size: var(--type-page-title-size); line-height: var(--
 .site:focus-visible { outline: 2px solid hsl(var(--activity)); outline-offset: 4px; }
 .brand { width: 40px; height: 40px; padding: 6px; border-radius: var(--radius-md); background: hsl(var(--media-black)); object-fit: contain; }
 .brand.cover { padding: 0; object-fit: cover; }
+.brand.letter { display: grid; place-items: center; padding: 0; background: hsl(var(--glass-control-selected)); color: hsl(var(--foreground)); font-size: var(--type-title-size); font-weight: 600; }
 .name { display: block; overflow-wrap: anywhere; font-size: var(--type-heading-size); line-height: var(--type-heading-line); font-weight: 600; }
 .domain { display: block; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-caption-size); line-height: var(--type-caption-line); color: hsl(var(--muted-foreground)); }
 [data-language] { display: none; }

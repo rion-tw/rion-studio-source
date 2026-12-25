@@ -139,10 +139,11 @@ use std::sync::mpsc;
             let _ = events.send(batch);
         }));
         let mut start = request(vec![MacroStepDefinition::Delay {
+            disabled: None,
             id: "delay".to_owned(),
             ms: 0,
         }]);
-        start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 0 };
+        start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 0, max_iterations: None, max_duration_ms: None };
         let starting_runtime = runtime.clone();
         let starting = thread::spawn(move || starting_runtime.start(start));
         let focus = next_browser_actions(&events_receiver);
@@ -172,6 +173,7 @@ use std::sync::mpsc;
             let _ = events.send(batch);
         }));
         let mut shortcut = request(vec![MacroStepDefinition::Delay {
+            disabled: None,
             id: "wait".to_owned(),
             ms: 60_000,
         }]);
@@ -223,11 +225,13 @@ use std::sync::mpsc;
     fn triggered_delay_request() -> MacroStartRequest {
         let mut start = request(vec![
             MacroStepDefinition::Macro {
+                disabled: None,
                 id: "trigger-child".to_owned(),
                 macro_id: "child".to_owned(),
                 call_mode: Some("trigger".to_owned()),
             },
             MacroStepDefinition::Delay {
+                disabled: None,
                 id: "parent-wait".to_owned(),
                 ms: 60_000,
             },
@@ -243,6 +247,7 @@ use std::sync::mpsc;
             trigger: None,
             repeat: MacroRepeat::Once,
             steps: vec![MacroStepDefinition::Delay {
+                disabled: None,
                 id: "child-wait".to_owned(),
                 ms: 60_000,
             }],
@@ -261,6 +266,7 @@ use std::sync::mpsc;
             &runtime,
             &receiver,
             request(vec![MacroStepDefinition::Key {
+                disabled: None,
                 id: "s1".to_owned(),
                 code: "KeyA".to_owned(),
                 modifiers: None,
@@ -306,6 +312,7 @@ use std::sync::mpsc;
         }));
         let mut start = request(vec![
             MacroStepDefinition::Click {
+                disabled: None,
                 button: None,
                 id: "percent-click".to_owned(),
                 anchor: Some("bottom-right".to_owned()),
@@ -316,6 +323,7 @@ use std::sync::mpsc;
                 },
             },
             MacroStepDefinition::Click {
+                disabled: None,
                 button: None,
                 id: "pixel-click".to_owned(),
                 anchor: Some("center".to_owned()),
@@ -326,6 +334,7 @@ use std::sync::mpsc;
                 },
             },
             MacroStepDefinition::Click {
+                disabled: None,
                 button: None,
                 id: "reference-pixel-click".to_owned(),
                 anchor: Some("top-left".to_owned()),
@@ -336,7 +345,7 @@ use std::sync::mpsc;
                 },
             },
         ]);
-        start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 1_000 };
+        start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 1_000 , max_iterations: None, max_duration_ms: None };
         let _ = start_and_ack_focus(&runtime, &receiver, start);
         let percent = next_browser_actions(&receiver);
         {
@@ -421,6 +430,7 @@ use std::sync::mpsc;
             let _ = events.send(batch);
         }));
         let mut start = request(vec![MacroStepDefinition::Key {
+            disabled: None,
             id: "digit-1".to_owned(),
             code: "Digit1".to_owned(),
             modifiers: None,
@@ -436,7 +446,7 @@ use std::sync::mpsc;
             meta: false,
         });
         start.macros[0].role_ids.push("r2".to_owned());
-        start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 1_000 };
+        start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 1_000 , max_iterations: None, max_duration_ms: None };
         let (started, focus) = start_and_ack_focus(&runtime, &receiver, start);
         {
             assert_eq!(
@@ -507,6 +517,7 @@ use std::sync::mpsc;
             let _ = events.send(batch);
         }));
         let mut start = request(vec![MacroStepDefinition::Key {
+            disabled: None,
             id: "left".to_owned(),
             code: "ArrowLeft".to_owned(),
             modifiers: None,
@@ -515,7 +526,7 @@ use std::sync::mpsc;
             duration_ms: None,
         }]);
         start.macros[0].role_ids.push("r2".to_owned());
-        start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 1_000 };
+        start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 1_000 , max_iterations: None, max_duration_ms: None };
         start.active_role_ids.push("r2".to_owned());
         start.settings = MacroRuntimeSettings {
             startup_delay_ms: 100,
@@ -601,6 +612,7 @@ use std::sync::mpsc;
             let _ = events.send(batch);
         }));
         let mut first = request(vec![MacroStepDefinition::Key {
+            disabled: None,
             id: "key".to_owned(),
             code: "KeyA".to_owned(),
             modifiers: None,
@@ -617,6 +629,7 @@ use std::sync::mpsc;
         let first_waits = drive_timed_tap(&runtime, &receiver, &waits, first);
 
         let mut second = request(vec![MacroStepDefinition::Key {
+            disabled: None,
             id: "key".to_owned(),
             code: "KeyA".to_owned(),
             modifiers: None,
@@ -649,6 +662,7 @@ use std::sync::mpsc;
         }));
         let mut start = request(vec![
             MacroStepDefinition::Key {
+                disabled: None,
                 id: "before".to_owned(),
                 code: "KeyA".to_owned(),
                 modifiers: None,
@@ -657,10 +671,12 @@ use std::sync::mpsc;
                 duration_ms: None,
             },
             MacroStepDefinition::Delay {
+                disabled: None,
                 id: "delay".to_owned(),
                 ms: 100,
             },
             MacroStepDefinition::Key {
+                disabled: None,
                 id: "after".to_owned(),
                 code: "KeyB".to_owned(),
                 modifiers: None,
@@ -669,7 +685,7 @@ use std::sync::mpsc;
                 duration_ms: None,
             },
         ]);
-        start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 50 };
+        start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 50 , max_iterations: None, max_duration_ms: None };
         start.settings = MacroRuntimeSettings {
             startup_delay_ms: 500,
             key_hold_ms: 400,
@@ -744,6 +760,7 @@ use std::sync::mpsc;
         }));
         let mut start = request(vec![
             MacroStepDefinition::Key {
+                disabled: None,
                 id: "timed".to_owned(),
                 code: "KeyW".to_owned(),
                 modifiers: Some(vec!["shift".to_owned()]),
@@ -752,6 +769,7 @@ use std::sync::mpsc;
                 duration_ms: Some(1_250),
             },
             MacroStepDefinition::Key {
+                disabled: None,
                 id: "after".to_owned(),
                 code: "KeyA".to_owned(),
                 modifiers: None,
@@ -830,6 +848,7 @@ use std::sync::mpsc;
             &runtime,
             &receiver,
             request(vec![MacroStepDefinition::Key {
+                disabled: None,
                 id: "timed".to_owned(),
                 code: "KeyW".to_owned(),
                 modifiers: None,
@@ -863,6 +882,7 @@ use std::sync::mpsc;
             let _ = events.send(batch);
         }));
         let mut start = request(vec![MacroStepDefinition::Key {
+            disabled: None,
             id: "timed".to_owned(),
             code: "KeyW".to_owned(),
             modifiers: None,

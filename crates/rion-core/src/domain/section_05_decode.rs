@@ -20,6 +20,8 @@ fn validate_role(role: RoleRecord) -> CoreResult<()> {
             "role notes are too long".to_owned(),
         ));
     }
+    validate_tags(role.tags)?;
+    normalize_role_page_settings(role.page_settings)?;
     http_url(&role.launch_url, "role launch URL")?;
     timestamps(&role.created_at, &role.updated_at, "role")
 }
@@ -107,19 +109,26 @@ fn validate_macro(macro_record: MacroRecord) -> CoreResult<()> {
             "macro shortcut source assignments are invalid".to_owned(),
         ));
     }
-    if let ValidatedMacroRepeat::Loop { interval_ms } = macro_record.repeat
-        && interval_ms > 86_400_000
+    if let ValidatedMacroRepeat::Loop {
+        interval_ms,
+        max_iterations,
+        max_duration_ms,
+    } = macro_record.repeat
+        && (interval_ms > 86_400_000 || !macro_loop_limits_valid(max_iterations, max_duration_ms))
     {
         return Err(CoreError::InvalidInput(
-            "macro loop interval is out of range".to_owned(),
+            "macro loop interval or limit is out of range".to_owned(),
         ));
     }
+    validate_tags(macro_record.tags)?;
     let mut step_ids = HashSet::new();
     let step_count = macro_record.steps.len();
     for step in macro_record.steps {
         let id = match &step {
             MacroStep::Key { id, .. }
             | MacroStep::Click { id, .. }
+            | MacroStep::Scroll { id, .. }
+            | MacroStep::Drag { id, .. }
             | MacroStep::Delay { id, .. }
             | MacroStep::Macro { id, .. } => id,
         };
@@ -157,33 +166,31 @@ fn validate_macro(macro_record: MacroRecord) -> CoreResult<()> {
                     }
                 }
             }
-            MacroStep::Click {
-                unit,
-                x_percent,
-                y_percent,
-                x_px,
-                y_px,
-                x_reference_px,
-                y_reference_px,
+            MacroStep::Click { position, .. } => validate_macro_step_position(&position)?,
+            MacroStep::Scroll {
+                position,
+                delta_x,
+                delta_y,
                 ..
             } => {
-                let coordinates = match unit.as_deref().unwrap_or("percent") {
-                    "percent" => [x_percent, y_percent],
-                    "px" => [x_px, y_px],
-                    "reference-px" => [x_reference_px, y_reference_px],
-                    _ => {
-                        return Err(CoreError::InvalidInput(
-                            "macro click unit is invalid".to_owned(),
-                        ));
-                    }
-                };
-                if coordinates
-                    .into_iter()
-                    .any(|value| value.is_none_or(|value| !value.is_finite()))
-                {
+                validate_macro_step_position(&position)?;
+                if !macro_scroll_valid(delta_x, delta_y) {
                     return Err(CoreError::InvalidInput(
-                        "macro click coordinates are invalid".to_owned(),
+                        "macro scroll distance is invalid".to_owned(),
                     ));
+                }
+            }
+            MacroStep::Drag {
+                position,
+                to_x,
+                to_y,
+                duration_ms,
+                ..
+            } => {
+                validate_macro_step_position(&position)?;
+                if !to_x.is_finite() || !to_y.is_finite() || !macro_drag_duration_valid(duration_ms)
+                {
+                    return Err(CoreError::InvalidInput("macro drag is invalid".to_owned()));
                 }
             }
             MacroStep::Delay { ms, .. } if ms > 86_400_000 => {
@@ -210,6 +217,36 @@ fn validate_macro(macro_record: MacroRecord) -> CoreResult<()> {
         ));
     }
     timestamps(&macro_record.created_at, &macro_record.updated_at, "macro")
+}
+
+fn validate_macro_step_position(position: &MacroStepPosition) -> CoreResult<()> {
+    let coordinates = match position.unit.as_deref().unwrap_or("percent") {
+        "percent" => [position.x_percent, position.y_percent],
+        "px" => [position.x_px, position.y_px],
+        "reference-px" => [position.x_reference_px, position.y_reference_px],
+        _ => {
+            return Err(CoreError::InvalidInput(
+                "macro click unit is invalid".to_owned(),
+            ));
+        }
+    };
+    if coordinates
+        .into_iter()
+        .any(|value| value.is_none_or(|value| !value.is_finite()))
+    {
+        return Err(CoreError::InvalidInput(
+            "macro click coordinates are invalid".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+/// Stored tags must already be in the form `normalize_tags` writes.
+fn validate_tags(tags: Option<Vec<String>>) -> CoreResult<()> {
+    if tags.is_some() && normalize_tags(tags.clone())? != tags {
+        return Err(CoreError::InvalidInput("tags are invalid".to_owned()));
+    }
+    Ok(())
 }
 
 fn non_empty(value: &str, label: &str) -> CoreResult<()> {

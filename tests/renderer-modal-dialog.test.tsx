@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { type JSX, useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { AppDialog } from "../src/renderer/src/components/AppDialog";
 import { AppToast } from "../src/renderer/src/components/AppToast";
 import { PortableExportDialog } from "../src/renderer/src/features/settings/PortableSettingsDialogs";
 import type { Translator } from "../src/renderer/src/i18n";
@@ -61,6 +62,46 @@ describe("portable data dialogs", () => {
     expect(dialog.getAttribute("closedby")).toBe("none");
     fireEvent(dialog, new Event("cancel", { cancelable: true }));
     expect(screen.getByRole("dialog")).toBe(dialog);
+  });
+});
+
+describe("app dialog", () => {
+  function DialogHarness({ keepMounted }: { keepMounted: boolean }): JSX.Element {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>Open</button>
+        {open || keepMounted ? (
+          <AppDialog isOpen={open} title="Usage" onClose={() => setOpen(false)}>
+            <button type="button" onClick={() => setOpen(false)}>Done</button>
+          </AppDialog>
+        ) : null}
+      </>
+    );
+  }
+
+  it.each([false, true])("returns focus to its opener when it closes (kept mounted: %s)", (keepMounted) => {
+    render(<DialogHarness keepMounted={keepMounted} />);
+    const opener = screen.getByRole("button", { name: "Open" });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = screen.getByRole("dialog", { name: "Usage" });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(dialog.hasAttribute("open")).toBe(false);
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("ignores the close event of a dialog that is open again", () => {
+    const onClose = vi.fn();
+    render(<AppDialog isOpen title="Usage" onClose={onClose}>Text</AppDialog>);
+    const dialog = screen.getByRole<HTMLDialogElement>("dialog");
+    fireEvent(dialog, new Event("close"));
+    expect(onClose).not.toHaveBeenCalled();
+    dialog.close();
+    fireEvent(dialog, new Event("close"));
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });
 

@@ -9,6 +9,7 @@ import { appKitActiveSpace, capturePassiveAppKitHosts, closeAppKitInputHost } fr
 import { createRuntimeTabDragBootstrap } from "./runtimeTabDragBootstrap";
 import { requireChromiumRuntimeSnapshot } from "./chromiumRuntimeSnapshotCapture";
 import { coreRendererPublishers } from "./coreRendererPublishers";
+import { ElectronDesktopCompanion } from "./electronDesktopCompanion";
 import "./startScheme";
 import { sharedUserDataDirectory } from "./electronUserDataDirectory";
 import { createGraphicsHost, type GraphicsHost } from "./graphicsHost";
@@ -16,7 +17,6 @@ import { createGraphicsApiDispatcher } from "./graphicsApiDispatcher";
 import { ExtensionStoreHost } from "./extensionStoreHost";
 import { createExtensionApiDispatcher } from "./extensionApiDispatcher";
 import { createChromiumExtensionSessions } from "./createChromiumExtensionSessions";
-import { randomUUID } from "node:crypto";
 import { release } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -50,6 +50,8 @@ import {
   type ElectronShortcutMainWindowPort
 } from "./electronApplicationShortcutController";
 import { ElectronFocusedApplicationShortcutController } from "./electronFocusedApplicationShortcutController";
+import { activateRuntimeTabAtPosition } from "./runtimeTabIndexShortcut";
+import { createExistingRuntimeTabActivation } from "./existingRuntimeTabActivation";
 import { createElectronDiagnosticsComposition } from "./electronDiagnosticsComposition";
 import { resolveElectronNewGameWindowTarget } from "./electronNewGameWindowTarget";
 import { projectCoreAppSnapshot } from "./appSnapshotProjection";
@@ -65,9 +67,11 @@ import { RUNTIME_ROLE_PLACEHOLDER_SHELL_SESSION } from
   "../../shared/runtimeRolePlaceholder";
 import {
   ChromiumRuntimeBootstrap,
-  MACOS_APPKIT_CHROMIUM_CAPABILITIES,
   type MacosAppKitRuntimeBootstrapAdapter
 } from "./chromiumRuntimeBootstrap";
+import {
+  MACOS_APPKIT_CHROMIUM_CAPABILITIES
+} from "./chromiumRuntimeRegistration";
 import { createCoreOwnedChromiumRuntimeActions } from
   "./chromiumRuntimeActionsFactory";
 import type { ChromiumRuntimeNativeTabAction } from
@@ -204,7 +208,7 @@ let mainWindowState: ElectronWindowStateController | null = null;
 let windowsMicaEnabled = false;
 let applicationLifecycle: ElectronApplicationLifecycleController | null = null;
 let chromiumRuntime: ChromiumRuntimeBootstrap | null = null;
-let abandonExtensionReleases: (() => void) | null = null;
+let extensionSessions: ReturnType<typeof createChromiumExtensionSessions> | null = null;
 let appKitRuntimeEvents: MacosAppKitRuntimeEventBridge | null = null;
 let chromiumLaunchCompletions: ChromiumRuntimeLaunchCompletionCoordinator | null = null;
 let runtimeRestoreSession: ChromiumRuntimeRestoreSessionCoordinator | null = null;
@@ -218,6 +222,7 @@ let quickMenu: ElectronQuickMenuComposition | null = null;
 let runtimeTabDrag: ReturnType<typeof createRuntimeTabDragBootstrap> | null = null;
 let disposeOperationalLogHooks: (() => void) | null = null;
 let rolePages: ElectronRolePagePresentationComposition | null = null;
+let desktopCompanion: ElectronDesktopCompanion | null = null;
 const identities = new RendererIdentityRegistry((contents) =>
   BrowserWindow.fromWebContents(contents as Electron.WebContents)
 );
@@ -423,7 +428,7 @@ function fatalTerminationCoordinator(): ElectronFatalTerminationCoordinator {
     lifecycle: () => lifecycle, runtime: () => chromiumRuntime, core: () => core,
     disposeShell: disposeShellAfterFatalTermination,
     quit: () => app.quit(), forceExit: (code) => app.exit(code),
-    onTerminationBegan: () => abandonExtensionReleases?.(),
+    onTerminationBegan: () => extensionSessions?.abandonNativeReleases(),
     onError: (error) => {
       runtimeLogs.fatalTerminationError(error);
       console.error(`[${error.code}] ${error.message}`);
@@ -725,16 +730,19 @@ async function bootstrapReadyPhase(
     terminate: () => fatalTerminationCoordinator().forceTerminate(),
     onError: revealShellError
   });
-  const extensionSessions = createChromiumExtensionSessions(core, runtimeLogs);
-  abandonExtensionReleases = () => extensionSessions.abandonNativeReleases();
+  const extensions = extensionSessions = createChromiumExtensionSessions(core, runtimeLogs);
   rolePages = createElectronRolePagePresentation({
-    core, ipcMain, snapshot: () => chromiumRuntime?.snapshot() ?? null,
+    core, ipcMain, snapshot: () => chromiumRuntime?.openSnapshot() ?? null,
     log: effects => runtimeLogs.info("browser", "game_effects_applied", "Game effect settings applied.", { ...effects }),
     ...(app.isPackaged ? {} : { traceFile: join(app.getPath("userData"), "diagnostics", "effects-trace.jsonl") })
   });
   await rolePages.start();
   chromiumRuntime = await ChromiumRuntimeBootstrap.start({
-    presentation: rolePages.bootstrapPort,
+    presentation: {
+      ...rolePages.bootstrapPort,
+      captureScreenshot: async ({ roleId, generation }) => desktopCompanion?.captureRole(roleId, generation),
+      openExtensionMenu: ({ roleId, generation }) => desktopCompanion?.openExtensionMenu(roleId, generation)
+    },
     core,
     ipcMain,
     platform: runtimePlatform,
@@ -776,7 +784,7 @@ async function bootstrapReadyPhase(
     onWorkspaceWebDiagnostic: (context) => runtimeLogs.workspaceWebDiagnostic(context),
     onRuntimeTabQuickAccess: tabId => dispatchRuntimeTabShortcut("QUICK_ACCESS", beginRuntimeTabQuickAccess, tabId),
     shellEffects: overlayShellEffects,
-    sessions: extensionSessions.sessionFactory((path, options) => {
+    sessions: extensions.sessionFactory((path, options) => {
       const chromiumSession = session.fromPath(path, options);
       installChromiumSessionSecurityPolicy(chromiumSession);
       return chromiumSession;
@@ -1100,63 +1108,7 @@ async function bootstrapReadyPhase(
     settleRuntimeProjection,
     waitForRuntimeProjection: sequence => waitForChromiumRuntimeProjection(chromiumRuntime, sequence),
     ...restoredWindowPresentation,
-    activateExistingTab: async (fence) => {
-      if (restoredTabAppKit) {
-        const hosts = restoredTabAppKit.factory.captureHostObservations([
-          fence.windowId
-        ]);
-        const receipt = fence.hidden
-          ? await restoredTabAppKit.events.setTabHidden(
-              hosts,
-              fence.tabId,
-              false
-            )
-          : await restoredTabAppKit.events.activateTab(hosts, fence.tabId);
-        if (
-          !receipt.topologyCommitted || !receipt.nativeApplied ||
-          receipt.windowGeneration !== fence.windowGeneration ||
-          receipt.topologyRevision <= fence.topologyRevision
-        ) {
-          throw new RionBridgeError({
-            code: "ELECTRON_MACOS_APPKIT_EXISTING_TAB_ACTIVATION_STALE",
-            message: "The existing launch source did not commit its exact AppKit projection."
-          });
-        }
-        return;
-      }
-      const operationId = randomUUID();
-      const summary = fence.hidden
-        ? await activeCore().invoke({
-            type: "embeddedTabHide",
-            operationId,
-            tabId: fence.tabId,
-            windowId: fence.windowId,
-            windowGeneration: fence.windowGeneration,
-            topologyRevision: fence.topologyRevision,
-            hidden: false
-          })
-        : await activeCore().invoke({
-            type: "embeddedTabActivate",
-            operationId,
-            tabId: fence.tabId,
-            windowId: fence.windowId,
-            windowGeneration: fence.windowGeneration,
-            topologyRevision: fence.topologyRevision
-          });
-      if (
-        summary.status !== "applied" ||
-        summary.windowId !== fence.windowId ||
-        summary.tabId !== fence.tabId ||
-        summary.windowGeneration !== fence.windowGeneration ||
-        summary.topologyRevision === undefined ||
-        summary.topologyRevision <= fence.topologyRevision
-      ) {
-        throw new RionBridgeError({
-          code: "ELECTRON_WINDOWS_EXISTING_TAB_ACTIVATION_STALE",
-          message: "The existing launch source did not commit its exact Windows projection."
-        });
-      }
-    },
+    activateExistingTab: createExistingRuntimeTabActivation(activeCore(), restoredTabAppKit),
     projectAppSnapshot: (snapshot, native, displayTopology) =>
       projectCoreAppSnapshot(
         snapshot,
@@ -1266,12 +1218,32 @@ async function bootstrapReadyPhase(
     });
   const { executeShortcut: executeNativeApplicationShortcut, executeQuickAccess: executeNativeQuickAccessShortcut } =
     createElectronApplicationMenuDispatch(focusedApplicationShortcuts, revealShellError);
+  const activateTabAt = (position: number, focusedWindow?: BaseWindow): void => {
+    void (async () => activateRuntimeTabAtPosition({
+      core: activeCore(),
+      target: focusedApplicationShortcuts.runtimeTarget(focusedWindow),
+      position,
+      activate: (tabId) => runtimeActionServices.requestRuntimeTabControl(tabId, { type: "activateTab" })
+    }))().catch((error: unknown) => revealShellError(normalizeRionBridgeError(error)));
+  };
+  const companion = desktopCompanion = new ElectronDesktopCompanion({
+    core, platform: runtimePlatform, onError: revealShellError, extensions: extensionSessions!,
+    focusedRole: () => chromiumRuntime?.focusedRole() ?? null,
+    pageContents: rolePages.pageContents,
+    presentMainWindow: () => activeLifecycle().presentMainWindow(),
+    roles: () => chromiumRuntime?.openSnapshot()?.roles ?? [],
+    runtimeTarget: (window) => focusedApplicationShortcuts.runtimeTarget(window),
+    showGameWindow: (windowId) => runtimeActionServices.showGameWindow(windowId),
+    showNotice: (...notice) => rolePages?.presentation.showNotice(...notice)
+  });
+  await companion.start();
+  const captureScreenshot = (window?: BaseWindow): void => companion.captureFocusedRole(window);
   if (runtimePlatform === "win32") {
     const activateAdjacent = (direction: "next" | "previous", focusedWindow?: BaseWindow) => {
       void executeWindowsRuntimeTabShortcut({ core: activeCore(), native: readChromiumRuntimeSnapshot,
         direction, focusedWindow }).catch(error => revealShellError(normalizeRionBridgeError(error)));
     };
-    installWindowsApplicationMenu(Menu, executeNativeApplicationShortcut, activateAdjacent);
+    installWindowsApplicationMenu(Menu, executeNativeApplicationShortcut, activateAdjacent, activateTabAt, captureScreenshot);
     installWindowsRuntimeTabInput({ app, contents: () => webContents.getAllWebContents(),
       windowFor: contents => BrowserWindow.fromWebContents(contents), activateAdjacent,
       isRuntimeWindow: window => readChromiumRuntimeSnapshot().windows.some(candidate =>
@@ -1282,7 +1254,9 @@ async function bootstrapReadyPhase(
       Menu,
       APP_NAME,
       executeNativeApplicationShortcut,
-      executeNativeQuickAccessShortcut
+      executeNativeQuickAccessShortcut,
+      activateTabAt,
+      captureScreenshot
     );
   }
   let menuLanguage = macosRuntimeTabMenuLanguage(app.getLocale());
@@ -1367,6 +1341,7 @@ async function bootstrapReadyPhase(
     (language) => {
       menuLanguage = language;
       quickMenu?.setLanguage(language);
+      companion.setLanguage(language);
     }
   );
   const fontDispatcher = createChromiumRoleFontApiDispatcher(
@@ -1389,10 +1364,11 @@ async function bootstrapReadyPhase(
   }, runtimeLogs);
   const dispatcher = createElectronUpdaterDispatcher(
     chromiumUpdater,
-    createGraphicsApiDispatcher(activeCore(), graphicsHost!.diagnostics, async (identity) => {
+    companion.dispatcher(createGraphicsApiDispatcher(activeCore(), graphicsHost!.diagnostics, async (identity) => {
       currentWindow(identity);
       await activeLifecycle().confirmRestart();
-    }, createExtensionApiDispatcher(activeCore(), store, fontDispatcher), (report) => clipboard.writeText(report))
+    }, createExtensionApiDispatcher(activeCore(), store,
+      (request) => extensionSessions!.openPage(request, activeMainWindow()), fontDispatcher), (report) => clipboard.writeText(report)))
   );
   ipcBridge = registerRionIpcBridge({
     ipcMain,
@@ -1447,6 +1423,7 @@ async function bootstrapReadyPhase(
         quickMenu?.dispose();
         quickMenu = null;
         chromiumUpdater?.dispose();
+        desktopCompanion?.dispose();
         unsubscribeDisplayTopology?.();
         unsubscribeDisplayTopology = null;
         await applicationLifecycle?.dispose();

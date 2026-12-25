@@ -18,9 +18,12 @@ export function sanitizePublicReleaseNotes(source) {
     "giu"
   );
   const privateRepositoryName = /rion-tw\/rion-studio-source/giu;
+  // The notes generator copies everything after a BREAKING CHANGE footer.
+  const attributionTrailer = /^Co-Authored-By:.*$/gimu;
 
   return source
     .replace(commitSuffix, "")
+    .replace(attributionTrailer, "")
     .replace(compareLink, "$1")
     .replace(repositoryUrl, "")
     .replace(privateRepositoryName, "Rion Studio")

@@ -130,6 +130,8 @@
                 &games,
                 &mut roles,
                 RoleCreateInputRecord {
+                    tags: None,
+                    page_settings: None,
                     game_id: "g1".to_owned(),
                     name: "Role".to_owned(),
                     launch_url: None,
@@ -149,7 +151,8 @@
             let first = create_role(
                 &games,
                 &mut roles,
-                RoleCreateInputRecord {
+                RoleCreateInputRecord { page_settings: None,
+                    tags: None,
                     game_id: "g1".to_owned(),
                     name: "First".to_owned(),
                     launch_url: None,
@@ -162,7 +165,8 @@
             let second = create_role(
                 &games,
                 &mut roles,
-                RoleCreateInputRecord {
+                RoleCreateInputRecord { page_settings: None,
+                    tags: None,
                     game_id: "g1".to_owned(),
                     name: "Second".to_owned(),
                     launch_url: None,
@@ -179,7 +183,8 @@
             let third = create_role(
                 &games,
                 &mut roles,
-                RoleCreateInputRecord {
+                RoleCreateInputRecord { page_settings: None,
+                    tags: None,
                     game_id: "g1".to_owned(),
                     name: "Third".to_owned(),
                     launch_url: None,
@@ -214,7 +219,8 @@
             let role = create_role(
                 &games,
                 &mut roles,
-                RoleCreateInputRecord {
+                RoleCreateInputRecord { page_settings: None,
+                    tags: None,
                     game_id: "g1".to_owned(),
                     name: "URL".to_owned(),
                     launch_url: Some("https://one.test/custom".to_owned()),
@@ -230,6 +236,7 @@
                 &mut roles,
                 &role.id,
                 RoleUpdateInputRecord {
+                    tags: None,
                     launch_url: Some("https://one.test/updated".to_owned()),
                     ..RoleUpdateInputRecord::default()
                 },
@@ -243,7 +250,8 @@
             create_role(
                 &games,
                 &mut roles,
-                RoleCreateInputRecord {
+                RoleCreateInputRecord { page_settings: None,
+                    tags: None,
                     game_id: "g1".to_owned(),
                     name: "Main".to_owned(),
                     launch_url: None,
@@ -257,7 +265,8 @@
                 create_role(
                     &games,
                     &mut roles,
-                    RoleCreateInputRecord {
+                    RoleCreateInputRecord { page_settings: None,
+                        tags: None,
                         game_id: "g1".to_owned(),
                         name: " main ".to_owned(),
                         launch_url: None,
@@ -276,7 +285,8 @@
                 create_role(
                     &games,
                     &mut roles,
-                    RoleCreateInputRecord {
+                    RoleCreateInputRecord { page_settings: None,
+                        tags: None,
                         game_id: game_id.to_owned(),
                         name: "Main".to_owned(),
                         launch_url: None,
@@ -295,7 +305,8 @@
             let role = create_role(
                 &games,
                 &mut roles,
-                RoleCreateInputRecord {
+                RoleCreateInputRecord { page_settings: None,
+                    tags: None,
                     game_id: "g1".to_owned(),
                     name: "Before".to_owned(),
                     launch_url: None,
@@ -311,6 +322,7 @@
                 &mut roles,
                 &role.id,
                 RoleUpdateInputRecord {
+                    tags: None,
                     name: Some("After".to_owned()),
                     ..RoleUpdateInputRecord::default()
                 },
@@ -325,7 +337,8 @@
             let role = create_role(
                 &games,
                 &mut roles,
-                RoleCreateInputRecord {
+                RoleCreateInputRecord { page_settings: None,
+                    tags: None,
                     game_id: "g1".to_owned(),
                     name: "Covered".to_owned(),
                     launch_url: None,
@@ -347,7 +360,8 @@
             let role = create_role(
                 &games,
                 &mut roles,
-                RoleCreateInputRecord {
+                RoleCreateInputRecord { page_settings: None,
+                    tags: None,
                     game_id: "g1".to_owned(),
                     name: "Cover update".to_owned(),
                     launch_url: None,
@@ -362,6 +376,7 @@
                 &mut roles,
                 &role.id,
                 RoleUpdateInputRecord {
+                    tags: None,
                     cover_image_data_url: Some("data:image/png;base64,Ag==".to_owned()),
                     set_cover_image_data_url: true,
                     cover_image_dominant_color: Some("#abcdef".to_owned()),
@@ -376,6 +391,7 @@
                 &mut roles,
                 &role.id,
                 RoleUpdateInputRecord {
+                    tags: None,
                     set_cover_image_data_url: true,
                     set_cover_image_dominant_color: true,
                     ..RoleUpdateInputRecord::default()
@@ -391,7 +407,8 @@
             let role = create_role(
                 &games,
                 &mut roles,
-                RoleCreateInputRecord {
+                RoleCreateInputRecord { page_settings: None,
+                    tags: None,
                     game_id: "g1".to_owned(),
                     name: "No cover".to_owned(),
                     launch_url: None,
@@ -411,7 +428,8 @@
                 create_role(
                     &games,
                     &mut roles,
-                    RoleCreateInputRecord {
+                    RoleCreateInputRecord { page_settings: None,
+                        tags: None,
                         game_id: "g1".to_owned(),
                         name: "Invalid cover".to_owned(),
                         launch_url: None,
@@ -426,7 +444,8 @@
                 create_role(
                     &games,
                     &mut roles,
-                    RoleCreateInputRecord {
+                    RoleCreateInputRecord { page_settings: None,
+                        tags: None,
                         game_id: "g1".to_owned(),
                         name: "Oversized cover".to_owned(),
                         launch_url: None,
@@ -448,7 +467,8 @@
                 create_role(
                     &games,
                     &mut roles,
-                    RoleCreateInputRecord {
+                    RoleCreateInputRecord { page_settings: None,
+                        tags: None,
                         game_id: "g1".to_owned(),
                         name: "Bad URL".to_owned(),
                         launch_url: Some("file:///tmp/game".to_owned()),
@@ -467,7 +487,8 @@
                 create_role(
                     &games,
                     &mut roles,
-                    RoleCreateInputRecord {
+                    RoleCreateInputRecord { page_settings: None,
+                        tags: None,
                         game_id: "g1".to_owned(),
                         name: "Bad color".to_owned(),
                         launch_url: None,

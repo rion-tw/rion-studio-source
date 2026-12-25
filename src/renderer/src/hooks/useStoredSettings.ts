@@ -35,6 +35,7 @@ export function useStoredSettings({ enabled, onError }: UseStoredSettingsOptions
   const [macroSettings, setMacroSettings] = useState<MacroSettings>(DEFAULT_MACRO_SETTINGS);
   const [runtimeWindowPreferences, setRuntimeWindowPreferences] = useState<RuntimeWindowPreferences>({
     alwaysHideTabCloseButton: false,
+    alwaysOnTop: false,
     alwaysShowToolbarInFullScreen: false,
     restoreGameWindowsOnStartup: true
   });

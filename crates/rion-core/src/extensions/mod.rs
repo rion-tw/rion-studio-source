@@ -3,6 +3,7 @@ mod crx;
 mod error;
 mod package;
 mod permissions;
+mod update;
 
 use crate::model::{ExtensionPackageRecord, ExtensionPreparedRecord, ExtensionRoleRecord};
 pub(crate) use error::ExtensionPackageError;
@@ -11,14 +12,18 @@ use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, atomic::AtomicBool},
 };
+pub(crate) use update::{added_permissions, is_newer, latest_version};
 
 #[derive(Default)]
 pub(crate) struct ExtensionRuntime {
     pub downloads: HashMap<String, Arc<AtomicBool>>,
     pub prepared: HashMap<String, (ExtensionPreparedRecord, tempfile::TempDir)>,
     pub roles: HashMap<String, ExtensionRoleRecord>,
+    /// Running roles with a loaded extension that has something to open.
+    pub roles_with_pages: HashSet<String>,
     pub revision: u64,
     pub cancelled: HashSet<String>,
+    pub updating: bool,
 }
 
 pub(crate) fn prepare(
@@ -78,11 +83,14 @@ fn prepare_downloaded(
                 size_bytes: Some(metadata.size_bytes),
                 permissions,
                 required_api_permissions: Some(permissions::required_api_permissions(&manifest)?),
+                pages: Some(package::manifest_pages(&manifest)),
                 sha256,
                 directory: directory.path().to_string_lossy().into_owned(),
                 enabled_role_ids: Vec::new(),
                 apply_to_all_roles: false,
                 removed: false,
+                pending_update: None,
+                superseded_directories: Vec::new(),
             },
         },
         directory,
@@ -124,17 +132,22 @@ pub(crate) fn backfill_metadata(
     record: &mut ExtensionPackageRecord,
 ) -> Result<bool> {
     let needs_display = record.description.is_none() || record.size_bytes.is_none();
-    if !needs_display && record.required_api_permissions.is_some() {
+    let needs_manifest = record.required_api_permissions.is_none() || record.pages.is_none();
+    if !needs_display && !needs_manifest {
         return Ok(false);
     }
     let directory = managed_package_directory(user_data_dir, &record.directory)?;
     // Gather every fallible value before changing the durable record.
-    let required = if record.required_api_permissions.is_none() {
-        Some(permissions::required_api_permissions(
-            &package::installed_manifest(&directory)?,
-        )?)
+    let manifest = if needs_manifest {
+        Some(package::installed_manifest(&directory)?)
     } else {
         None
+    };
+    let required = match &manifest {
+        Some(manifest) if record.required_api_permissions.is_none() => {
+            Some(permissions::required_api_permissions(manifest)?)
+        }
+        _ => None,
     };
     let metadata = if needs_display {
         Some(package::installed_metadata(&directory)?)
@@ -144,6 +157,10 @@ pub(crate) fn backfill_metadata(
     let mut changed = false;
     if let Some(required) = required {
         record.required_api_permissions = Some(required);
+        changed = true;
+    }
+    if let (None, Some(manifest)) = (record.pages, &manifest) {
+        record.pages = Some(package::manifest_pages(manifest));
         changed = true;
     }
     let Some(metadata) = metadata else {

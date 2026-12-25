@@ -23,7 +23,7 @@ import { canonicalizeMacroKeyModifiers } from "../../../../shared/macroKeys";
 
 import type { Macro, MacroKeyModifier, MacroStep, MacroTrigger } from "../../../../shared/types";
 
-import { formatMacroCode, formatMacroIntervalPreset, formatMacroStep,
+import { formatMacroCode, formatMacroIntervalPreset, formatMacroStep, formatMacroTriggerButton,
   isMacroIntervalPreset, isValidMacroInterval, MACRO_INTERVAL_CUSTOM_VALUE,
   MACRO_INTERVAL_OPTIONS, isMacroTriggerKeyCodeSupported,
   isBareEscape, isPureModifierCode, selectableMacroTriggerKeyCodes } from "./macroUtils";
@@ -425,6 +425,31 @@ export function TimeUnitSelect({
   );
 }
 
+type MacroTriggerButton = Extract<MacroTrigger, { button: string }>["button"];
+
+/** List values for mouse triggers; they never collide with a KeyboardEvent.code. */
+const MOUSE_TRIGGER_CODES: Record<MacroTriggerButton, string> = {
+  middle: "MouseMiddle",
+  back: "MouseBack",
+  forward: "MouseForward"
+};
+
+const MOUSE_TRIGGER_BUTTON_BY_DOM: Record<number, MacroTriggerButton | undefined> = {
+  1: "middle",
+  3: "back",
+  4: "forward"
+};
+
+function mouseTriggerButton(input: string): MacroTriggerButton | undefined {
+  return (Object.keys(MOUSE_TRIGGER_CODES) as MacroTriggerButton[])
+    .find((button) => MOUSE_TRIGGER_CODES[button] === input);
+}
+
+function formatTriggerInput(input: string, t: Translator): string {
+  const button = mouseTriggerButton(input);
+  return button ? formatMacroTriggerButton(button, t) : formatMacroCode(input);
+}
+
 interface ShortcutRecorderProps {
   disabled: boolean;
   onChange: (trigger: MacroTrigger | undefined) => void;
@@ -435,13 +460,16 @@ interface ShortcutRecorderProps {
 export function ShortcutRecorder({ disabled, onChange, t, trigger }: ShortcutRecorderProps): JSX.Element {
   const [isRecording, setIsRecording] = useExclusiveRecording();
   const selectedCode = trigger && "code" in trigger ? trigger.code : "";
-  const selectedInput = trigger && "button" in trigger ? "MouseMiddle" : selectedCode;
+  const selectedInput = trigger && "button" in trigger ? MOUSE_TRIGGER_CODES[trigger.button] : selectedCode;
   const selectedModifiers = getMacroTriggerModifiers(trigger);
   const modifierOptions = getModifierComboOptions(t).filter((option) => !isReservedRuntimeTabSwitchMacroTrigger({
     code: selectedCode,
     ...getMacroTriggerModifierFlags(parseModifierComboValue(option.value))
   }));
-  const keyCodes = [...selectableMacroTriggerKeyCodes(selectedCode), "MouseMiddle"].filter((code) => code === "MouseMiddle" || !isReservedRuntimeTabSwitchMacroTrigger({
+  const keyCodes = [
+    ...selectableMacroTriggerKeyCodes(selectedCode),
+    ...Object.values(MOUSE_TRIGGER_CODES)
+  ].filter((code) => mouseTriggerButton(code) !== undefined || !isReservedRuntimeTabSwitchMacroTrigger({
     code,
     ...getMacroTriggerModifierFlags(selectedModifiers)
   }));
@@ -455,8 +483,9 @@ export function ShortcutRecorder({ disabled, onChange, t, trigger }: ShortcutRec
       return;
     }
 
-    const nextTrigger: MacroTrigger = input === "MouseMiddle"
-      ? { button: "middle", ...getMacroTriggerModifierFlags(modifiers) }
+    const button = mouseTriggerButton(input);
+    const nextTrigger: MacroTrigger = button
+      ? { button, ...getMacroTriggerModifierFlags(modifiers) }
       : { code: input, ...getMacroTriggerModifierFlags(modifiers) };
     if (isReservedRuntimeTabSwitchMacroTrigger(nextTrigger)) {
       return;
@@ -499,12 +528,13 @@ export function ShortcutRecorder({ disabled, onChange, t, trigger }: ShortcutRec
     }
 
     function handleMouseDown(event: MouseEvent): void {
-      if (event.button !== 1) return;
+      const button = MOUSE_TRIGGER_BUTTON_BY_DOM[event.button];
+      if (!button) return;
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();
       onChange({
-        button: "middle",
+        button,
         ...getMacroTriggerModifierFlags([
           ...(event.ctrlKey ? ["ctrl" as const] : []),
           ...(event.altKey ? ["alt" as const] : []),
@@ -551,13 +581,13 @@ export function ShortcutRecorder({ disabled, onChange, t, trigger }: ShortcutRec
           <SelectValue
             placeholder={isRecording ? t("macroForm.shortcutRecording") : t("macroForm.shortcut")}
           >
-            {isRecording || selectedInput ? (isRecording ? t("macroForm.shortcutRecording") : selectedInput === "MouseMiddle" ? t("macroForm.mouseButton.middle") : formatMacroCode(selectedInput)) : undefined}
+            {isRecording ? t("macroForm.shortcutRecording") : selectedInput ? formatTriggerInput(selectedInput, t) : undefined}
           </SelectValue>
         </SelectTrigger>
         <SelectContent>
           {keyCodes.map((code) => (
             <SelectItem key={code} value={code}>
-              {code === "MouseMiddle" ? t("macroForm.mouseButton.middle") : formatMacroCode(code)}
+              {formatTriggerInput(code, t)}
             </SelectItem>
           ))}
         </SelectContent>
@@ -622,8 +652,8 @@ export function RecordingButton({
   const label = t(isRecording ? "macroForm.stopRecording" : "macroForm.recordKey");
 
   // Recording captures every keydown at the window, so it ends as soon as the
-  // user moves on: a pointer press outside this button (middle click stays a
-  // recordable shortcut input) or the app window losing focus. Ending this way
+  // user moves on: a pointer press outside this button (middle and side buttons
+  // stay recordable shortcut inputs) or the app window losing focus. Ending this way
   // records nothing.
   useEffect(() => {
     if (!isRecording) {
@@ -631,7 +661,7 @@ export function RecordingButton({
     }
 
     function stopOnOutsidePointer(event: PointerEvent): void {
-      if (event.button === 1) return;
+      if (MOUSE_TRIGGER_BUTTON_BY_DOM[event.button]) return;
       if (event.target instanceof Node && buttonRef.current?.contains(event.target)) return;
       onRecordingChange(false);
     }

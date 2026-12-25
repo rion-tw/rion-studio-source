@@ -8,6 +8,7 @@ fn input_fence_cancels_normal_work_and_tags_cleanup_with_the_new_epoch() {
         &runtime,
         &receiver,
         request(vec![MacroStepDefinition::Key {
+            disabled: None,
             id: "held".to_owned(),
             code: "KeyW".to_owned(),
             modifiers: None,
@@ -263,6 +264,7 @@ fn ownership_transfer_preserves_and_resumes_the_active_macro_role_identity() {
         let _ = events.send(batch);
     }));
     let mut start = request(vec![MacroStepDefinition::Key {
+        disabled: None,
         id: "tap".to_owned(),
         code: "KeyX".to_owned(),
         modifiers: None,
@@ -270,7 +272,7 @@ fn ownership_transfer_preserves_and_resumes_the_active_macro_role_identity() {
         label: None,
         duration_ms: None,
     }]);
-    start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 1_000 };
+    start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 1_000 , max_iterations: None, max_duration_ms: None };
     let (started, _) = start_and_ack_focus(&runtime, &receiver, start);
     assert_eq!(started.len(), 1);
     let hold = next_browser_actions(&receiver);
@@ -357,6 +359,7 @@ fn multi_role_key_sequence_fences_transfer_for_every_target_role() {
         let _ = events.send(batch);
     }));
     let mut start = request(vec![MacroStepDefinition::Key {
+        disabled: None,
         id: "tap".to_owned(),
         code: "KeyX".to_owned(),
         modifiers: None,

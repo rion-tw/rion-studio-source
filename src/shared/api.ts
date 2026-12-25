@@ -1,5 +1,6 @@
 import type { ExtensionResultRecord, ExtensionSnapshotRecord } from "./generated";
-import type { ExtensionUserCommand, ExtensionStoreRequest, ExtensionStoreState } from "./extensions";
+import type { DesktopCompanionStatus, ResourceUsageSnapshot } from "./desktopCompanion";
+import type { ExtensionUserCommand, ExtensionPageRequest, ExtensionStoreRequest, ExtensionStoreState } from "./extensions";
 import type {
   AcceptLegalDocumentsInput,
   ApplicationShortcutCommand,
@@ -41,10 +42,13 @@ import type {
   LegalAcceptanceStatus,
   Macro,
   MacroPageRequest,
+  MacroRun,
   MacroRunStatus,
+  TryMacroInput,
   MacroSettings,
   PortableExportInput,
   PortableExportResult,
+  DataBackup,
   PortableImportInput,
   PortableImportPreview,
   PortableImportResult,
@@ -72,6 +76,9 @@ import type {
 import type {
   CoreErrorPayload,
   ApplicationLifecycleStatusRecord,
+  DeletionUndoResultRecord,
+  DesktopPreferencesRecord,
+  PlayTimeSummaryRecord,
   RuntimeTabMoveResultRecord,
   SurfaceRecoveryAttemptRecord,
   SystemRuntimeOperationSummaryRecord
@@ -81,6 +88,8 @@ export interface RionStudioApi {
   sessionMigrationRecovery: (command: import("./generated").RoleSessionRecoveryCommand) => Promise<import("./generated").RoleSessionRecoveryRecord>;
   onSessionMigrationRecovery: (callback: (record: import("./generated").RoleSessionRecoveryRecord) => void) => () => void;
   extensions: (command: ExtensionUserCommand) => Promise<ExtensionResultRecord>;
+  /** Opens a popup or settings page of an extension that this role is running. */
+  openExtensionPage: (request: ExtensionPageRequest) => Promise<void>;
   extensionStore: (request: ExtensionStoreRequest) => Promise<ExtensionStoreState>;
   onExtensionsChanged: (callback: (snapshot: ExtensionSnapshotRecord) => void) => () => void;
   onExtensionStoreChanged: (callback: (state: ExtensionStoreState) => void) => () => void;
@@ -163,6 +172,8 @@ export interface RionStudioApi {
     destination?: RuntimeLaunchDestination
   ) => Promise<RoleLaunchResult>;
   stopRole: (id: string) => Promise<void>;
+  /** Reopens a running role's page in its own slot after a crash or hang. */
+  restartRole: (id: string) => Promise<void>;
   listRoleStatuses: () => Promise<RoleStatus[]>;
   listLaunchWorkspaces: () => Promise<LaunchWorkspace[]>;
   createLaunchWorkspace: (input: CreateLaunchWorkspaceInput) => Promise<LaunchWorkspace>;
@@ -183,6 +194,11 @@ export interface RionStudioApi {
   deleteMacros: (input: BulkDeleteInput) => Promise<BulkDeleteResult>;
   startMacro: (macroId: string, sourceRoleId?: string) => Promise<MacroRunStatus[]>;
   stopMacro: (macroId: string) => Promise<void>;
+  stopAllMacros: () => Promise<void>;
+  /** Runs unsaved editor content for one round; nothing is stored. */
+  tryMacro: (input: TryMacroInput) => Promise<MacroRunStatus[]>;
+  /** Finished runs of this app session, newest first. */
+  listMacroRuns: () => Promise<MacroRun[]>;
   listMacroStatuses: () => Promise<MacroRunStatus[]>;
   getMacroSettings: () => Promise<MacroSettings>;
   updateMacroSettings: (settings: MacroSettings) => Promise<MacroSettings>;
@@ -190,6 +206,10 @@ export interface RionStudioApi {
   previewPortableImport: () => Promise<PortableImportPreview | null>;
   applyPortableImport: (input: PortableImportInput) => Promise<PortableImportResult>;
   discardPortableImport: (importId: string) => Promise<void>;
+  listDataBackups: () => Promise<DataBackup[]>;
+  createDataBackup: () => Promise<DataBackup[]>;
+  previewDataBackup: (id: string) => Promise<PortableImportPreview>;
+  restoreDataBackup: (input: PortableImportInput) => Promise<PortableImportResult>;
   previewChromeProfileImport: () => Promise<ChromeProfileImportPreview | null>;
   requestChromeQuitForImport: (importId: string) => Promise<ChromeProfileImportPreview>;
   applyChromeProfileImport: (input: ChromeProfileImportInput) => Promise<ChromeProfileImportResult>;
@@ -230,6 +250,15 @@ export interface RionStudioApi {
   setAutoUpdateEnabled: (enabled: boolean) => Promise<AppUpdateStatus>;
   openUpdateDownload: () => Promise<void>;
   installDownloadedUpdate: () => Promise<AppUpdateInstallAttempt>;
+  getDesktopCompanionStatus: () => Promise<DesktopCompanionStatus>;
+  updateDesktopPreferences: (preferences: DesktopPreferencesRecord) => Promise<DesktopCompanionStatus>;
+  setOpenAtLogin: (enabled: boolean) => Promise<DesktopCompanionStatus>;
+  sendTestNotification: () => Promise<void>;
+  openScreenshotFolder: () => Promise<void>;
+  getResourceUsage: () => Promise<ResourceUsageSnapshot>;
+  getPlayTimeSummary: () => Promise<PlayTimeSummaryRecord>;
+  /** Restores the latest deletion; restored roles start signed out. */
+  undoDeletion: () => Promise<DeletionUndoResultRecord>;
   onRoleStatusChanged: (callback: (statuses: RoleStatus[]) => void) => () => void;
   onAppSnapshotChanged: (callback: (snapshot: AppSnapshot) => void) => () => void;
   onApplicationQuitRequested: (callback: () => void) => () => void;

@@ -9,7 +9,11 @@
             chain_definition(
                 "m1",
                 vec![chain_call("call", "x", "trigger")],
-                MacroRepeat::Loop { interval_ms: 1 },
+                MacroRepeat::Loop {
+                    interval_ms: 1,
+                    max_iterations: None,
+                    max_duration_ms: None,
+                },
             ),
             chain_definition("x", vec![key_step("tap", "KeyA", None)], MacroRepeat::Once),
         ];
@@ -111,12 +115,13 @@
 
     #[test]
     fn stopping_a_macro_during_group_recovery_releases_the_role_that_already_resumed() {
-        for source_role_id in [None, Some("r1")] {
+        for (source_role_id, stops_all) in [(None, false), (Some("r1"), false), (None, true)] {
             let runtime = MacroRuntime::new(Arc::new(|_| {}));
             recovering_pair(&runtime, source_role_id);
 
             match source_role_id {
                 Some(source) => runtime.stop_source_macro_from_role("m1", source).unwrap(),
+                None if stops_all => runtime.stop_all_macros().unwrap(),
                 None => runtime.stop_macro("m1").unwrap(),
             }
 
@@ -152,6 +157,7 @@
         let starting = thread::spawn(move || {
             starting_runtime.start(request(vec![MacroStepDefinition::Delay {
                 id: "wait".to_owned(),
+                disabled: None,
                 ms: 60_000,
             }]))
         });

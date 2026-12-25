@@ -3,6 +3,13 @@
 import { ipcRenderer } from "electron";
 import { installWorkspaceWebAddress } from "../../shared/workspaceWebAddress";
 import { renderWorkspaceWebChrome } from "../../shared/workspaceWebChromePresentation";
+import {
+  installWorkspaceWebFind,
+  parseWorkspaceWebFindUpdate,
+  WORKSPACE_WEB_FIND_CHANNEL,
+  type WorkspaceWebFindControls,
+  type WorkspaceWebFindRequest
+} from "../../shared/workspaceWebFind";
 
 import {
   WORKSPACE_WEB_CHROME_ACTION_CHANNEL,
@@ -23,6 +30,7 @@ import {
 let identity: Readonly<{ surfaceId: string; generation: number }> | null = null;
 let committedUrl = "";
 let applyAddress: ((url: string) => void) | undefined;
+let findControls: WorkspaceWebFindControls | null = null;
 let latestState: WorkspaceWebChromeState | null = null;
 let validation: "empty" | "invalid" | null = null;
 
@@ -32,18 +40,18 @@ function elements() {
     forward: document.querySelector<HTMLButtonElement>("#forward"),
     reload: document.querySelector<HTMLButtonElement>("#reload"),
     home: document.querySelector<HTMLButtonElement>("#home"),
+    cell: document.querySelector<HTMLButtonElement>("#cell"),
     form: document.querySelector<HTMLFormElement>("#location-form"),
     location: document.querySelector<HTMLInputElement>("#location")
   };
 }
 
-function send(type: string, url?: string): void {
+function send(
+  type: string,
+  detail: Readonly<{ url?: string; find?: WorkspaceWebFindRequest }> = {}
+): void {
   if (!identity) return;
-  const action = parseWorkspaceWebChromeAction({
-    ...identity,
-    type,
-    ...(url === undefined ? {} : { url })
-  });
+  const action = parseWorkspaceWebChromeAction({ ...identity, type, ...detail });
   if (action) ipcRenderer.send(WORKSPACE_WEB_CHROME_ACTION_CHANNEL, action);
 }
 
@@ -62,10 +70,37 @@ ipcRenderer.on(
     latestState = state;
     const navigationChanged = committedUrl !== state.url;
     committedUrl = state.url;
-    if (navigationChanged) applyAddress?.(state.url);
+    if (navigationChanged) {
+      applyAddress?.(state.url);
+      findControls?.navigated();
+    }
     renderWorkspaceWebChrome(state, validation);
   }
 );
+
+ipcRenderer.on(WORKSPACE_WEB_FIND_CHANNEL, (_event, value: unknown) => {
+  const update = parseWorkspaceWebFindUpdate(value);
+  if (update && identity?.surfaceId === update.surfaceId &&
+      identity.generation === update.generation) findControls?.update(update);
+});
+
+function installFind(): void {
+  const element = <Element extends HTMLElement>(id: string) =>
+    document.querySelector<Element>(`#${id}`);
+  const addressForm = element("location-form");
+  const form = element<HTMLFormElement>("find-form");
+  const input = element<HTMLInputElement>("find-text");
+  const status = element("find-status");
+  const open = element<HTMLButtonElement>("find");
+  const next = element<HTMLButtonElement>("find-next");
+  const previous = element<HTMLButtonElement>("find-previous");
+  const close = element<HTMLButtonElement>("find-close");
+  if (!addressForm || !form || !input || !status || !open || !next || !previous || !close) return;
+  findControls = installWorkspaceWebFind(
+    { addressForm, close, form, input, next, open, previous, status },
+    (find) => find ? send("find", { find }) : send("findClose")
+  );
+}
 
 window.addEventListener("DOMContentLoaded", () => {
   if (document.body.matches("[data-rion-runtime-role-placeholder]")) {
@@ -77,14 +112,16 @@ window.addEventListener("DOMContentLoaded", () => {
   controls.forward?.addEventListener("click", () => send("forward"));
   controls.reload?.addEventListener("click", () => send("reload"));
   controls.home?.addEventListener("click", () => send("home"));
+  controls.cell?.addEventListener("click", () => send("cell"));
   if (controls.location && controls.form) {
     applyAddress = installWorkspaceWebAddress(controls.location, controls.form,
-      (url) => send("navigate", url), (reason) => {
+      (url) => send("navigate", { url }), (reason) => {
         validation = reason;
         if (latestState) renderWorkspaceWebChrome(latestState, validation);
       });
     applyAddress(committedUrl);
   }
+  installFind();
   if (latestState) renderWorkspaceWebChrome(latestState, validation);
 });
 

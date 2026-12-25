@@ -115,7 +115,10 @@ Every application renderer and embedded game page uses context isolation and a
 sandbox. Node integration is disabled. A process-lifetime policy is installed
 once for every exact Chromium `Session` identity before that session can own a
 surface. Permission checks and requests, device access, display capture,
-Bluetooth pairing, and downloads are denied synchronously. The permission
+Bluetooth pairing, and downloads are denied synchronously. The one download
+exception is a Workspace Website download that carries a user gesture: Chromium
+then shows the operating system's save dialog, so a page never picks the path.
+Role pages, popups, and gestureless Website downloads stay denied. The permission
 exceptions are main-frame Async Clipboard writes (`clipboard-sanitized-write`;
 reads stay denied), HTTPS `mediaKeySystem` access and a user-activated main-frame
 `fullscreen` request in the dedicated global-Web Session; `disableHtmlFullscreenWindowResize` contains it to the exact
@@ -179,7 +182,9 @@ few surviving pixels above and below it still pass a naive pointer test.
 AppKit converts Core's top-left geometry into content coordinates. Resize and
 tab activation retain Core's latest dimensions and hide all inactive Role,
 Website content, and toolbar surfaces. Native window resize preserves normalized
-slot dimensions and never starts divider ratio feedback. A divider ending at a
+slot dimensions and never starts divider ratio feedback. Enlarging one Workspace
+cell is a Core topology intent, not a saved layout: the other cells shrink to a
+strip and stay live, and the same action restores every rectangle. A divider ending at a
 resizable window edge yields the native 4 DIP border to window resizing. The first exact Core host
 ownership/generation/topology projection admits both layout and window-state
 events, without waiting for any surface attachment or network completion. Before
@@ -315,7 +320,7 @@ whose literal name is the generic keyword.
 
 Frame evaluation and permissions remain `degraded`: evaluation is restricted
 to the bounded isolated-world/main-frame paths used by the product, while
-permissions deliberately implement a strict deny subset. Downloads remain
+permissions deliberately implement a strict deny subset. Role downloads remain
 `disabled`. Controlled popup support is bound to the paired visible Chromium
 desktop journeys and a bounded read-only journal copied only from exact Core
 lifecycle receipts. The journal retains popup/open-operation identity, the
@@ -337,18 +342,21 @@ generation, or acknowledgement mismatch terminalizes without native submission
 or recovery.
 
 The paired `CHROMIUM-*-WORKSPACE-WEB-SECURITY-POLICY-027` journeys make the
-permission/download deny subset executable without changing those capability
+permission/download policy executable without changing those capability
 values. A visible remote-page click requests geolocation, and the read-only
 journal for that exact persistent global-Web `Session` must record the canonical
 origin, `geolocation`, and the submitted `callback=false` decision. A second
-visible click requests an attachment; the same Session journal must record its
+visible click makes the page start an attachment after that click's activation
+expired; the same Session journal must record its
 exact URL and `will-download` event after `preventDefault()` with
 `defaultPrevented=true`. The held fixture transport must then observe its own
 connection cancellation as external corroboration, never as the policy's sole
-truth source. Both decisions are synchronous event evidence; no timer, scan, or
+truth source. A direct click on another attachment must record
+`defaultPrevented=false` and leave the exact bytes in the phase artifact. The
+decisions are synchronous event evidence; no timer, scan, or
 download-file absence is accepted as success. The macOS half runs inside the
 retained AppKit host and does not replace its native window or tab chrome. This
-deny-policy gate is independent from file-upload parity.
+policy gate is independent from file-upload parity.
 
 The paired `CHROMIUM-*-WORKSPACE-WEB-FILE-UPLOAD-028` journeys establish that
 file-upload parity independently. WebDriver clicks the actual visible remote

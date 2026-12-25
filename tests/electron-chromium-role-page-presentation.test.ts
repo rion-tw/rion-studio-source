@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type {
   DisplayTopologySnapshotRecord,
   GameBrowserSettingsRecord,
+  MacroRunStatus,
   SourceWindowMemoryRecord
 } from "../src/shared/generated";
 import { DEFAULT_GAME_BROWSER_SETTINGS } from "../src/shared/browserFonts";
@@ -71,24 +72,105 @@ describe("Chromium role page presentation", () => {
     expect(send).toHaveBeenCalledTimes(3);
     expect(send.mock.calls[0]![2]).toEqual({ type: "effects", settings: presentation.effectsForDocumentStart() });
   });
+
+  it("limits background drawing except for macro roles and roles kept at full speed", () => {
+    const { send, presentation } = presenter();
+    const limit = (rate: 0 | 30 | 15 | 10) => presentation.observeGameBrowserSettings(
+      { ...DEFAULT_GAME_BROWSER_SETTINGS, backgroundFrameRate: rate });
+    const run = (roleId: string, state: "running" | "recovering" | "stopping" | "failed") =>
+      ({ roleId, macroId: "macro", state }) as MacroRunStatus;
+    const delivered = () => {
+      const calls = send.mock.calls.map(([roleId, generation, message]) => {
+        expect(isChromiumRolePagePresentationMessage(message)).toBe(true);
+        return [roleId, generation, (message as { limit: number }).limit];
+      });
+      send.mockClear();
+      return calls;
+    };
+    expect(presentation.frameRateForDocumentStart("role-a")).toBe(0);
+    presentation.observeRolePages([{ roleId: "role-c", fullFrameRate: true }]);
+    expect(delivered()).toEqual([]);
+    limit(15);
+    expect(delivered()).toEqual([["role-a", 3, 15], ["role-b", 4, 15]]);
+    presentation.observeMacroStatuses([run("role-b", "running"), run("role-a", "failed")]);
+    expect(delivered()).toEqual([["role-b", 4, 0]]);
+    expect(presentation.frameRateForDocumentStart("role-b")).toBe(0);
+    presentation.observeMacroStatuses([run("role-b", "stopping")]);
+    expect(delivered()).toEqual([]);
+    presentation.observeMacroStatuses([]);
+    presentation.observeRolePages([]);
+    expect(delivered()).toEqual([["role-b", 4, 15], ["role-c", 5, 15]]);
+    limit(0);
+    expect(delivered()).toHaveLength(3);
+    for (const message of [{ type: "frameRate", limit: 24 }, { type: "frameRate", limit: 15, extra: 1 }]) {
+      expect(isChromiumRolePagePresentationMessage(message)).toBe(false);
+    }
+  });
 });
 
 describe("role page presentation composition", () => {
+  it("answers each page with its own role's effects and rereads roles only when they change", async () => {
+    const own = { enabled: true, level: "hidden", dimBrightSkills: false, hideHitEffects: true, density: 25 };
+    let roleEffects: unknown[] = [];
+    let emit: (event: unknown) => void = () => undefined;
+    const listeners = new Map<string, (event: { sender?: unknown; returnValue: unknown }) => void>();
+    const invoke = vi.fn(async ({ type }: { type: string }) =>
+      type === "rolePageProjectionsList" ? roleEffects : DEFAULT_GAME_BROWSER_SETTINGS);
+    const pages = new Map(["role-a", "role-b", "role-c"].map((roleId) => [roleId, { send: vi.fn() }]));
+    const composition = createElectronRolePagePresentation({
+      core: {
+        invoke,
+        subscribeCoreEvents: (listener: typeof emit) => { emit = listener; return () => undefined; }
+      } as never,
+      ipcMain: { on: (channel, listener) => listeners.set(channel, listener), removeListener: vi.fn() },
+      snapshot
+    });
+    composition.bootstrapPort.attachSurfaces({
+      activePageContents: (roleId: string) => pages.get(roleId) ?? null,
+      roleForContents: (contents: unknown) =>
+        [...pages].find(([, page]) => page === contents)?.[0] ?? null
+    } as never);
+    const effectsFor = (roleId: string) => {
+      const event = { sender: pages.get(roleId), returnValue: undefined as unknown };
+      listeners.get("rion-studio:role-game-effects-sync")!(event);
+      return (event.returnValue as { effects: { brightness: number } }).effects;
+    };
+    await composition.start();
+    expect(effectsFor("role-a").brightness).toBe(1);
+    roleEffects = [{ roleId: "role-a", effects: own, fullFrameRate: false }];
+    emit({ type: "stateChanged", changedCollections: ["macros"] });
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(3));
+    expect(effectsFor("role-a").brightness).toBe(1);
+    emit({ type: "stateChanged", changedCollections: ["roles"] });
+    await vi.waitFor(() => expect(effectsFor("role-a")).toEqual({
+      enabled: true, brightness: 0, dimBrightSkills: false, hideHitEffects: true, density: 0.25
+    }));
+    expect(effectsFor("role-b").brightness).toBe(1);
+    expect(pages.get("role-a")!.send).toHaveBeenCalledExactlyOnceWith(
+      expect.any(String), { type: "effects", settings: effectsFor("role-a") }
+    );
+    expect(pages.get("role-b")!.send).not.toHaveBeenCalled();
+    roleEffects = [];
+    emit({ type: "stateChanged", changedCollections: ["roles"] });
+    await vi.waitFor(() => expect(effectsFor("role-a").brightness).toBe(1));
+    composition.dispose();
+  });
+
   it("logs the effect projection a session starts with and each later change", async () => {
     let settings: GameBrowserSettingsRecord = DEFAULT_GAME_BROWSER_SETTINGS;
-    let emit: (event: { type: string }) => void = () => undefined;
+    let emit: (event: { type: string; changedCollections: string[] }) => void = () => undefined;
     const log = vi.fn();
     const composition = createElectronRolePagePresentation({
       core: {
-        invoke: () => Promise.resolve(settings),
-        subscribeCoreEvents: (listener: (event: { type: string }) => void) => { emit = listener; return () => undefined; }
+        invoke: ({ type }: { type: string }) => Promise.resolve(type === "rolePageProjectionsList" ? [] : settings),
+        subscribeCoreEvents: (listener: typeof emit) => { emit = listener; return () => undefined; }
       } as never,
       ipcMain: { on: vi.fn(), removeListener: vi.fn() },
       snapshot: () => null,
       log
     });
     await composition.start();
-    emit({ type: "stateChanged" });
+    emit({ type: "stateChanged", changedCollections: [] });
     await composition.start();
     settings = {
       ...DEFAULT_GAME_BROWSER_SETTINGS,
@@ -110,7 +192,8 @@ describe("role page effect trace file", () => {
     const listeners = new Map<string, (event: { returnValue: unknown }, message?: unknown) => void>();
     const composition = createElectronRolePagePresentation({
       core: {
-        invoke: () => Promise.resolve(DEFAULT_GAME_BROWSER_SETTINGS),
+        invoke: ({ type }: { type: string }) =>
+          Promise.resolve(type === "rolePageProjectionsList" ? [] : DEFAULT_GAME_BROWSER_SETTINGS),
         subscribeCoreEvents: () => () => undefined
       } as never,
       ipcMain: { on: (channel, listener) => listeners.set(channel, listener), removeListener: vi.fn() },
@@ -131,7 +214,7 @@ describe("role page effect trace file", () => {
 });
 
 describe("Chromium role page preload", () => {
-  function ports(effects: unknown, trace = false) {
+  function ports(effects: unknown, trace = false, frameRate = 0) {
     const listeners: Array<(event: unknown, message: unknown) => void> = [];
     const setter = vi.fn();
     const executeInMainWorld = vi.fn((_script: { args?: unknown[] }) => setter);
@@ -140,7 +223,7 @@ describe("Chromium role page preload", () => {
     installChromiumRolePagePresentation({
       contextBridge: { executeInMainWorld },
       ipc: {
-        sendSync: () => (effects === null ? null : { effects, trace }),
+        sendSync: () => (effects === null ? null : { effects, frameRate, trace }),
         send,
         on: (_channel, listener) => listeners.push(listener)
       },
@@ -179,6 +262,21 @@ describe("Chromium role page preload", () => {
     expect(setter).toHaveBeenCalledWith(1, false, false, 1);
   });
 
+  it("gates frames before the effect hooks and leaves an unlimited page alone until a limit applies", () => {
+    const off = { enabled: false, brightness: 1, dimBrightSkills: false, hideHitEffects: false, density: 1 };
+    const limited = ports({ ...off, enabled: true }, false, 15);
+    expect(limited.executeInMainWorld.mock.calls.map(([script]) => script.args)).toEqual([
+      [15], [{ brightness: 1, dimBrightSkills: false, hideHitEffects: false, density: 1 }]
+    ]);
+    const plain = ports(off);
+    plain.listeners[0]!(undefined, { type: "frameRate", limit: 0 });
+    expect(plain.executeInMainWorld).not.toHaveBeenCalled();
+    plain.listeners[0]!(undefined, { type: "frameRate", limit: 30 });
+    plain.listeners[0]!(undefined, { type: "frameRate", limit: 0 });
+    expect(plain.executeInMainWorld).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ args: [30] }));
+    expect(plain.setter.mock.calls).toEqual([[0]]);
+  });
+
   it("runs indicators in the isolated overlay world and ignores malformed messages", () => {
     const { listeners, executeJavaScriptInIsolatedWorld } = ports(null);
     listeners[0]!(undefined, { type: "zoomIndicator", label: "<img>" });
@@ -190,6 +288,20 @@ describe("Chromium role page preload", () => {
     expect(scripts[0]!.code).toContain("__rionStudioZoomIndicator?.(\"125%\")");
     expect(scripts[0]!.code).not.toContain("__RION_STUDIO_RUNTIME_INDICATOR_CSS__");
     expect(() => new Function(assembleZoomIndicatorScript("125%"))).not.toThrow();
+  });
+
+  it("shows a bounded single-line notice as inert text", () => {
+    const { listeners, executeJavaScriptInIsolatedWorld } = ports(null);
+    for (const label of ["", "a".repeat(81), "two\nlines", 5]) {
+      listeners[0]!(undefined, { type: "notice", label });
+    }
+    listeners[0]!(undefined, { type: "notice", label: "Saved", extra: true });
+    expect(executeJavaScriptInIsolatedWorld).not.toHaveBeenCalled();
+    listeners[0]!(undefined, { type: "notice", label: "已儲存 \"A\"" });
+    const [, scripts] = executeJavaScriptInIsolatedWorld.mock.calls[0] as unknown as
+      [number, Array<{ code: string }>];
+    expect(scripts[0]!.code).toContain('__rionStudioZoomIndicator?.("已儲存 \\"A\\"")');
+    expect(() => new Function(scripts[0]!.code)).not.toThrow();
   });
 });
 

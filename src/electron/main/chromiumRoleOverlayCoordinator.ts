@@ -92,6 +92,8 @@ export interface ChromiumRoleOverlayRuntimePort {
   coordinateContext: (
     identity: ChromiumRoleOverlayFrameIdentity
   ) => MacroCoordinateContextRecord;
+  captureScreenshot?: (identity: ChromiumRoleOverlayFrameIdentity) => Promise<void>;
+  openExtensionMenu?: (identity: ChromiumRoleOverlayFrameIdentity) => void;
   observeGameInputContext?: (
     identity: ChromiumRoleOverlayFrameIdentity,
     payload: unknown
@@ -858,6 +860,20 @@ export class ChromiumRoleOverlayCoordinator {
         );
       }
       return this.#runtime.coordinateContext(identity);
+    }
+    if (type === "screenshot") {
+      if (!this.#runtime.captureScreenshot || Object.keys(payload as object).length !== 1) {
+        unsupported("request");
+      }
+      await this.#runtime.captureScreenshot(identity);
+      return null;
+    }
+    if (type === "extension-menu") {
+      if (!this.#runtime.openExtensionMenu || Object.keys(payload as object).length !== 1) {
+        unsupported("request");
+      }
+      this.#runtime.openExtensionMenu(identity);
+      return null;
     }
     if (type === "activate") {
       if (!this.#runtime.activate) unsupported("request");

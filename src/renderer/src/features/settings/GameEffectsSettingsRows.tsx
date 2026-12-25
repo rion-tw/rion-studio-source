@@ -3,13 +3,13 @@ import { type JSX, useEffect, useRef, useState } from "react";
 import { Slider } from "../../components/ui/slider";
 import { Switch } from "../../components/ui/switch";
 import { SettingsRow } from "../../components/ui/patterns";
-import type { TranslationKey, Translator } from "../../i18n";
+import { gameEffectLevelLabelKeys } from "../../app/gameEffectPresentation";
+import type { Translator } from "../../i18n";
 import { normalizeGameBrowserSettings } from "../../../../shared/browserFonts";
 import {
   GAME_EFFECT_DENSITIES,
   GAME_EFFECT_LEVELS,
   gameEffectSettingsEqual,
-  type GameEffectLevel,
   type GameEffectSettings
 } from "../../../../shared/gameEffects";
 import type { GameBrowserSettings, GameBrowserSettingsPatch } from "../../../../shared/types";
@@ -20,14 +20,6 @@ interface GameEffectsSettingsRowsProps {
   onError: (error: unknown) => void;
   onSave: (patch: GameBrowserSettingsPatch) => Promise<GameBrowserSettings>;
 }
-
-const gameEffectLevelLabelKeys: Readonly<Record<GameEffectLevel, TranslationKey>> = Object.freeze({
-  none: "settings.gameEffectsLevelNone",
-  light: "settings.gameEffectsLevelLight",
-  medium: "settings.gameEffectsLevelMedium",
-  heavy: "settings.gameEffectsLevelHeavy",
-  hidden: "settings.gameEffectsLevelHidden"
-});
 
 /**
  * Optimistic rows: the draft follows every control at once and saves the

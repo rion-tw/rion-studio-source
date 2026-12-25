@@ -5,6 +5,7 @@ fn list_stop_waits_for_an_in_flight_start_then_stops_the_registered_run() {
         let _ = events.send(batch);
     }));
     let start_request = request(vec![MacroStepDefinition::Delay {
+        disabled: None,
         id: "wait".to_owned(),
         ms: 60_000,
     }]);
@@ -326,6 +327,7 @@ fn finite_trigger_parent() -> MacroStartRequest {
                 trigger: None,
                 repeat: MacroRepeat::Once,
                 steps: vec![MacroStepDefinition::Macro {
+                    disabled: None,
                     id: "trigger-child".to_owned(),
                     macro_id: "child".to_owned(),
                     call_mode: Some("trigger".to_owned()),
@@ -342,6 +344,7 @@ fn finite_trigger_parent() -> MacroStartRequest {
                 trigger: None,
                 repeat: MacroRepeat::Once,
                 steps: vec![MacroStepDefinition::Key {
+                    disabled: None,
                     id: "child-key".to_owned(),
                     code: "KeyB".to_owned(),
                     modifiers: None,
@@ -378,11 +381,13 @@ fn nested_nonblocking_parent() -> MacroStartRequest {
                 repeat: MacroRepeat::Once,
                 steps: vec![
                     MacroStepDefinition::Macro {
+                        disabled: None,
                         id: "wait-child".to_owned(),
                         macro_id: "child".to_owned(),
                         call_mode: Some("wait".to_owned()),
                     },
                     MacroStepDefinition::Delay {
+                        disabled: None,
                         id: "parent-wait".to_owned(),
                         ms: 60_000,
                     },
@@ -399,6 +404,7 @@ fn nested_nonblocking_parent() -> MacroStartRequest {
                 trigger: None,
                 repeat: MacroRepeat::Once,
                 steps: vec![MacroStepDefinition::Macro {
+                    disabled: None,
                     id: "trigger-grandchild".to_owned(),
                     macro_id: "grandchild".to_owned(),
                     call_mode: Some("trigger".to_owned()),
@@ -413,8 +419,9 @@ fn nested_nonblocking_parent() -> MacroStartRequest {
                 role_ids: vec!["r3".to_owned()],
                 shortcut_source_scope: Default::default(),
                 trigger: None,
-                repeat: MacroRepeat::Loop { interval_ms: 0 },
+                repeat: MacroRepeat::Loop { interval_ms: 0, max_iterations: None, max_duration_ms: None },
                 steps: vec![MacroStepDefinition::Delay {
+                    disabled: None,
                     id: "grandchild-wait".to_owned(),
                     ms: 60_000,
                 }],
@@ -447,11 +454,13 @@ fn list_parent_with_nested_descendants() -> MacroStartRequest {
                 repeat: MacroRepeat::Once,
                 steps: vec![
                     MacroStepDefinition::Macro {
+                        disabled: None,
                         id: "trigger-child".to_owned(),
                         macro_id: "child".to_owned(),
                         call_mode: Some("trigger".to_owned()),
                     },
                     MacroStepDefinition::Delay {
+                        disabled: None,
                         id: "parent-wait".to_owned(),
                         ms: 60_000,
                     },
@@ -468,6 +477,7 @@ fn list_parent_with_nested_descendants() -> MacroStartRequest {
                 trigger: None,
                 repeat: MacroRepeat::Once,
                 steps: vec![MacroStepDefinition::Macro {
+                    disabled: None,
                     id: "wait-grandchild".to_owned(),
                     macro_id: "grandchild".to_owned(),
                     call_mode: Some("wait".to_owned()),
@@ -484,6 +494,7 @@ fn list_parent_with_nested_descendants() -> MacroStartRequest {
                 trigger: None,
                 repeat: MacroRepeat::Once,
                 steps: vec![MacroStepDefinition::Key {
+                    disabled: None,
                     id: "held".to_owned(),
                     code: "KeyW".to_owned(),
                     modifiers: None,
@@ -519,11 +530,13 @@ fn independent_child_definitions() -> Vec<MacroDefinition> {
             repeat: MacroRepeat::Once,
             steps: vec![
                 MacroStepDefinition::Macro {
+                    disabled: None,
                     id: "trigger-child".to_owned(),
                     macro_id: "child".to_owned(),
                     call_mode: Some("trigger".to_owned()),
                 },
                 MacroStepDefinition::Key {
+                    disabled: None,
                     id: "parent-signal".to_owned(),
                     code: "KeyP".to_owned(),
                     modifiers: None,
@@ -532,6 +545,7 @@ fn independent_child_definitions() -> Vec<MacroDefinition> {
                     duration_ms: None,
                 },
                 MacroStepDefinition::Delay {
+                    disabled: None,
                     id: "parent-wait".to_owned(),
                     ms: 60_000,
                 },
@@ -548,6 +562,7 @@ fn independent_child_definitions() -> Vec<MacroDefinition> {
             trigger: None,
             repeat: MacroRepeat::Once,
             steps: vec![MacroStepDefinition::Delay {
+                disabled: None,
                 id: "child-wait".to_owned(),
                 ms: 60_000,
             }],

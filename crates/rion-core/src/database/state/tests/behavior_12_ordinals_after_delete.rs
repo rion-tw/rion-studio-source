@@ -2,6 +2,8 @@ fn ordinal_test_role(connection: &mut Connection, name: &str) -> String {
     let value = apply_domain_mutation(
         connection,
         StateMutation::RoleCreate(crate::model::RoleCreateInputRecord {
+            tags: None,
+            page_settings: None,
             game_id: "builtin-flyff-universe".to_owned(),
             name: name.to_owned(),
             launch_url: None,
@@ -42,6 +44,7 @@ fn a_role_created_after_deletes_is_appended_and_stays_in_place_on_edits() {
         StateMutation::RoleUpdate {
             id: d,
             input: crate::model::RoleUpdateInputRecord {
+                tags: None,
                 name: Some("D renamed".to_owned()),
                 ..Default::default()
             },

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import type { NotifyUser } from "../src/renderer/src/app/notice";
 import { ConfirmationProvider } from "../src/renderer/src/components/ConfirmationDialog";
 import GameWindowsRoute from "../src/renderer/src/features/game-windows/GameWindowsRoute";
 import type { Translator } from "../src/renderer/src/i18n";
@@ -273,6 +274,51 @@ describe("Game Window management", () => {
 
     await waitFor(() => expect(deleteGameWindow).toHaveBeenNthCalledWith(2, "window-2"));
     expect(screen.queryByRole("toolbar")).toBeNull();
+  });
+
+  describe("deletion notices", () => {
+    const secondWindow = { ...emptyGameWindow, id: "window-2", name: "Social window" };
+    const thirdWindow = { ...emptyGameWindow, id: "window-3", name: "Trade window" };
+
+    async function deleteSelected(names: string[], failingId?: string) {
+      const user = userEvent.setup();
+      const steps: unknown[] = [];
+      const deleteGameWindow = vi.fn(async (id: string) => {
+        steps.push(id);
+        if (id === failingId) throw new Error("Window is closing.");
+      });
+      Object.defineProperty(window, "rionStudio", { configurable: true, value: { deleteGameWindow } });
+      renderRoute({
+        gameWindows: [gameWindow, secondWindow, thirdWindow],
+        onNotify: (...args) => steps.push(args)
+      });
+      for (const name of names) {
+        fireEvent.click(screen.getByText(name).closest("tr")!, { ctrlKey: true });
+      }
+      await user.click(screen.getByRole("button", { name: `Delete ${names.length}` }));
+      await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+      await waitFor(() => expect(deleteGameWindow).toHaveBeenCalledTimes(names.length));
+      await act(async () => undefined);
+      return steps;
+    }
+
+    it("clears an earlier undo offer before a bulk deletion replaces it", async () => {
+      expect(await deleteSelected(["Social window", "Trade window"])).toEqual([
+        [null], "window-2", [null], "window-3", ["Deleted 2; skipped 0."]
+      ]);
+    });
+
+    it("offers undo when one window was selected", async () => {
+      expect(await deleteSelected(["Social window"])).toEqual([
+        [null], "window-2", ["Deleted “Social window”.", { canUndo: true }]
+      ]);
+    });
+
+    it("counts a window that could not be deleted", async () => {
+      expect(await deleteSelected(["Social window", "Trade window"], "window-3")).toEqual([
+        [null], "window-2", [null], "window-3", ["Deleted 1; skipped 1. 1 failed"]
+      ]);
+    });
   });
 
   it("finishes a bulk action for the remaining windows when one of them fails", async () => {
@@ -767,16 +813,19 @@ function renderRoute({
   displays = [display],
   gameWindows = [gameWindow],
   onError = vi.fn(),
+  onNotify,
   runtime: runtimeState = runtime
 }: {
   displays?: typeof display[];
   gameWindows?: GameWindow[];
   onError?: (error: unknown) => void;
+  onNotify?: NotifyUser;
   runtime?: EmbeddedRuntimeState;
 } = {}): void {
   render(
     <ConfirmationProvider>
-      <GameWindowsRoute displays={displays} gameWindows={gameWindows} runtime={runtimeState} t={t} onError={onError} />
+      <GameWindowsRoute displays={displays} gameWindows={gameWindows} runtime={runtimeState} t={t}
+        onError={onError} onNotify={onNotify} />
     </ConfirmationProvider>
   );
 }

@@ -31,6 +31,9 @@ import {
 } from "./chromiumRoleQuickAccessShortcut";
 import type { ChromiumRoleActiveMainFrameFailurePort } from
   "./chromiumRoleNavigationFailureReporter";
+import { reportChromiumRolePageProcessGone, reportChromiumRolePageResponsiveness } from
+  "./chromiumRolePageHealth";
+import { isPointerBrowserAction } from "./chromiumPointerBrowserAction";
 import {
   ChromiumRoleNavigationLifecycleHub,
   ChromiumRoleNavigationLifecycleOwner,
@@ -57,7 +60,6 @@ import {
   zoomReadbackError,
   validateZoomFactor
 } from "./chromiumRoleSurfaceRegistrySupport";
-import { CHROMIUM_ROLE_PAGE_PRESENTATION_CHANNEL } from "../ipc/chromiumRolePagePresentationProtocol";
 import type {
   ChromiumFailedRoleCreation as FailedRoleCreation,
   ChromiumRoleCreationConfigurationStep as RoleCreationConfigurationStep,
@@ -173,10 +175,10 @@ export class ChromiumRoleSurfaceRegistry {
     request: Readonly<{ roleId: string; action: BrowserAction }>,
     expectedFrame: ChromiumRoleOverlayFrameIdentity
   ): Readonly<{ clientX: number; clientY: number; zoomFactor: number }> {
-    if (request.action.type !== "click") {
+    if (!isPointerBrowserAction(request.action)) {
       fail(
         "ELECTRON_ROLE_TRUSTED_INPUT_CLICK_INVALID",
-        "Only a click action may enter the Chromium click resolver."
+        "Only a pointer action may enter the Chromium click resolver."
       );
     }
     const record = this.#activeRecord(
@@ -1029,13 +1031,15 @@ export class ChromiumRoleSurfaceRegistry {
     record.contents.focus();
   }
 
-  /** Presentation-only page message; a retired or replaced surface drops it. */
-  sendPagePresentation(roleId: string, generation: number, message: unknown): boolean {
+  roleForContents(contents: object): string | null {
+    return this.#roleByWebContents.get(contents) ?? null;
+  }
+
+  /** Presentation and read-only access; a retired or replaced surface has none. */
+  activePageContents(roleId: string, generation: number): ChromiumRoleSurfaceWebContentsPort | null {
     const record = this.#recordsByRole.get(roleId);
-    if (!record || record.generation !== generation || record.destroyed ||
-      record.state !== "active" || record.contents.isDestroyed()) return false;
-    record.contents.send(CHROMIUM_ROLE_PAGE_PRESENTATION_CHANNEL, message);
-    return true;
+    return record && record.generation === generation && !record.destroyed &&
+      record.state === "active" && !record.contents.isDestroyed() ? record.contents : null;
   }
 
   setZoomFactor(roleId: string, generation: number, zoomFactor: number): void {
@@ -1126,6 +1130,7 @@ export class ChromiumRoleSurfaceRegistry {
       zoom: new ChromiumPageZoom(contents, input.zoomFactor),
       documentLoad: "none",
       activeMainFrameFailureReported: false,
+      pageUnresponsive: false,
       closePromise: null,
       releasePromise: null,
       terminalObservation: null,
@@ -1264,6 +1269,17 @@ export class ChromiumRoleSurfaceRegistry {
         record.listeners.didFailLoad(event, code, text, url, isMainFrame, ...frameIds);
       },
       destroyed: () => this.#onDestroyed(record),
+      // EventBound: Chromium reports the exact process end and hang monitor
+      // transitions; nothing here probes the page or waits for a deadline.
+      renderProcessGone: () => {
+        if (record.state === "opening") {
+          this.#failInitialLoad(record);
+          return;
+        }
+        if (this.#isActive(record)) reportChromiumRolePageProcessGone(record, this.#navigationFailures);
+      },
+      unresponsive: () => this.#setPageUnresponsive(record, true),
+      responsive: () => this.#setPageUnresponsive(record, false),
       willAttachWebview: (event) => event.preventDefault(),
       willNavigate: (event, destination) => {
         if (!isAllowedChromiumRoleNavigation(destination)) event.preventDefault();
@@ -1308,6 +1324,7 @@ export class ChromiumRoleSurfaceRegistry {
     // in one browser task, and authorization requires that exact frame, so
     // no message from the new document is admitted before this rotation.
     record.activeMainFrameFailureReported = false;
+    this.#setPageUnresponsive(record, false);
     this.#emitOverlayLifecycle(record, "document-superseded");
     record.navigation.documentCommitted();
   }
@@ -1340,6 +1357,12 @@ export class ChromiumRoleSurfaceRegistry {
       tabId: record.tabId,
       validatedUrl: canonicalUrl
     }));
+  }
+
+  #setPageUnresponsive(record: SurfaceRecord, unresponsive: boolean): void {
+    if (this.#isActive(record)) {
+      reportChromiumRolePageResponsiveness(record, this.#navigationFailures, unresponsive);
+    }
   }
 
   #projectCommittedZoom(record: SurfaceRecord): void {

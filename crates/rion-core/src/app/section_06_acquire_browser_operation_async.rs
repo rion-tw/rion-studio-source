@@ -477,6 +477,7 @@ impl AppCore {
                 None
             };
         }
+        self.apply_role_page_health(&mut statuses)?;
         Ok(statuses)
     }
 

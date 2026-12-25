@@ -283,6 +283,38 @@ describe.each(["darwin", "win32"] as const)("%s compatible game input", platform
     expect(key("KeyJ", "keyUp", []).status).toBe("applied");
   });
 
+  it("scrolls and drags on the game Canvas, and only a started drag may leave it", () => {
+    const { canvas, dispatch } = setup();
+    const events: string[] = [];
+    for (const type of ["wheel", "pointerdown", "mousedown", "pointermove", "mousemove", "pointerup", "mouseup", "click"]) {
+      canvas.addEventListener(type, event => {
+        const mouse = event as MouseEvent;
+        events.push(`${type}:${mouse.clientX},${mouse.clientY}:${mouse.buttons}${
+          event instanceof WheelEvent ? `:${event.deltaY}` : ""}`);
+      });
+    }
+    const pointer = { clientX: 40, clientY: 50, button: 0, modifiers: 0, releaseOnly: false } as const;
+    expect(dispatch({ action: "wheel", pointer: { ...pointer, deltaX: 0, deltaY: 120 } }))
+      .toMatchObject({ status: "applied", eventCount: 1 });
+    expect(dispatch({ action: "pointer", pointer: { ...pointer, phase: "down" } }))
+      .toMatchObject({ status: "applied", eventCount: 2 });
+    expect(dispatch({ action: "pointer", pointer: { ...pointer, clientX: 900, phase: "move" } }).status).toBe("applied");
+    expect(dispatch({ action: "click", pointer: { ...pointer, clientX: 900, releaseOnly: true } }).status).toBe("applied");
+    expect(events).toEqual([
+      "wheel:40,50:0:120", "pointerdown:40,50:1", "mousedown:40,50:1",
+      "pointermove:900,50:1", "mousemove:900,50:1", "pointerup:900,50:0", "mouseup:900,50:0"
+    ]);
+
+    events.length = 0;
+    for (const command of [
+      { action: "wheel", pointer: { ...pointer, clientX: 900, deltaX: 0, deltaY: 120 } },
+      { action: "pointer", pointer: { ...pointer, clientX: 900, phase: "down" } },
+      { action: "wheel", intent: "cleanup", pointer: { ...pointer, deltaX: 0, deltaY: 120 } },
+      { action: "wheel", pointer }
+    ] as const) expect(dispatch(command).status).toBe("failed");
+    expect(events).toEqual([]);
+  });
+
   it("rejects replay, expiry and old epochs without dispatching", () => {
     const { canvas, dispatch, key } = setup();
     const down = vi.fn();

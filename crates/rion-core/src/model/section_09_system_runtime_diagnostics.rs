@@ -487,6 +487,9 @@ pub struct AppUpdateStatusRecord {
     pub available_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
+    pub release_notes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub download_progress: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -740,7 +743,7 @@ pub struct TrustedInputTerminalEvidenceRecord {
     #[ts(type = "\"normal\" | \"cleanup\"")]
     pub intent: String,
     #[ts(
-        type = "\"focus\" | \"key\" | \"click\" | \"reassertHeldKeys\" | \"neutralizeInput\""
+        type = "\"focus\" | \"key\" | \"click\" | \"wheel\" | \"pointer\" | \"reassertHeldKeys\" | \"neutralizeInput\""
     )]
     pub action_type: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

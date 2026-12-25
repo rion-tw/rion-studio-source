@@ -57,6 +57,8 @@ function harness() {
     topologyRevision: 7
   }) satisfies MacroCoordinateContextRecord);
   const activate = vi.fn();
+  const captureScreenshot = vi.fn(async (_identity: ChromiumRoleOverlayFrameIdentity) => undefined);
+  const openExtensionMenu = vi.fn((_identity: ChromiumRoleOverlayFrameIdentity) => undefined);
   const executeOverlayRefresh = vi.fn(async (
     identity: ChromiumRoleOverlayFrameIdentity,
     refreshId: string
@@ -102,7 +104,7 @@ function harness() {
         };
       }
     },
-    runtime: { activate, coordinateContext },
+    runtime: { activate, captureScreenshot, coordinateContext, openExtensionMenu },
     createRefreshId: () => {
       refreshSequence += 1;
       return `00000000-0000-4000-8000-${String(refreshSequence).padStart(12, "0")}`;
@@ -147,6 +149,8 @@ function harness() {
       current = identity;
     },
     activate,
+    captureScreenshot,
+    openExtensionMenu,
     coordinateContext,
     current: () => current,
     emitLifecycle: (event: ChromiumRoleOverlayLifecycleEvent) => {
@@ -309,6 +313,36 @@ describe("Chromium role overlay coordinator", () => {
       topologyRevision: 7
     });
     expect(state.coordinateContext).toHaveBeenCalledWith(state.current());
+    expect(state.overlayRequest).not.toHaveBeenCalled();
+  });
+
+  it("captures only the exact page that asked for a screenshot", async () => {
+    const state = harness();
+    await expect(state.subject.receive(
+      state.event(),
+      state.envelope("request", { type: "screenshot" })
+    )).resolves.toBeNull();
+    expect(state.captureScreenshot).toHaveBeenCalledExactlyOnceWith(state.current());
+    await expect(state.subject.receive(
+      state.event(),
+      state.envelope("request", { type: "screenshot", roleId: "role-2" })
+    )).rejects.toThrow();
+    expect(state.captureScreenshot).toHaveBeenCalledOnce();
+    expect(state.overlayRequest).not.toHaveBeenCalled();
+  });
+
+  it("opens the extension menu only for the exact page that asked", async () => {
+    const state = harness();
+    await expect(state.subject.receive(
+      state.event(),
+      state.envelope("request", { type: "extension-menu" })
+    )).resolves.toBeNull();
+    expect(state.openExtensionMenu).toHaveBeenCalledExactlyOnceWith(state.current());
+    await expect(state.subject.receive(
+      state.event(),
+      state.envelope("request", { type: "extension-menu", roleId: "role-2" })
+    )).rejects.toThrow();
+    expect(state.openExtensionMenu).toHaveBeenCalledOnce();
     expect(state.overlayRequest).not.toHaveBeenCalled();
   });
 

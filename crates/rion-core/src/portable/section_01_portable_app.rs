@@ -37,7 +37,7 @@ use crate::{
 };
 
 const PORTABLE_APP: &str = "Rion Studio";
-pub const PORTABLE_SCHEMA_VERSION: u64 = 23;
+pub const PORTABLE_SCHEMA_VERSION: u64 = 24;
 const MAX_SLOTS: usize = 9;
 const MAX_STEPS: usize = 100;
 const MAX_PENDING_IMPORTS: usize = 8;
@@ -220,6 +220,12 @@ fn normalize_role(value: &Value) -> CoreResult<Value> {
                 .trim()
         ),
     );
+    if let Some(tags) = normalize_portable_tags(source)? {
+        role.insert("tags".to_owned(), json!(tags));
+    }
+    if let Some(settings) = normalize_portable_page_settings(source)? {
+        role.insert("pageSettings".to_owned(), json!(settings));
+    }
     copy_optional_image(source, &mut role, "coverImageDataUrl")?;
     if let Some(color) = normalize_color(optional_string(source.get("coverImageDominantColor")))? {
         role.insert("coverImageDominantColor".to_owned(), json!(color));
@@ -586,17 +592,43 @@ fn normalize_macro(value: &Value, supports_modifiers: bool, schema: u64) -> Core
         .ok_or_else(|| invalid("portable macro repeat is invalid"))?;
     let repeat = match repeat.get("type").and_then(Value::as_str) {
         Some("once") => json!({ "type": "once" }),
-        Some("loop") => json!({
-            "type": "loop",
-            "intervalMs": repeat.get("intervalMs").and_then(Value::as_u64).filter(|value| *value <= 86_400_000).ok_or_else(|| invalid("portable macro loop interval is invalid"))?
-        }),
+        Some("loop") => {
+            let mut normalized = json!({
+                "type": "loop",
+                "intervalMs": repeat.get("intervalMs").and_then(Value::as_u64).filter(|value| *value <= 86_400_000).ok_or_else(|| invalid("portable macro loop interval is invalid"))?
+            });
+            let limit = |key: &str| {
+                repeat
+                    .get(key)
+                    .map(|value| {
+                        value
+                            .as_u64()
+                            .and_then(|value| u32::try_from(value).ok())
+                            .ok_or_else(|| invalid("portable macro loop limit is invalid"))
+                    })
+                    .transpose()
+            };
+            let limits = [
+                ("maxIterations", limit("maxIterations")?),
+                ("maxDurationMs", limit("maxDurationMs")?),
+            ];
+            if !crate::domain::macro_loop_limits_valid(limits[0].1, limits[1].1) {
+                return Err(invalid("portable macro loop limit is invalid"));
+            }
+            for (key, value) in limits {
+                if let Some(value) = value {
+                    normalized[key] = json!(value);
+                }
+            }
+            normalized
+        }
         _ => return Err(invalid("portable macro repeat is invalid")),
     };
     let activation_mode = match (schema, source.get("activationMode").and_then(Value::as_str)) {
         (11..=22, None | Some("toggle")) => "press",
         (11..=22, Some("while_held")) => "hold",
-        (23, Some("press")) => "press",
-        (23, Some("hold")) => "hold",
+        (23..=PORTABLE_SCHEMA_VERSION, Some("press")) => "press",
+        (23..=PORTABLE_SCHEMA_VERSION, Some("hold")) => "hold",
         _ => return Err(invalid("portable macro activation mode is invalid")),
     };
     let trigger = source.get("trigger").map(normalize_trigger).transpose()?;
@@ -623,6 +655,9 @@ fn normalize_macro(value: &Value, supports_modifiers: bool, schema: u64) -> Core
         json!(required_string(source, "name", "macro")?),
     );
     macro_value.insert("roleIds".to_owned(), json!(role_ids));
+    if let Some(tags) = normalize_portable_tags(source)? {
+        macro_value.insert("tags".to_owned(), json!(tags));
+    }
     let execution_mode = source
         .get("executionMode")
         .map(|value| {
@@ -650,6 +685,32 @@ fn normalize_macro(value: &Value, supports_modifiers: bool, schema: u64) -> Core
     macro_value.insert("repeat".to_owned(), repeat);
     macro_value.insert("steps".to_owned(), Value::Array(steps));
     Ok(Value::Object(macro_value))
+}
+
+fn normalize_portable_page_settings(
+    source: &Map<String, Value>,
+) -> CoreResult<Option<crate::model::RolePageSettingsRecord>> {
+    let settings = source
+        .get("pageSettings")
+        .filter(|value| !value.is_null())
+        .map(|value| serde_json::from_value(value.clone()))
+        .transpose()
+        .map_err(|_| invalid("portable role page settings are invalid"))?;
+    crate::domain::normalize_role_page_settings(settings)
+        .map_err(|_| invalid("portable role page settings are invalid"))
+}
+
+fn normalize_portable_tags(source: &Map<String, Value>) -> CoreResult<Option<Vec<String>>> {
+    source
+        .get("tags")
+        .map(|value| {
+            serde_json::from_value::<Vec<String>>(value.clone())
+                .map_err(|_| invalid("portable tags are invalid"))
+        })
+        .transpose()
+        .and_then(|tags| {
+            crate::domain::normalize_tags(tags).map_err(|_| invalid("portable tags are invalid"))
+        })
 }
 
 fn normalize_portable_macro_shortcut_source_scope(

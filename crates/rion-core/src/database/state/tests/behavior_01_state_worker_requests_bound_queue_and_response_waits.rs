@@ -485,6 +485,8 @@ use std::fs;
         let created_role = apply_domain_mutation(
             &mut connection,
             StateMutation::RoleCreate(RoleCreateInputRecord {
+                tags: None,
+                page_settings: None,
                 game_id: game_id.clone(),
                 name: "  Main  ".to_owned(),
                 launch_url: Some("https://example.test/game".to_owned()),

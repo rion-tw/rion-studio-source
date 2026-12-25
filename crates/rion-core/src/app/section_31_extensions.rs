@@ -94,6 +94,10 @@ impl AppCore {
         Ok(snapshot)
     }
 
+    fn role_has_extension_pages(&self, role_id: &str) -> CoreResult<bool> {
+        Ok(self.lock_extensions()?.roles_with_pages.contains(role_id))
+    }
+
     fn extensions_command(&self, command: crate::model::ExtensionCommand) -> CoreResult<Value> {
         use crate::model::{
             ExtensionCommand as Command, ExtensionResultRecord, ExtensionRoleRecord,
@@ -156,8 +160,16 @@ impl AppCore {
                 snapshot: self.extensions_snapshot(&runtime)?,
                 prepared: Some(prepared),
                 lease: None,
+                update: None,
             })
             .map_err(|e| CoreError::Internal(e.to_string()));
+        }
+        if let Command::Update {
+            operation_id,
+            approved_id,
+        } = command
+        {
+            return self.update_extensions(&operation_id, approved_id.as_deref());
         }
         let _guard = self.state_mutation_guard()?;
         let mut runtime = self
@@ -182,7 +194,7 @@ impl AppCore {
         };
         match command {
             Command::Snapshot => {}
-            Command::Prepare { .. } => unreachable!(),
+            Command::Prepare { .. } | Command::Update { .. } => unreachable!(),
             Command::Cancel { operation_id } => {
                 uuid::Uuid::parse_str(&operation_id).map_err(|_| {
                     CoreError::InvalidInput("Invalid extension operation ID".to_owned())
@@ -327,8 +339,20 @@ impl AppCore {
                     .ok_or_else(|| CoreError::InvalidInput("Stale extension lease".to_owned()))?;
                 validate_extension_outcomes(&record.extension_ids, &status, &outcomes)?;
                 if record.status == "loading" {
+                    let offers_pages = outcomes.iter().any(|outcome| {
+                        outcome.status == "loaded"
+                            && snapshot.installed.iter().any(|package| {
+                                package.id == outcome.extension_id
+                                    && package
+                                        .pages
+                                        .is_some_and(|pages| pages.action || pages.options)
+                            })
+                    });
                     record.status = status;
                     record.outcomes = outcomes;
+                    if offers_pages {
+                        runtime.roles_with_pages.insert(role_id);
+                    }
                     changed = true;
                 }
             }
@@ -339,6 +363,7 @@ impl AppCore {
                     .is_some_and(|r| r.lease_id == lease_id)
                 {
                     runtime.roles.remove(&role_id);
+                    runtime.roles_with_pages.remove(&role_id);
                     changed = true;
                 }
             }
@@ -361,12 +386,14 @@ impl AppCore {
             self.emit(vec![CoreEvent::ExtensionsChanged {
                 snapshot: snapshot.clone(),
             }]);
+            self.remove_unused_extension_versions(&mut runtime, &mut snapshot)?;
             if snapshot.installed.iter().any(|p| p.removed) {
                 let candidates: Vec<_> = snapshot
                     .installed
                     .iter()
                     .filter(|p| {
                         p.removed
+                            && p.superseded_directories.is_empty()
                             && !runtime
                                 .roles
                                 .values()
@@ -415,6 +442,7 @@ impl AppCore {
             snapshot,
             prepared: None,
             lease,
+            update: None,
         })
         .map_err(|e| CoreError::Internal(e.to_string()))
     }

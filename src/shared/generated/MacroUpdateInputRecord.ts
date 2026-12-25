@@ -6,4 +6,4 @@ import type { MacroShortcutSourceScope } from "./MacroShortcutSourceScope";
 import type { MacroStepInputRecord } from "./MacroStepInputRecord";
 import type { MacroTrigger } from "./MacroTrigger";
 
-export type MacroUpdateInputRecord = { executionMode?: MacroExecutionMode, enabled?: boolean, activationMode?: MacroActivationMode, name?: string, roleIds?: Array<string>, shortcutSourceScope?: MacroShortcutSourceScope, trigger?: MacroTrigger, setTrigger: boolean, repeat?: MacroRepeat, steps?: Array<MacroStepInputRecord>, };
+export type MacroUpdateInputRecord = { tags?: Array<string>, executionMode?: MacroExecutionMode, enabled?: boolean, activationMode?: MacroActivationMode, name?: string, roleIds?: Array<string>, shortcutSourceScope?: MacroShortcutSourceScope, trigger?: MacroTrigger, setTrigger: boolean, repeat?: MacroRepeat, steps?: Array<MacroStepInputRecord>, };

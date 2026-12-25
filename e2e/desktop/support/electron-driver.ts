@@ -481,7 +481,7 @@ export type ElectronDesktopE2eWorkspaceWebSecurityPolicyObservation =
       sequence: number;
     }>
   | Readonly<{
-      defaultPrevented: true;
+      defaultPrevented: boolean;
       kind: "will-download";
       origin: string;
       sequence: number;

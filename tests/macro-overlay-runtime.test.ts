@@ -400,6 +400,47 @@ describe("shell-neutral macro overlay runtime", () => {
     expect(pageEvents).toEqual(["mousedown", "mouseup", "auxclick"]);
   });
 
+  it.each([["back", 3], ["forward", 4]] as const)(
+    "owns the %s side button when a macro uses it and leaves the other one to the page",
+    async (triggerButton, button) => {
+      const canvas = document.createElement("canvas");
+      canvas.tabIndex = 0;
+      document.body.append(canvas);
+      canvas.focus();
+      const macros = [{
+        activationMode: "hold", enabled: true, id: "side", name: "Side", steps: [],
+        trigger: { alt: false, button: triggerButton, ctrl: false, meta: false, shift: false }
+      }];
+      const requests: OverlayRequest[] = [];
+      const binding = vi.fn(async (request: OverlayRequest) => {
+        requests.push(request);
+        return { macros, shortcutMacroIds: ["side"], statuses: [] };
+      });
+      (window as unknown as Record<string, unknown>).rionStudioMacroOverlay = binding;
+      (0, eval)(await overlayRuntimeSource());
+      await vi.waitFor(() => expect(binding).toHaveBeenCalledWith({ type: "list" }));
+      canvas.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, composed: true }));
+      const pageEvents: string[] = [];
+      for (const type of ["mousedown", "mouseup", "auxclick"]) {
+        canvas.addEventListener(type, (event) => pageEvents.push(`${type}:${(event as MouseEvent).button}`));
+      }
+      const dispatch = (type: string, value: number) =>
+        canvas.dispatchEvent(new MouseEvent(type, { bubbles: true, button: value, cancelable: true }));
+
+      expect(dispatch("mousedown", button)).toBe(false);
+      await vi.waitFor(() => expect(requests.some((request) => request.type === "hold-start")).toBe(true));
+      const other = button === 3 ? 4 : 3;
+      for (const type of ["mousedown", "mouseup", "auxclick"]) dispatch(type, other);
+      expect(requests.some((request) => request.type === "hold-release")).toBe(false);
+      expect(dispatch("mouseup", button)).toBe(false);
+      expect(dispatch("auxclick", button)).toBe(false);
+      await vi.waitFor(() => expect(requests.some((request) =>
+        request.type === "hold-release" && request.macroId === "side"
+      )).toBe(true));
+      expect(pageEvents).toEqual([`mousedown:${other}`, `mouseup:${other}`, `auxclick:${other}`]);
+    }
+  );
+
   it("keeps the automatic middle-click guard for the middle button only", async () => {
     const canvas = document.createElement("canvas");
     canvas.tabIndex = 0;

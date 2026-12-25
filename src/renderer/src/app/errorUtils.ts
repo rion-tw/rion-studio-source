@@ -41,6 +41,12 @@ export function updateErrorReasonKey(code: string | null | undefined): Translati
   return "settings.updateErrorUnknown";
 }
 
+export function getErrorCode(error: unknown): string | undefined {
+  return typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
+    ? error.code
+    : undefined;
+}
+
 export function isSessionMigrationRequired(error: unknown): boolean {
   // contextBridge may copy Error across realms without enumerable properties.
   // Read the message structurally; instanceof/JSON.stringify can lose it.
@@ -83,6 +89,7 @@ function localizedErrorKey(code: unknown) {
     IMPORT_NOT_FOUND: "error.chromeImportExpired",
     PROFILE_INVALID: "error.chromeImportProfileInvalid",
     SOURCE_INVALID: "error.chromeImportSourceInvalid",
+    DESKTOP_NOTIFICATION_FAILED: "error.desktopNotificationFailed",
     ELECTRON_CHROMIUM_SAVED_WINDOW_RESTORE_UNSUPPORTED: "error.savedWindowLaunchRequiresShow",
     // Core validates every name and URL with one shared message; only the code
     // says which entity it was.
@@ -94,6 +101,7 @@ function localizedErrorKey(code: unknown) {
     GAME_WINDOW_NAME_DUPLICATE: "error.gameWindowNameDuplicate",
     GAME_WINDOW_NAME_REQUIRED: "error.gameWindowNameRequired",
     GAME_WINDOW_NAME_TOO_LONG: "error.gameWindowNameTooLong",
+    LOGIN_ITEM_UPDATE_FAILED: "error.loginItemUpdateFailed",
     MACRO_NAME_REQUIRED: "error.macroNameRequired",
     MACRO_NAME_TOO_LONG: "error.macroNameTooLong",
     // Core reports every out-of-range percent click offset with this code.
@@ -114,6 +122,14 @@ function localizedErrorKey(code: unknown) {
     ROLE_LAUNCH_URL_INVALID: "error.roleLaunchUrlInvalid",
     ROLE_NAME_REQUIRED: "error.roleNameRequired",
     ROLE_NAME_TOO_LONG: "error.roleNameTooLong",
+    ROLE_SCREENSHOT_EMPTY: "error.roleScreenshotFailed",
+    ROLE_SCREENSHOT_FAILED: "error.roleScreenshotFailed",
+    ROLE_SCREENSHOT_TARGET_REQUIRED: "error.roleScreenshotTargetRequired",
+    SCREENSHOT_FOLDER_OPEN_FAILED: "error.screenshotFolderOpenFailed",
+    WEB_SHORTCUT_DUPLICATE: "settings.webSitesDuplicate",
+    WEB_SHORTCUT_INVALID: "settings.webSitesInvalid",
+    WEB_SHORTCUT_LIMIT: "error.webShortcutLimit",
+    WINDOW_TOGGLE_SHORTCUT_UNAVAILABLE: "error.windowToggleShortcutUnavailable",
     WORKSPACE_CONTENT_REQUIRED: "error.workspaceEmpty",
     WORKSPACE_NAME_REQUIRED: "error.workspaceNameRequired",
     WORKSPACE_NAME_TOO_LONG: "error.workspaceNameTooLong"

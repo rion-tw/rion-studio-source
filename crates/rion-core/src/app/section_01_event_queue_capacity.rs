@@ -361,6 +361,8 @@ pub struct AppCore {
     database_paths: DatabasePaths,
     embedded_input: Mutex<crate::embedded_input::EmbeddedInputRuntime>,
     browser_runtime_issues: RwLock<std::collections::HashMap<String, BrowserRuntimeFailureReason>>,
+    /// Owner generation of each Role whose current page stopped responding.
+    unresponsive_role_pages: RwLock<std::collections::HashMap<String, u64>>,
     workspace_slot_loads: std::sync::Mutex<std::collections::HashMap<(String, String), crate::model::WorkspaceSlotLoadRecord>>,
     /// Web surfaces whose failure degraded a Workspace tab, by tab and attempt.
     workspace_web_failures: std::sync::Mutex<std::collections::HashMap<String, (String, std::collections::HashSet<String>)>>,
@@ -405,6 +407,9 @@ pub struct AppCore {
     operation_actor: Arc<crate::operation_actor::OperationActor>,
     overlay_language: Mutex<Option<String>>,
     overlay_refresh: crate::overlay::OverlayRefreshRuntime,
+    play_companion: crate::play_companion::PlayCompanion,
+    /// What the most recent deletion removed, kept only while the app runs.
+    deletion_undo: Mutex<Option<crate::database::DeletionUndoRecord>>,
     resolved_theme: Mutex<String>,
     platform: rion_platform::Platform,
     runtime_contract_version: u32,
@@ -459,6 +464,7 @@ impl AppCore {
                 backup_label,
                 &options.app_version,
             )?;
+            prune_data_backups_in_background(user_data_dir.clone());
         }
         let database_paths = bootstrap_databases(&user_data_dir)?;
         let state = StateDatabaseWorker::start(database_paths.state.clone())?;
@@ -517,6 +523,7 @@ impl AppCore {
             overlay_event_receiver,
             Arc::new(move |events| publish_events(&overlay_event_dispatcher, events)),
         )?;
+        let play_companion = start_play_companion(&state, &subscribers, event_sender.clone())?;
         let log_session_metadata = crate::log_capture::LogSessionMetadata {
             application_version: Some(options.app_version.clone()),
             build_commit: options.build_commit.clone(),
@@ -551,6 +558,7 @@ impl AppCore {
             database_paths,
             embedded_input: Mutex::new(crate::embedded_input::EmbeddedInputRuntime::default()),
             browser_runtime_issues: RwLock::new(std::collections::HashMap::new()),
+            unresponsive_role_pages: RwLock::new(std::collections::HashMap::new()),
             workspace_slot_loads: std::sync::Mutex::new(std::collections::HashMap::new()),
             workspace_web_failures: std::sync::Mutex::new(std::collections::HashMap::new()),
             browser_runtime_ready_roles: RwLock::new(std::collections::HashSet::new()),
@@ -601,6 +609,8 @@ impl AppCore {
             operation_actor,
             overlay_language: Mutex::new(None),
             overlay_refresh,
+            play_companion,
+            deletion_undo: Mutex::new(None),
             resolved_theme: Mutex::new("light".to_owned()),
             platform,
             runtime_contract_version,

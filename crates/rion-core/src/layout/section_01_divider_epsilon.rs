@@ -502,6 +502,98 @@ pub fn resize_divider(input: &WorkspaceDividerResizeInput) -> Option<WorkspaceDi
     })
 }
 
+/// Gives one cell of a tiled layout the most room its neighbours allow. Every
+/// other row and column shrinks to the smallest size a divider can reach, so
+/// the remaining cells stay visible and keep their order. Returns `None` when
+/// the cell already has all the room there is.
+pub fn enlarge_cell(rects: &[LayoutRect], index: usize) -> Option<Vec<LayoutRect>> {
+    let target = rects.get(index)?;
+    let horizontal = enlarged_edges(
+        rects.iter().map(|rect| (rect.x, rect.x + rect.width)),
+        (target.x, target.x + target.width),
+    )?;
+    let vertical = enlarged_edges(
+        rects.iter().map(|rect| (rect.y, rect.y + rect.height)),
+        (target.y, target.y + target.height),
+    )?;
+    let enlarged = rects
+        .iter()
+        .map(|rect| {
+            let (x, right) = (
+                moved_edge(&horizontal, rect.x),
+                moved_edge(&horizontal, rect.x + rect.width),
+            );
+            let (y, bottom) = (
+                moved_edge(&vertical, rect.y),
+                moved_edge(&vertical, rect.y + rect.height),
+            );
+            LayoutRect {
+                x,
+                y,
+                width: right - x,
+                height: bottom - y,
+            }
+        })
+        .collect::<Vec<_>>();
+    let grown = enlarged[index].width - target.width >= RECT_EDGE_TOLERANCE
+        || enlarged[index].height - target.height >= RECT_EDGE_TOLERANCE;
+    grown.then_some(enlarged)
+}
+
+/// Pairs every distinct edge on one axis with its position after the span at
+/// `target` took the room of all others.
+fn enlarged_edges(
+    spans: impl Iterator<Item = (f64, f64)>,
+    target: (f64, f64),
+) -> Option<Vec<(f64, f64)>> {
+    let mut edges = spans.flat_map(|(start, end)| [start, end]).collect::<Vec<_>>();
+    if edges.iter().any(|edge| !edge.is_finite()) {
+        return None;
+    }
+    edges.sort_by(f64::total_cmp);
+    edges.dedup_by(|next, kept| *next - *kept < RECT_EDGE_TOLERANCE);
+    let segments = edges
+        .windows(2)
+        .map(|pair| {
+            let inside = pair[0] > target.0 - RECT_EDGE_TOLERANCE
+                && pair[1] < target.1 + RECT_EDGE_TOLERANCE;
+            (pair[1] - pair[0], inside)
+        })
+        .collect::<Vec<_>>();
+    let inside = |wanted: bool| segments.iter().filter(move |(_, inside)| *inside == wanted);
+    let shrunk = inside(false)
+        .map(|(length, _)| length.min(MIN_WORKSPACE_SLOT_SIZE))
+        .sum::<f64>();
+    let current = inside(true).map(|(length, _)| length).sum::<f64>();
+    let (first, last) = (*edges.first()?, *edges.last()?);
+    if current <= 0.0 || last - first - shrunk < current {
+        return None;
+    }
+    let scale = (last - first - shrunk) / current;
+    let mut position = first;
+    let mut moved = vec![(first, first)];
+    for ((length, inside), edge) in segments.iter().zip(&edges[1..]) {
+        position += if *inside {
+            length * scale
+        } else {
+            length.min(MIN_WORKSPACE_SLOT_SIZE)
+        };
+        moved.push((*edge, position));
+    }
+    // The outer edge never moves; summing the segments may leave float noise.
+    if let Some(outer) = moved.last_mut() {
+        outer.1 = last;
+    }
+    Some(moved)
+}
+
+fn moved_edge(edges: &[(f64, f64)], edge: f64) -> f64 {
+    edges
+        .iter()
+        .min_by(|left, right| (left.0 - edge).abs().total_cmp(&(right.0 - edge).abs()))
+        .map_or(edge, |(_, moved)| *moved)
+}
+
 fn snap_resize_position(
     requested_position: f64,
     min: f64,

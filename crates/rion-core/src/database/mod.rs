@@ -1,5 +1,6 @@
 use std::thread::JoinHandle;
 
+mod backup_catalog;
 mod bootstrap;
 mod logs;
 mod portable_recovery;
@@ -20,12 +21,16 @@ pub(crate) const RETIRED_DATA_MARKERS: &[&str] = &[
     "portable-import-transaction.json",
 ];
 
+pub use backup_catalog::{list_backups, prune_backups, read_backup_snapshot};
 pub use bootstrap::{
     DatabasePaths, bootstrap_databases, create_online_startup_backup, preflight_supported_data,
 };
 pub use logs::LogDatabaseWorker;
 pub use state::StateDatabaseWorker;
-pub(crate) use state::{OperationJournalRecord, SCHEMA_VERSION, StateMutation};
+pub(crate) use state::{
+    DeletionUndoRecord, OperationJournalRecord, ROLE_DELETE_JOURNAL_KIND, SCHEMA_VERSION,
+    StateMutation,
+};
 
 /// Applies the shared connection policy: `runtime` connections use WAL, while
 /// bootstrap connections keep a single-file rollback journal until installed.

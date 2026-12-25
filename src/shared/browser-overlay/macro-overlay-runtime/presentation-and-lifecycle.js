@@ -19,7 +19,7 @@
         const statuses = getRunningMacroStatuses(macro.id);
         if (statuses.length === 0) return;
         (macro.steps || []).forEach((step) => {
-          if (step.type !== "click") return;
+          if (!isPositionedMacroStep(step)) return;
           const position = resolveMacroClickMarkerPosition(step, viewport);
           const key = String(position.xPx) + ":" + String(position.yPx);
           let marker = markersByPosition.get(key);
@@ -195,7 +195,9 @@
     if (trigger.alt) parts.push("Alt");
     if (trigger.shift) parts.push("Shift");
     if (trigger.meta) parts.push("Meta");
-    parts.push(trigger.button === "middle" ? getText().middleClick : formatCode(trigger.code));
+    const text = getText();
+    const mouseLabels = { middle: text.middleClick, back: text.mouseBack, forward: text.mouseForward };
+    parts.push(mouseLabels[trigger.button] ?? formatCode(trigger.code));
     return parts.join("+");
   }
 
@@ -288,6 +290,9 @@
       actionMenuElement = null;
       clickMarkerLayerElement = null;
       host = null;
+      stopRoleTimerTick();
+      roleTimersElement = null;
+      renderedRoleTimersMarkup = null;
       renderedActiveBadges = new Map();
       renderedClickOverlayMarkup = null;
       root = null;
@@ -347,14 +352,17 @@
       coordinateIconMarkup,
       '<span class="action-menu-label"></span>',
       "</button>",
+      companionMenuMarkup(),
       "</div>",
-      "</div>"
+      "</div>",
+      '<div class="role-timers" hidden></div>'
     ].join("");
     activeBadgesElement = root.querySelector(".active-badges");
     clickMarkerLayerElement = root.querySelector(".click-marker-layer");
     toolbarElement = root.querySelector(".toolbar");
     triggerElement = root.querySelector(".trigger");
     actionMenuElement = root.querySelector(".action-menu");
+    bindCompanionMenu();
     clickMarkerLayerElement?.addEventListener("animationend", handleClickMarkerAnimationEnd);
     activeBadgesElement?.addEventListener("animationstart", handleActiveBadgeAnimationStart);
     triggerElement?.addEventListener("mousedown", (event) => {
@@ -442,6 +450,8 @@
       if (label) label.textContent = text.coordinateMeasure;
     }
     coordinateMeasurementController?.updatePresentation();
+    updateCompanionMenu();
+    renderRoleTimers();
 
     renderActiveBadges(
       (state.macroOverlay.showRunningBadges ? getRunningBadgeMacros() : []).map((macro) => {
@@ -785,6 +795,7 @@
       return;
     }
     scheduleGameInputContextRefresh();
+    renderRoleTimers();
     void refresh();
   }
 
@@ -850,6 +861,9 @@
     state.shortcutMacroIds = [];
     state.shortcutStatuses = [];
     state.statuses = [];
+    state.timers = [];
+    state.cellEnlarged = null;
+    state.hasExtensionPages = false;
     clearAllSuppressedShortcuts();
 
     removeHost(hostId);

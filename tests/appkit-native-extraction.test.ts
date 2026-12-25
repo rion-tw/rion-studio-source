@@ -71,14 +71,14 @@ describe("shared AppKit runtime controller", () => {
 
   it("keeps native handles inside a bounded Electron-main N-API lifecycle", async () => {
     const [nodeAdapter, nodeValidation, nodePlatform, hostFactory, electronMain,
-      bootstrap] =
+      registration] =
       await Promise.all([
       readFile("crates/rion-node/src/appkit_runtime_host.rs", "utf8"),
       readFile("crates/rion-node/src/appkit_runtime_host/validation.rs", "utf8"),
       readFile("crates/rion-node/src/appkit_runtime_host/platform.rs", "utf8"),
       readFile("src/electron/main/macosAppKitRuntimeHostFactory.ts", "utf8"),
       readFile("src/electron/main/index.ts", "utf8"),
-      readFile("src/electron/main/chromiumRuntimeBootstrap.ts", "utf8")
+      readFile("src/electron/main/chromiumRuntimeRegistration.ts", "utf8")
     ]);
 
     expect(nodeValidation).toContain("std::mem::size_of::<usize>()");
@@ -119,10 +119,10 @@ describe("shared AppKit runtime controller", () => {
     expect(electronMain).not.toContain(
       "capabilities: UNAVAILABLE_CHROMIUM_CAPABILITIES"
     );
-    expect(bootstrap).toContain(
+    expect(registration).toContain(
       "const capabilities = copyCapabilities(input.appKit.capabilities)"
     );
-    expect(bootstrap).not.toContain("...WINDOWS_CHROMIUM_BOOTSTRAP_CAPABILITIES,");
+    expect(registration).not.toContain("...WINDOWS_CHROMIUM_BOOTSTRAP_CAPABILITIES,");
   });
 
   it("leaves AppKit's private fullscreen transition window under AppKit ownership", async () => {

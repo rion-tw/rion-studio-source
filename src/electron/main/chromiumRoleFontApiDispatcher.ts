@@ -13,7 +13,8 @@ const FONT_MUTATION_METHODS = new Set<RionApiDispatchMethod>([
   "installBrowserFont",
   "installGoogleFont",
   "removeBrowserFont",
-  "applyPortableImport"
+  "applyPortableImport",
+  "restoreDataBackup"
 ]);
 
 // A document replaced or closed during the refresh never shows the old
@@ -25,7 +26,7 @@ const SUPERSEDED_REFRESH_CODES = new Set([
 
 export interface ChromiumRoleFontRefreshPort {
   refreshRoleFonts: (roleIds: readonly string[]) => Promise<unknown>;
-  /** Reports a refresh failure after a committed whole-state import. */
+  /** Reports a refresh failure after a committed whole-state import or role save. */
   reportImportRefreshFailure?: (error: ReturnType<typeof normalizeRionBridgeError>) => void;
 }
 
@@ -44,15 +45,18 @@ export function createChromiumRoleFontApiDispatcher(
       args: RionApiArgs<Method>
     ): Promise<RionApiResult<Method>> {
       const result = await delegate.invoke(identity, method, args);
-      const portableImport = method === "applyPortableImport";
+      const portableImport = method === "applyPortableImport" || method === "restoreDataBackup";
       // An import without preferences cannot change browser fonts.
-      if (FONT_MUTATION_METHODS.has(method) &&
+      const rolePageSettings = method === "updateRole" &&
+        (args as unknown as RionApiArgs<"updateRole">)[1].pageSettings !== undefined;
+      if ((rolePageSettings || FONT_MUTATION_METHODS.has(method)) &&
           (!portableImport || (result as RionApiResult<"applyPortableImport">).preferencesIncluded)) {
         await fonts.refreshRoleFonts([]).catch((error: unknown) => {
           if (SUPERSEDED_REFRESH_CODES.has(errorCode(error))) return;
-          // Core already replaced the whole state and retired the import, so
-          // the renderer must still apply its result; report the font failure alone.
-          if (!portableImport) throw error;
+          // Core already replaced the whole state and retired the import, or saved
+          // the role, so the renderer must still apply its result; report the font
+          // failure alone.
+          if (!portableImport && !rolePageSettings) throw error;
           fonts.reportImportRefreshFailure?.(
             normalizeRionBridgeError(error, "ELECTRON_ROLE_FONT_REFRESH_FAILED")
           );

@@ -69,10 +69,40 @@ and executable contents are not migrated. Electron 45.8.2 (bundled Chromium
 156.0.8078.159) loads each package in its assigned Role Session. An audited,
 vendored compatibility layer fills only the API surface listed below; native
 Chromium remains authoritative for declarativeNetRequest and scripting. A
-successful package load does not imply support for undeclared APIs. Popups,
-extension settings pages, global-Web assignment,
-automatic updates, authenticated store purchases, and Chrome-profile import
+successful package load does not imply support for undeclared APIs. Global-Web
+assignment, authenticated store purchases, and Chrome-profile import
 are outside this version.
+
+### Popups and options pages
+
+An extension with a toolbar button or an options page can be opened for each Role
+that is running it. The Manage page lists those Roles with Open and Settings
+buttons. Inside the game page, the menu over the macro tools button has an
+Extensions… item that shows the same choices in a native menu. An extension keeps
+its data per Role, so a page always belongs to one Role and names it in the window
+title.
+
+- Open does what a click on the toolbar button does in Chrome: it shows the popup,
+  or tells the extension about the click when it has no popup.
+- The popup opens at the pointer and takes the size its page asks for, from 25 × 25
+  to 800 × 600. It closes when it loses focus, on Escape, or when another popup opens.
+- An options page opens in a normal window, one per extension and Role. Command+W
+  or Ctrl+W closes it.
+- Both close when the Role stops or its Game Window closes. A page window follows
+  the Role when its tab moves to another window.
+- The badge, title, and icon an extension sets on its button are not shown.
+- Pages of an extension can't download files, because the Role Session denies
+  downloads. An extension that saves its settings to a file can't do so here.
+- The extension reads the game page as its active tab, but `activeTab` alone
+  grants no access. An extension needs a host permission for the game's address.
+
+Automatic updates are off by default. When the preference is on, each app start
+checks the installed store extensions once, and a person can start the same
+check from the Extensions page. A new version is staged and validated like an
+installation. One that asks for more access waits as `pendingUpdate` until the
+person approves it. A replaced version keeps its files while a running Role
+still uses them (`supersededDirectories`), and Roles pick up the new version on
+their next full open.
 
 The catalogue is shared; assignment policy, enabled roles and each role's Chromium extension data
 are separate. Configuration changes affect the next full role close/open, not
@@ -191,8 +221,10 @@ modules.
 Supported compatibility APIs are `permissions` (including `onAdded` and
 `onRemoved`), `webNavigation` events, `notifications`, `offscreen`, `commands`,
 `alarms`, document `contextMenus`, `storage.session`, and safe `tabs` read/query/reload/navigation events.
-`action` and `browserAction` expose bounded read/no-op behavior; popup opening is
-not supported. Chromium supplies Manifest V3 service workers, content scripts,
+`action` supports `setPopup`, `getPopup`, `enable`, `disable`, `isEnabled`, and
+`onClicked` per tab; its badge, title, and icon calls remain bounded no-ops, as does
+`openPopup`. `runtime.openOptionsPage` and `tabs.create` for the extension's own pages
+are described under "Extension page windows". Chromium supplies Manifest V3 service workers, content scripts,
 `declarativeNetRequest` including static rulesets, and `scripting`. This covers
 the core blocking flow used by uBlock Origin Lite and the core challenge flow
 used by Buster; it is not a promise of arbitrary Chrome extension parity.
@@ -205,7 +237,7 @@ loading and are not granted; requests continue to be denied. Native
 `management.getSelf()` remains available without the management permission.
 Missing classification metadata skips that package with
 `ELECTRON_EXTENSION_PERMISSION_METADATA_UNAVAILABLE`, never an implicit empty list. Native
-messaging, native clients, toolbar popups, arbitrary tab/window mutation,
+messaging, native clients, arbitrary tab/window mutation,
 renderer/preload debugger access, external Chrome/CDP clients, and a Node
 WebSocket proxy remain outside the security boundary.
 
@@ -273,6 +305,31 @@ The native compatibility probe covers queries after moving and destroying the
 source window, and the paired GAME-WINDOWS-TABS-020 journeys require clean
 extension retirement after visible tab moves and window closes.
 
+### Extension page windows
+
+Rust reads `action`, `options_page`, and `options_ui` from the installed manifest
+into `ExtensionPackageRecord.pages` and backfills older records.
+It also tracks which leased Roles run a loaded extension with a page, which is
+what makes the in-game menu item appear.
+
+`ChromiumExtensionPageWindows` in Electron main is the only owner of these windows.
+They are sandboxed child windows of the window a person opened them from, in the
+Role's own Session, without a Rion bridge. Their size follows Chromium's
+`preferred-size-changed` event and their lifetime follows the parent window, the
+Role Session, the page's renderer, and focus. No timer is involved.
+
+A page window navigates only within its own `chrome-extension://` origin. An
+`https:` link that a person follows in a focused window opens in the default browser;
+every other address is refused. A page may open another page of its extension while
+its window has focus. The service worker may open one page only as an answer
+to a person who opened that extension for the Role, so an extension can't
+bring up a window by itself, for example its welcome page after installation.
+Refusals reach the extension as `RION_EXTENSION_API_UNAVAILABLE`.
+
+The renderer calls `openExtensionPage` with an extension ID, a Role ID, and `action`
+or `options`. Electron main rechecks all three against the running lease and never
+accepts an address from the renderer.
+
 Development output and exported diagnostics correlate Electron permission
 warnings, extension/service-worker runtime errors, compatibility handshake
 results, and terminal lease outcomes by extension ID. Records contain bounded
@@ -317,8 +374,9 @@ manifest failures are reported as unsupported.
   replies, storage isolation, unload/reload, and persistence. It then loads a
   representative Manifest V3 worker containing the original
   `permissions.onRemoved`, `webNavigation`, and `notifications` failure shape,
-  and verifies session storage, tab query, offscreen document creation, and a
-  native static DNR ruleset. CI runs it on both supported native hosts. The
+  and verifies session storage, tab query, offscreen document creation, a
+  native static DNR ruleset, a self-sized popup, and an options page that its
+  worker may open only once after a click. CI runs it on both supported native hosts. The
   committed signing key is a throwaway test fixture, never a production trust
   anchor.
 - `pnpm run verify:electron-extension-compat` checks that the built compatibility
@@ -334,6 +392,9 @@ manifest failures are reported as unsupported.
   a generic `degraded` role status alone is insufficient. Later API incompatibilities
   remain visible and do not establish complete AdBlock support. Deterministic
   extension fixtures separately prove native load and exact unload completion.
+- `CHROMIUM-MACOS-APPKIT-EXTENSION-PAGES-101` and
+  `CHROMIUM-WINDOWS-EXTENSION-PAGES-101` open AdBlock's popup and options page from
+  the Manage page and from the in-game menu in the same live-store phase.
 
 Production eligibility requires both native platforms. Local macOS evidence
 does not satisfy Windows or the broader Chromium cutover gates.

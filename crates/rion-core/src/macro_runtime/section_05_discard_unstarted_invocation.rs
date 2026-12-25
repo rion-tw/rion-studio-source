@@ -240,6 +240,14 @@ fn update_iteration(
     role_id: &str,
     iteration: u32,
 ) {
+    if context
+        .control
+        .history_seed
+        .lock()
+        .is_ok_and(|seed| seed.as_ref().is_some_and(|seed| seed.macro_id == macro_id))
+    {
+        context.control.finished_rounds.fetch_max(iteration, Ordering::AcqRel);
+    }
     if let Ok(mut inner) = shared.inner.lock()
         && let Some(status) =
             inner
@@ -462,7 +470,9 @@ fn collect_invocation_macro_ids(
             continue;
         };
         pending.extend(definition.steps.iter().filter_map(|step| match step {
-            MacroStepDefinition::Macro { macro_id, .. } => Some(macro_id.clone()),
+            MacroStepDefinition::Macro { macro_id, .. } if !step.is_disabled() => {
+                Some(macro_id.clone())
+            }
             _ => None,
         }));
     }

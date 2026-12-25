@@ -38,6 +38,7 @@ interface MacroListRowProps {
   onEditMacro: (macro: Macro) => void;
   onSelectionClick: (event: ReactMouseEvent<HTMLElement>, macroId: string) => void;
   onSetMacroEnabled?: (macro: Macro, enabled: boolean) => void;
+  onShareMacro?: (macro: Macro) => void;
   onStartMacro: (macroId: string) => void;
   onStopMacro: (macroId: string) => void;
   registerItem: (macroId: string) => RefCallback<HTMLElement>;
@@ -60,6 +61,7 @@ export const MacroListRow = memo(function MacroListRow({
   onEditMacro,
   onSelectionClick,
   onSetMacroEnabled,
+  onShareMacro,
   onStartMacro,
   onStopMacro,
   registerItem,
@@ -86,6 +88,7 @@ export const MacroListRow = memo(function MacroListRow({
     onDelete: () => onDeleteMacro(macro),
     onEdit: () => onEditMacro(macro),
     onSetEnabled: onSetMacroEnabled ? (enabled: boolean) => onSetMacroEnabled(macro, enabled) : undefined,
+    onShare: onShareMacro ? () => onShareMacro(macro) : undefined,
     t
   };
 
@@ -133,6 +136,11 @@ export const MacroListRow = memo(function MacroListRow({
                     <span className="block truncate">{macro.name}</span>
                   </button>
                   <MacroStatusBadge runState={runState} t={t} />
+                  {(macro.tags ?? []).map((tag) => (
+                    <Badge key={tag} variant="outline" className="max-w-32" data-macro-tag={tag}>
+                      <span className="truncate">{tag}</span>
+                    </Badge>
+                  ))}
                 </div>
                 <MacroFailureMessage
                   macro={macro}

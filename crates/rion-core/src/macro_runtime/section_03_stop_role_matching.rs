@@ -89,18 +89,24 @@ fn execute_macro_role(
     single_iteration: bool,
 ) -> Result<(), String> {
     let mut held_keys = Vec::new();
-    let dispatches_input = definition.steps.iter().any(|step| {
-        matches!(
+    let enabled_steps = definition
+        .steps
+        .iter()
+        .filter(|step| !step.is_disabled())
+        .collect::<Vec<_>>();
+    let dispatches_input = enabled_steps.iter().any(|step| {
+        !matches!(
             step,
-            MacroStepDefinition::Key { .. } | MacroStepDefinition::Click { .. }
+            MacroStepDefinition::Delay { .. } | MacroStepDefinition::Macro { .. }
         )
     });
     let execution = (|| {
         wait_cancelable_for_role(context, role_id, context.settings.startup_delay_ms)?;
+        begin_loop_window(context, &definition.id)?;
         let mut iteration = 0_u32;
         loop {
             check_cancelled(context)?;
-            for step in &definition.steps {
+            for step in &enabled_steps {
                 check_cancelled(context)?;
                 execute_step(
                     shared,
@@ -128,7 +134,12 @@ fn execute_macro_role(
             {
                 break;
             }
-            let MacroRepeat::Loop { interval_ms } = definition.repeat else {
+            let MacroRepeat::Loop {
+                interval_ms,
+                max_iterations,
+                max_duration_ms,
+            } = definition.repeat
+            else {
                 break;
             };
             // A zero interval means "do not wait between iterations", which is
@@ -142,6 +153,17 @@ fn execute_macro_role(
             } else {
                 interval_ms
             };
+            if max_iterations.is_some_and(|limit| iteration >= limit)
+                || !admit_next_loop_round(
+                    context,
+                    &definition.id,
+                    iteration,
+                    interval_ms,
+                    max_duration_ms,
+                )?
+            {
+                break;
+            }
             wait_cancelable_for_role(context, role_id, interval_ms)?;
         }
         if matches!(definition.repeat, MacroRepeat::Once)
@@ -236,6 +258,7 @@ fn execute_step(
             button,
             anchor,
             position,
+            ..
         } => {
             let _sequence = acquire_input_sequence(
                 shared,
@@ -243,21 +266,7 @@ fn execute_step(
                 &context.control,
                 RoleInputSequenceAccess::Step,
             )?;
-            let (unit, x, y) = match position {
-                crate::model::MacroClickDefinition::Percent {
-                    x_percent,
-                    y_percent,
-                    ..
-                } => ("percent", *x_percent, *y_percent),
-                crate::model::MacroClickDefinition::Pixels { x_px, y_px, .. } => {
-                    ("px", *x_px, *y_px)
-                }
-                crate::model::MacroClickDefinition::ReferencePixels {
-                    x_reference_px,
-                    y_reference_px,
-                    ..
-                } => ("reference-px", *x_reference_px, *y_reference_px),
-            };
+            let (unit, x, y) = position.unit_and_point();
             perform_action(
                 shared,
                 context,
@@ -272,6 +281,67 @@ fn execute_step(
                 false,
             )?;
             mark_click(shared, context, &definition.id, role_id, id);
+            wait_cancelable_for_role(context, role_id, context.settings.post_input_delay_ms)
+        }
+        MacroStepDefinition::Scroll {
+            anchor,
+            position,
+            delta_x,
+            delta_y,
+            ..
+        } => {
+            let _sequence = acquire_input_sequence(
+                shared,
+                role_id,
+                &context.control,
+                RoleInputSequenceAccess::Step,
+            )?;
+            let (unit, x, y) = position.unit_and_point();
+            perform_action(
+                shared,
+                context,
+                role_id,
+                BrowserAction::Wheel {
+                    anchor: anchor.clone(),
+                    unit: unit.to_owned(),
+                    x,
+                    y,
+                    delta_x: *delta_x,
+                    delta_y: *delta_y,
+                },
+                false,
+            )?;
+            wait_cancelable_for_role(context, role_id, context.settings.post_input_delay_ms)
+        }
+        MacroStepDefinition::Drag {
+            button,
+            anchor,
+            position,
+            to_x,
+            to_y,
+            duration_ms,
+            ..
+        } => {
+            let sequence = acquire_input_sequence(
+                shared,
+                role_id,
+                &context.control,
+                RoleInputSequenceAccess::Step,
+            )?;
+            // Another Macro may release its keys meanwhile. A drag is shorter
+            // than the stop bound, so a transfer still waits for its button.
+            sequence.during_timed_hold(*duration_ms, || {
+                execute_drag(
+                    shared,
+                    context,
+                    role_id,
+                    anchor.as_deref(),
+                    button.as_deref().unwrap_or("left"),
+                    position,
+                    (*to_x, *to_y),
+                    *duration_ms,
+                )
+            })?;
             wait_cancelable_for_role(context, role_id, context.settings.post_input_delay_ms)
         }
         MacroStepDefinition::Delay { ms, .. } => wait_cancelable_for_role(context, role_id, *ms),
@@ -293,6 +363,98 @@ fn execute_step(
             invocation_role_ids,
         ),
     }
+}
+
+/// Presses at the start point, moves in even steps, and always releases the
+/// button it pressed, including after cancellation or a failed move.
+#[allow(clippy::too_many_arguments)]
+fn execute_drag(
+    shared: &Arc<Shared>,
+    context: &ExecutionContext,
+    role_id: &str,
+    anchor: Option<&str>,
+    button: &str,
+    position: &crate::model::MacroClickDefinition,
+    end: (f64, f64),
+    duration_ms: u32,
+) -> Result<(), String> {
+    let (unit, start_x, start_y) = position.unit_and_point();
+    let edge = |phase: &str, x: f64, y: f64| BrowserAction::Pointer {
+        phase: phase.to_owned(),
+        anchor: anchor.map(str::to_owned),
+        unit: unit.to_owned(),
+        x,
+        y,
+        button: button.to_owned(),
+    };
+    let moves = (duration_ms / DRAG_MOVE_INTERVAL_MS).clamp(2, DRAG_MOVE_LIMIT);
+    let mut point = (start_x, start_y);
+    let gesture = (|| {
+        perform_action(shared, context, role_id, edge("down", start_x, start_y), false)?;
+        for index in 1..=moves {
+            wait_cancelable_for_role(context, role_id, duration_ms / moves)?;
+            let progress = f64::from(index) / f64::from(moves);
+            point = (
+                start_x + (end.0 - start_x) * progress,
+                start_y + (end.1 - start_y) * progress,
+            );
+            perform_action(shared, context, role_id, edge("move", point.0, point.1), false)?;
+        }
+        Ok(())
+    })();
+    let release = perform_action(shared, context, role_id, edge("up", point.0, point.1), true);
+    gesture.and(release)
+}
+
+fn begin_loop_window(context: &ExecutionContext, macro_id: &str) -> Result<(), String> {
+    context
+        .control
+        .loop_windows
+        .lock()
+        .map_err(|_| "macro loop window lock poisoned".to_owned())?
+        .entry(macro_id.to_owned())
+        .or_insert_with(|| LoopWindow {
+            started_at: Instant::now(),
+            admitted_rounds: 1,
+            closed: false,
+        });
+    Ok(())
+}
+
+/// Every role of one invocation runs the same rounds: the first role to finish
+/// a round decides whether another one starts, and the others follow, so a role
+/// can never wait at a called-Macro barrier for one that already stopped.
+fn admit_next_loop_round(
+    context: &ExecutionContext,
+    macro_id: &str,
+    finished_rounds: u32,
+    interval_ms: u32,
+    max_duration_ms: Option<u32>,
+) -> Result<bool, String> {
+    let Some(max_duration_ms) = max_duration_ms else {
+        return Ok(true);
+    };
+    let mut windows = context
+        .control
+        .loop_windows
+        .lock()
+        .map_err(|_| "macro loop window lock poisoned".to_owned())?;
+    let Some(window) = windows.get_mut(macro_id) else {
+        return Ok(true);
+    };
+    if finished_rounds < window.admitted_rounds {
+        return Ok(true);
+    }
+    // The next round starts only after the interval, so that is what is limited.
+    let next_round_at =
+        window.started_at.elapsed() + Duration::from_millis(u64::from(interval_ms));
+    if !window.closed && next_round_at < Duration::from_millis(u64::from(max_duration_ms))
+    {
+        window.admitted_rounds = finished_rounds.saturating_add(1);
+        return Ok(true);
+    }
+    window.closed = true;
+    Ok(false)
 }
 
 fn run_synchronous_child_at_barrier(

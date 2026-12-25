@@ -8,6 +8,7 @@ fn application_suspend_fences_cleanup_blocks_new_starts_and_never_replays_the_ru
         &runtime,
         &receiver,
         request(vec![MacroStepDefinition::Key {
+            disabled: None,
             id: "standby-held".to_owned(),
             code: "KeyS".to_owned(),
             modifiers: None,

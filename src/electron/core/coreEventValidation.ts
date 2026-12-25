@@ -1,31 +1,10 @@
 import { isRoleSessionRecoveryRecord } from "./sessionRecoveryValidation";
-import type { CoreEvent } from "../../shared/generated";
+import type { CoreEvent, ExtensionPackageRecord } from "../../shared/generated";
 import {
   closedValidation as check,
   isClosedBrowserActionRequest,
   isClosedCoreEffectRequest
 } from "./coreEffectActionValidation";
-
-const EVENT_TYPES = new Set<CoreEvent["type"]>([
-  "roleSessionRecoveryChanged",
-  "extensionsChanged",
-  "graphicsSettingsChanged",
-  "ready",
-  "stateChanged",
-  "logsChanged",
-  "logEntriesCaptured",
-  "browserActions",
-  "coreEffects",
-  "coreEffectCancellations",
-  "appKitTopologyCommitted",
-  "runtimeTabTopologyCommitted",
-  "browserStatuses",
-  "browserLaunchCompleted",
-  "macroStatuses",
-  "overlayChanged",
-  "chromeProfileImportProgress",
-  "shutdown"
-]);
 
 const capabilityStatus = check.oneOf("supported", "degraded", "unsupported", "disabled");
 const capabilitySnapshot = (value: unknown): boolean => check.closed(value, {
@@ -105,6 +84,24 @@ const logEntry = (value: unknown): boolean => check.closed(value, {
     !Array.isArray(context),
   error: logError
 });
+const macroRun = (value: unknown): boolean => check.closed(value, {
+  id: check.identity,
+  macroId: check.identity,
+  macroName: check.text,
+  roleIds: check.arrayOf(check.identity),
+  startedAt: check.text,
+  endedAt: check.text,
+  iterations: check.nonnegativeInteger,
+  outcome: check.oneOf("completed", "stopped", "restarted", "failed"),
+  trial: check.bool
+}, { error: check.text, failedRoleId: check.identity });
+const roleTimer = (value: unknown): boolean => check.closed(value, {
+  id: check.identity,
+  roleId: check.identity,
+  durationSeconds: check.nonnegativeInteger,
+  endsAt: check.text,
+  elapsed: check.bool
+});
 const chromeProfileImportProgress = (value: unknown): boolean => check.closed(value, {
   importId: check.identity,
   phase: check.text,
@@ -112,8 +109,12 @@ const chromeProfileImportProgress = (value: unknown): boolean => check.closed(va
   total: check.nonnegativeInteger
 }, { profileId: check.identity });
 
+/** Only callable while every generated event type has its own case. */
+const isUnknownEvent = (_type: never): false => false;
+
 function isClosedCriticalEvent(event: Record<string, unknown>): boolean {
-  switch (event.type) {
+  const type = event.type as CoreEvent["type"];
+  switch (type) {
     case "runtimeTabTopologyCommitted":
       return check.closed(event, { type: check.oneOf("runtimeTabTopologyCommitted"),
         operationId: check.identity, tabId: check.identity, windowId: check.identity,
@@ -199,6 +200,15 @@ function isClosedCriticalEvent(event: Record<string, unknown>): boolean {
         reliable: check.bool,
         statuses: check.arrayOf(macroStatus)
       });
+    case "macroRunFinished":
+      return check.closed(event, { type: check.oneOf("macroRunFinished"), run: macroRun });
+    case "roleTimerElapsed":
+      return check.closed(event, { type: check.oneOf("roleTimerElapsed"), timer: roleTimer });
+    case "playBreakReminder":
+      return check.closed(event, {
+        type: check.oneOf("playBreakReminder"),
+        minutes: check.nonnegativeInteger
+      });
     case "overlayChanged":
       return check.closed(event, {
         type: check.oneOf("overlayChanged"),
@@ -212,7 +222,7 @@ function isClosedCriticalEvent(event: Record<string, unknown>): boolean {
     case "shutdown":
       return check.closed(event, { type: check.oneOf("shutdown") });
     default:
-      return false;
+      return isUnknownEvent(type);
   }
 }
 
@@ -235,7 +245,6 @@ export function parseCoreEvents(eventsJson: string): CoreEvent[] {
     const record = event as Record<string, unknown>;
     if (
       typeof record.type !== "string" ||
-      !EVENT_TYPES.has(record.type as CoreEvent["type"]) ||
       !isClosedCriticalEvent(record)
     ) {
       throw invalidCoreEvent(eventIndex, record);
@@ -286,13 +295,30 @@ function safeDiscriminator(value: unknown): string {
     : "unknown";
 }
 
-const extensionPackage = (value: unknown): boolean => check.closed(value, {
+type OptionalKeys<Shape> = {
+  [Key in keyof Shape]-?: Record<never, never> extends Pick<Shape, Key> ? Key : never;
+}[keyof Shape];
+type FieldCheck = (value: unknown) => boolean;
+
+// The two field lists follow the generated record. A field that Core starts to
+// send without a check here is a type error, not a stopped event stream.
+const extensionPackageRequired = {
   id: check.identity, name: check.text, version: check.text, permissions: check.arrayOf(check.text),
   sha256: check.text, directory: check.text, enabledRoleIds: check.arrayOf(check.identity), applyToAllRoles: (v: unknown) => typeof v === "boolean", removed: (v: unknown) => typeof v === "boolean"
-}, {
+} satisfies Record<Exclude<keyof ExtensionPackageRecord, OptionalKeys<ExtensionPackageRecord>>, FieldCheck>;
+const extensionPackageOptional = {
   description: check.text, iconDataUrl: check.text, sizeBytes: check.nonnegativeInteger,
-  requiredApiPermissions: check.arrayOf(check.text)
-});
+  requiredApiPermissions: check.arrayOf(check.text),
+  supersededDirectories: check.arrayOf(check.text),
+  pages: (pages: unknown) => check.closed(pages, {
+    action: (v: unknown) => typeof v === "boolean", options: (v: unknown) => typeof v === "boolean"
+  }),
+  pendingUpdate: (update: unknown) => check.closed(update, {
+    version: check.text, addedPermissions: check.arrayOf(check.text)
+  })
+} satisfies Record<OptionalKeys<ExtensionPackageRecord>, FieldCheck>;
+const extensionPackage = (value: unknown): boolean =>
+  check.closed(value, extensionPackageRequired, extensionPackageOptional);
 const extensionOutcome = (value: unknown): boolean => check.closed(value, {
   extensionId: check.identity, status: check.oneOf("loaded", "degraded", "failed", "indeterminate")
 });

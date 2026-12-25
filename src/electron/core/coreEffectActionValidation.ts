@@ -56,6 +56,16 @@ const pixelBounds: Check = layoutBounds;
 const roleOwner: Check = (value) => closed(value, {
   tabId: identity, slotId: identity, generation: nonnegativeInteger
 });
+const rolePageSettings: Check = (value) => closed(value, { originalFonts: bool }, {
+  effects: (effects) => closed(effects, {
+    enabled: bool,
+    level: oneOf("none", "light", "medium", "heavy", "hidden"),
+    dimBrightSkills: bool,
+    hideHitEffects: bool,
+    density: oneOf(100, 75, 50, 25)
+  }),
+  fullFrameRate: bool
+});
 const stateRole: Check = (value) => closed(value, {
   id: identity,
   gameId: identity,
@@ -66,7 +76,9 @@ const stateRole: Check = (value) => closed(value, {
   updatedAt: text
 }, {
   coverImageDataUrl: text,
-  coverImageDominantColor: text
+  coverImageDominantColor: text,
+  tags: (tags) => Array.isArray(tags) && tags.every(text),
+  pageSettings: rolePageSettings
 });
 const webContent: Check = (value) => closed(value, {}, { lastUrl: text });
 const workspaceSlot: Check = (value) => closed(value, {
@@ -264,8 +276,20 @@ const BROWSER_ACTION_TYPES = Object.freeze({
   key: true,
   reassertHeldKeys: true,
   neutralizeInput: true,
-  click: true
+  click: true,
+  wheel: true,
+  pointer: true
 } satisfies Record<BrowserActionType, true>);
+
+const browserActionPosition = {
+  anchor: nullable(oneOf(
+    "top-left", "top-center", "top-right", "center-left", "center", "center-right",
+    "bottom-left", "bottom-center", "bottom-right"
+  )),
+  unit: oneOf("percent", "px", "reference-px"),
+  x: finite,
+  y: finite
+};
 
 function isClosedKnownBrowserAction(value: unknown, type: BrowserActionType): boolean {
   switch (type) {
@@ -290,13 +314,21 @@ function isClosedKnownBrowserAction(value: unknown, type: BrowserActionType): bo
     case "click":
       return closed(value, {
         type: oneOf(type),
-        anchor: nullable(oneOf(
-          "top-left", "top-center", "top-right", "center-left", "center", "center-right",
-          "bottom-left", "bottom-center", "bottom-right"
-        )),
-        unit: oneOf("percent", "px", "reference-px"),
-        x: finite,
-        y: finite,
+        ...browserActionPosition,
+        button: oneOf("left", "middle", "right")
+      });
+    case "wheel":
+      return closed(value, {
+        type: oneOf(type),
+        ...browserActionPosition,
+        deltaX: finite,
+        deltaY: finite
+      });
+    case "pointer":
+      return closed(value, {
+        type: oneOf(type),
+        phase: oneOf("down", "move", "up"),
+        ...browserActionPosition,
         button: oneOf("left", "middle", "right")
       });
     default:

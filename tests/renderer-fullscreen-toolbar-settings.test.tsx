@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router";
 
 import { ConfirmationProvider } from "../src/renderer/src/components/ConfirmationDialog";
@@ -18,6 +18,7 @@ import type { RuntimeWindowPreferences } from "../src/shared/types";
 const t: Translator = (key) => en[key] ?? key;
 const preferences: RuntimeWindowPreferences = {
   alwaysHideTabCloseButton: false,
+  alwaysOnTop: false,
   alwaysShowToolbarInFullScreen: false,
   restoreGameWindowsOnStartup: true
 };
@@ -28,6 +29,14 @@ beforeAll(() => {
     observe(): void {}
     unobserve(): void {}
   });
+});
+
+beforeEach(() => {
+  Object.assign(window, { rionStudio: { getDesktopCompanionStatus: async () => ({
+    preferences: { systemNotifications: false, autoUpdateExtensions: true },
+    windowToggleShortcutActive: false,
+    loginItem: "off"
+  }) } });
 });
 
 afterEach(() => {
@@ -59,6 +68,13 @@ describe("fullscreen toolbar settings", () => {
 
     resolveSave({ ...preferences, alwaysShowToolbarInFullScreen: true });
     await waitFor(() => expect((control as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it("saves always on top without changing adjacent fields", () => {
+    const save = vi.fn(async () => preferences);
+    renderSettings(save);
+    fireEvent.click(screen.getByRole("switch", { name: en["settings.alwaysOnTop"] }));
+    expect(save).toHaveBeenCalledExactlyOnceWith({ alwaysOnTop: true });
   });
 
   it("provides the label and description in every supported language", () => {

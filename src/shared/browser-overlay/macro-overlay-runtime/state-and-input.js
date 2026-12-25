@@ -38,7 +38,21 @@
       triggerAria: "Open Rion Studio Macros",
       triggerTitle: "Open Rion Studio Macros (Ctrl+Shift+M)\nDrag to move",
       hold: "Hold",
-      middleClick: "Middle Click"
+      middleClick: "Middle Click",
+      mouseBack: "Mouse Back",
+      mouseForward: "Mouse Forward",
+      screenshot: "Screenshot",
+      cellEnlarge: "Enlarge this cell",
+      cellRestore: "Restore all cells",
+      extensions: "Extensions…",
+      timer: "Timer",
+      timerMinutes: "{count} min",
+      timerStart: "Start",
+      timerShorter: "Shorter",
+      timerLonger: "Longer",
+      timerElapsed: "Time's up",
+      timerCancel: "Cancel timer",
+      timerDismiss: "Dismiss"
     },
     "zh-TW": {
       holdUntilStop: "保持",
@@ -52,7 +66,21 @@
       triggerAria: "開啟 Rion Studio 巨集",
       triggerTitle: "開啟 Rion Studio 巨集 (Ctrl+Shift+M)\n拖曳可移動位置",
       hold: "按住",
-      middleClick: "滑鼠中鍵"
+      middleClick: "滑鼠中鍵",
+      mouseBack: "滑鼠側鍵（上一頁）",
+      mouseForward: "滑鼠側鍵（下一頁）",
+      screenshot: "截圖",
+      cellEnlarge: "放大這一格",
+      cellRestore: "還原所有格子",
+      extensions: "擴充功能…",
+      timer: "計時",
+      timerMinutes: "{count} 分",
+      timerStart: "開始",
+      timerShorter: "縮短時間",
+      timerLonger: "延長時間",
+      timerElapsed: "時間到",
+      timerCancel: "取消計時",
+      timerDismiss: "關閉提醒"
     },
     "zh-CN": {
       holdUntilStop: "保持",
@@ -66,7 +94,21 @@
       triggerAria: "打开 Rion Studio 宏",
       triggerTitle: "打开 Rion Studio 宏 (Ctrl+Shift+M)\n拖动可移动位置",
       hold: "按住",
-      middleClick: "鼠标中键"
+      middleClick: "鼠标中键",
+      mouseBack: "鼠标侧键（后退）",
+      mouseForward: "鼠标侧键（前进）",
+      screenshot: "截图",
+      cellEnlarge: "放大这一格",
+      cellRestore: "还原所有格子",
+      extensions: "扩展程序…",
+      timer: "计时",
+      timerMinutes: "{count} 分",
+      timerStart: "开始",
+      timerShorter: "缩短时间",
+      timerLonger: "延长时间",
+      timerElapsed: "时间到",
+      timerCancel: "取消计时",
+      timerDismiss: "关闭提醒"
     },
     ja: {
       holdUntilStop: "保持",
@@ -80,7 +122,21 @@
       triggerAria: "Rion Studio マクロを開く",
       triggerTitle: "Rion Studio マクロを開く (Ctrl+Shift+M)\nドラッグで移動",
       hold: "長押し",
-      middleClick: "中央クリック"
+      middleClick: "中央クリック",
+      mouseBack: "マウスの戻るボタン",
+      mouseForward: "マウスの進むボタン",
+      screenshot: "スクリーンショット",
+      cellEnlarge: "このセルを拡大",
+      cellRestore: "すべてのセルを元に戻す",
+      extensions: "拡張機能…",
+      timer: "タイマー",
+      timerMinutes: "{count} 分",
+      timerStart: "開始",
+      timerShorter: "短くする",
+      timerLonger: "長くする",
+      timerElapsed: "時間です",
+      timerCancel: "タイマーを取り消す",
+      timerDismiss: "閉じる"
     }
   };
   const triggerIconMarkup = [
@@ -136,7 +192,7 @@
   let appliedPageZoomRequestRevision = 0;
   const activeKeyboardShortcuts = new Map();
   let activeMiddleButtonShortcut = null;
-  let consumeNextMiddleButtonAuxClick = false;
+  const consumedMouseShortcutAuxClicks = new Set();
   let suppressedMiddleButtonShortcutPhase = null;
   const clickMarkerEvents = new Map();
   const clickMarkerFlashStates = new Map();
@@ -215,7 +271,10 @@
     resolvedTheme: "light",
     shortcutMacroIds: [],
     shortcutStatuses: [],
-    statuses: []
+    statuses: [],
+    timers: [],
+    cellEnlarged: null,
+    hasExtensionPages: false
   };
   const pendingMacroActions = new Map();
   const macroActionTails = new Map();
@@ -435,6 +494,8 @@
   function setActionMenuVisible(visible) {
     if (!actionMenuElement || coordinateMeasurementController || coordinateMeasurementPending) return;
     if (visible && toolButtonDrag?.position) return;
+    // The page may have joined or left a workspace since the last update.
+    if (visible && actionMenuElement.hidden) void refresh();
     actionMenuElement.hidden = !visible;
   }
 
@@ -504,9 +565,14 @@
     return context;
   }
 
+  function isPositionedMacroStep(step) {
+    return Boolean(step) && step.disabled !== true &&
+      ["click", "scroll", "drag"].includes(step.type);
+  }
+
   function hasReferencePixelMacroSteps() {
     return state.macros.some((macro) => Array.isArray(macro?.steps) && macro.steps.some(
-      (step) => step?.type === "click" && step.unit === "reference-px"
+      (step) => isPositionedMacroStep(step) && step.unit === "reference-px"
     ));
   }
 
@@ -683,6 +749,9 @@
       ? nextState.shortcutStatuses
       : [];
     state.resolvedTheme = normalizeResolvedTheme(nextState?.resolvedTheme);
+    state.timers = normalizeRoleTimers(nextState?.timers);
+    state.cellEnlarged = typeof nextState?.cellEnlarged === "boolean" ? nextState.cellEnlarged : null;
+    state.hasExtensionPages = nextState?.hasExtensionPages === true;
     applyHostTheme();
     const activeMacroIds = new Set(state.macros.map((macro) => String(macro.id)));
     macroIterationTimings.forEach((_value, macroId) => {

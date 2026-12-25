@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
+import type { BrowserAction } from "../src/shared/generated";
 import { compatibleModifierEvidenceForTest } from "./helpers/compatibleInputReceipt";
 import { recentTrustedInputTerminals, resetTrustedInputTerminalJournalForTest } from "../src/electron/main/chromiumTrustedInputTerminalJournal";
 import { ChromiumCompatibleInput } from "../src/electron/main/chromiumCompatibleInput";
 import type { ChromiumCompatibleInputCommand, ChromiumCompatibleInputReceipt } from "../src/electron/ipc/chromiumCompatibleInputProtocol";
 import type { ChromiumRoleOverlayFrameIdentity } from "../src/electron/main/chromiumRoleSurfaceRegistry";
-import type { ChromiumNativeTrustedInputRequest } from "../src/electron/main/chromiumTrustedInputCoordinator";
+import { ChromiumTrustedInputCoordinator, type ChromiumNativeTrustedInputRequest } from "../src/electron/main/chromiumTrustedInputCoordinator";
 
 const frame: ChromiumRoleOverlayFrameIdentity = {
   roleId: "role", generation: 1, frame: {}, frameToken: "frame", documentInstanceId: "document"
@@ -118,6 +119,72 @@ describe.each(["darwin", "win32"] as const)("%s compatible input receipts", plat
     const test = setup(async command => receipt(command));
     expect(await test.lane.dispatch({ ...request, keyEffect: undefined }, frame, [], null, test.verifyHost))
       .toMatchObject({ status: "failed", errorCode: "SYSTEM_COMPATIBLE_INPUT_INVALID" });
+    expect(test.send).not.toHaveBeenCalled();
+  });
+
+  it("sends wheel and drag phases to the resolved point with their exact event counts", async () => {
+    const test = setup(async command => ({ ...receipt(command),
+      eventCount: command.action === "wheel" ? 1 : 2 }));
+    const position = { anchor: null, unit: "percent", x: 50, y: 50 } as const;
+    const actions: ChromiumNativeTrustedInputRequest["action"][] = [
+      { type: "wheel", ...position, deltaX: 0, deltaY: -240 },
+      { type: "pointer", phase: "down", ...position, button: "right" },
+      { type: "pointer", phase: "move", ...position, button: "right" },
+      { type: "pointer", phase: "up", ...position, button: "right" }
+    ];
+    for (const action of actions) {
+      expect(await test.lane.dispatch({ ...request, action, keyEffect: undefined }, frame, [],
+        { clientX: 320, clientY: 240 }, test.verifyHost)).toMatchObject({ status: "applied" });
+    }
+    expect(test.send.mock.calls.map(([, command]) => ({ action: command.action, pointer: command.pointer }))).toMatchObject([
+      { action: "wheel", pointer: { clientX: 320, clientY: 240, deltaX: 0, deltaY: -240 } },
+      { action: "pointer", pointer: { button: 2, phase: "down", releaseOnly: false } },
+      { action: "pointer", pointer: { button: 2, phase: "move", releaseOnly: false } },
+      { action: "click", pointer: { button: 2, releaseOnly: true } }
+    ]);
+  });
+
+  it("never continues or releases a drag in the page that replaced its own", async () => {
+    let current = frame;
+    let documentCommitted: () => void = () => undefined;
+    const test = setup(async command => ({ ...receipt(command),
+      eventCount: command.action === "click" && !command.pointer?.releaseOnly ? 5 : 2,
+      targetToken: `canvas-${command.frameToken}` }));
+    const coordinator = new ChromiumTrustedInputCoordinator({ platform, nowMs: () => 1100,
+      surfaces: {
+        resolveInputSurface: roleId => ({ roleId, surfaceGeneration: 1,
+          documentInstanceId: current.documentInstanceId, state: "active" }),
+        subscribeTrustedInputLifecycle: listener => {
+          documentCommitted = () => listener({ roleId: "role", generation: 1, reason: "document-superseded" });
+          return () => undefined;
+        }
+      },
+      native: { dispatch: nativeRequest => test.lane.dispatch(nativeRequest, current, [],
+        { clientX: 320, clientY: 240 }, test.verifyHost) },
+      embeddedInput: { prepare: vi.fn(), complete: vi.fn(), reassert: vi.fn(), clear: vi.fn() }
+    });
+    const position = { anchor: null, unit: "percent", x: 50, y: 50, button: "left" } as const;
+    const run = (action: BrowserAction, intent: "normal" | "cleanup" = "normal") => coordinator.execute({
+      requestId: "drag", roleId: "role", origin: "macro", inputEpoch: 1, intent,
+      scheduledAtMs: 1000, deadlineMs: 2000, action });
+
+    await run({ type: "pointer", phase: "down", ...position });
+    test.lane.retire("role");
+    documentCommitted();
+    current = { ...frame, frameToken: "frame-2", documentInstanceId: "document-2" };
+
+    await expect(run({ type: "pointer", phase: "move", ...position })).rejects.toMatchObject({ code: "BROWSER_ACTION_STALE" });
+    await expect(run({ type: "pointer", phase: "up", ...position }, "cleanup")).resolves.toMatchObject({ status: "applied" });
+    await expect(run({ type: "click", ...position })).resolves.toMatchObject({ status: "applied" });
+    expect(test.send.mock.calls.map(([, command]) => [command.frameToken, command.action, command.pointer?.releaseOnly]))
+      .toEqual([["frame", "pointer", false], ["frame-2", "click", false]]);
+  });
+
+  it("refuses a wheel or drag phase without a resolved point", async () => {
+    const test = setup(async command => receipt(command));
+    expect(await test.lane.dispatch({ ...request, keyEffect: undefined,
+      action: { type: "wheel", anchor: null, unit: "percent", x: 1, y: 1, deltaX: 0, deltaY: 5 }
+    }, frame, [], null, test.verifyHost)).toMatchObject({ status: "failed", errorCode: "SYSTEM_COMPATIBLE_INPUT_INVALID" });
     expect(test.send).not.toHaveBeenCalled();
   });
 

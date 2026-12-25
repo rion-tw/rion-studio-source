@@ -265,7 +265,7 @@ function rolePage(roleId, sessionMode, sessionMarker) {
     main { position: relative; z-index: 1; width: min(760px, calc(100vw - 40px)); padding: 28px; border: 2px solid #5eead4; border-radius: 18px; background: #182131; box-shadow: 0 24px 80px #0008; }
     h1 { margin: 0 0 8px; color: #5eead4; }
     p { color: #a9b7ce; }
-    button, #blocked-download, #contained-fullscreen-popup, .workspace-window-open-link { display: block; width: 240px; height: 72px; margin: 28px auto; border: 0; border-radius: 14px; background: #7c3aed; color: white; font: inherit; font-size: 18px; line-height: 72px; text-align: center; text-decoration: none; cursor: pointer; }
+    button, #blocked-download, #allowed-download, #contained-fullscreen-popup, .workspace-window-open-link { display: block; width: 240px; height: 72px; margin: 28px auto; border: 0; border-radius: 14px; background: #7c3aed; color: white; font: inherit; font-size: 18px; line-height: 72px; text-align: center; text-decoration: none; cursor: pointer; }
     dl { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
     div { padding: 12px; border-radius: 10px; background: #0e1522; }
     dt { color: #8ea0bc; font-size: 12px; } dd { margin: 5px 0 0; font-size: 22px; }
@@ -289,6 +289,7 @@ function rolePage(roleId, sessionMode, sessionMarker) {
     #contained-fullscreen-controls #permission-drm,
     #contained-fullscreen-controls #permission-geolocation,
     #contained-fullscreen-controls #blocked-download,
+    #contained-fullscreen-controls #allowed-download,
     #contained-fullscreen-controls #file-upload { position: relative; z-index: 3; }
     #file-upload { display: block; width: min(420px, 100%); margin: 28px auto; padding: 16px; border: 2px solid #7c3aed; border-radius: 14px; background: #0e1522; color: white; font: inherit; cursor: pointer; }
     #verification-frame { position: fixed; inset: 0; z-index: 4; width: 100vw; height: 100vh; border: 0; background: #10141d; }
@@ -318,6 +319,7 @@ function rolePage(roleId, sessionMode, sessionMarker) {
       <button id="permission-drm" type="button" hidden>Request DRM playback capability</button>
       <button id="permission-geolocation" type="button" hidden>Request denied geolocation</button>
       <a id="blocked-download" href="/download/${roleId}" download hidden>Attempt blocked download</a>
+      <a id="allowed-download" href="/download/${roleId}?complete" download hidden>Save a file</a>
       <input id="file-upload" type="file" accept="text/plain" aria-label="Choose upload fixture" hidden>
     </section>
     <section id="named-oauth-controls" hidden>
@@ -623,6 +625,7 @@ function rolePage(roleId, sessionMode, sessionMarker) {
       const drmButton = document.querySelector("#permission-drm");
       const permissionButton = document.querySelector("#permission-geolocation");
       const downloadLink = document.querySelector("#blocked-download");
+      const savedLink = document.querySelector("#allowed-download");
       const fileUpload = document.querySelector("#file-upload");
       const securityPolicyEnabled = roleId === "chromium-workspace-web-fullscreen";
       popupButton.hidden = roleId !== "e2e-workspace-web"
@@ -652,6 +655,7 @@ function rolePage(roleId, sessionMode, sessionMarker) {
       });
       permissionButton.hidden = !securityPolicyEnabled;
       downloadLink.hidden = !securityPolicyEnabled;
+      savedLink.hidden = !securityPolicyEnabled;
       fileUpload.hidden = !securityPolicyEnabled;
       let popupRequestCount = 0;
       popupButton.addEventListener("click", (event) => {
@@ -696,11 +700,14 @@ function rolePage(roleId, sessionMode, sessionMarker) {
           })
         );
       });
-      downloadLink.addEventListener("click", (event) => {
-        record("download-requested", {
-          isTrusted: event.isTrusted,
-          targetId: event.currentTarget.id
-        });
+      // Starts by itself once Chromium no longer counts the click as a request.
+      const downloadAlone = () => navigator.userActivation.isActive
+        ? setTimeout(downloadAlone, 500) : downloadLink.click();
+      for (const link of [downloadLink, savedLink]) link.addEventListener("click", (event) => {
+        record("download-requested", { isTrusted: event.isTrusted, targetId: link.id });
+        if (link === savedLink || !event.isTrusted) return;
+        event.preventDefault();
+        downloadAlone();
       });
       fileUpload.addEventListener("click", (event) => {
         record("file-upload-requested", {
@@ -1116,6 +1123,10 @@ const server = createServer(async (request, response) => {
         "content-type": "text/plain; charset=utf-8",
         "x-content-type-options": "nosniff"
       });
+      if (url.searchParams.has("complete")) {
+        response.end("saved Chromium download fixture\n");
+        return;
+      }
       response.write("blocked Chromium download fixture\n");
       downloadResponses.add(response);
       recordFixtureEvent({ kind: "download-response-started", roleId });

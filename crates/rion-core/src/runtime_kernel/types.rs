@@ -56,6 +56,9 @@ pub struct RuntimeLiveTabRecord {
     pub role_ids: Vec<String>,
     pub role_slots: Vec<GameWindowRoleSlotRecord>,
     pub workspace_slots: Vec<StateWorkspaceSlotRecord>,
+    /// The cell the user enlarged for now. It only changes what the window
+    /// shows: `workspace_slots` keeps the layout that is saved.
+    pub enlarged_slot_id: Option<String>,
     pub source_id: String,
     pub tab_type: String,
     pub title: String,
@@ -206,6 +209,12 @@ pub enum RuntimeIntent {
         window_id: String,
         workspace_slots: Vec<StateWorkspaceSlotRecord>,
     },
+    SetTabEnlargedSlot {
+        operation_id: String,
+        slot_id: Option<String>,
+        tab_id: String,
+        window_id: String,
+    },
     SetWindowPresentation {
         expected_revision: u64,
         operation_id: String,
@@ -281,6 +290,7 @@ impl RuntimeIntent {
             | Self::SetRoleZoom { operation_id, .. }
             | Self::ReplaceTabRoleSlots { operation_id, .. }
             | Self::ReplaceTabWorkspaceSlots { operation_id, .. }
+            | Self::SetTabEnlargedSlot { operation_id, .. }
             | Self::SetWindowPresentation { operation_id, .. }
             | Self::SetWindowZoomFactor { operation_id, .. }
             | Self::SeedDormantTabs { operation_id, .. }

@@ -357,7 +357,7 @@ fn sync_macros_at(
 }
 
 fn update_ordinals(transaction: &Transaction<'_>, table: &str, ids: &[String]) -> CoreResult<()> {
-    if !matches!(table, "roles" | "workspaces" | "game_windows") {
+    if !matches!(table, "games" | "roles" | "workspaces" | "game_windows" | "macros") {
         return Err(CoreError::Internal("invalid ordinal table".to_owned()));
     }
     let sql = format!("UPDATE {table} SET ordinal=?1 WHERE id=?2");

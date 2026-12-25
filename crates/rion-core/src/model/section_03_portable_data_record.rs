@@ -176,6 +176,12 @@ pub struct GameUpdateRequest {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../../src/shared/generated/")]
 pub struct RoleCreateRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub page_settings: Option<RolePageSettingsRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tags: Option<Vec<String>>,
     pub game_id: String,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -196,6 +202,12 @@ pub struct RoleCreateRequest {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../../src/shared/generated/")]
 pub struct RoleUpdateRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub page_settings: Option<RolePageSettingsRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tags: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub game_id: Option<String>,
@@ -289,6 +301,9 @@ pub struct WorkspaceUpdateRequest {
 pub struct MacroCreateRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
+    pub tags: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub execution_mode: Option<MacroExecutionMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -314,6 +329,9 @@ pub struct MacroCreateRequest {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../../src/shared/generated/")]
 pub struct MacroUpdateRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tags: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub execution_mode: Option<MacroExecutionMode>,
@@ -383,6 +401,12 @@ pub struct GameUpdateInputRecord {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../../src/shared/generated/")]
 pub struct RoleCreateInputRecord {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub page_settings: Option<RolePageSettingsRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tags: Option<Vec<String>>,
     pub game_id: String,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -403,6 +427,12 @@ pub struct RoleCreateInputRecord {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../../src/shared/generated/")]
 pub struct RoleUpdateInputRecord {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub page_settings: Option<RolePageSettingsRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tags: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub game_id: Option<String>,
@@ -507,6 +537,9 @@ pub enum MacroStepInputRecord {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        disabled: Option<bool>,
         code: String,
         #[serde(default)]
         modifiers: Vec<String>,
@@ -528,6 +561,9 @@ pub enum MacroStepInputRecord {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        disabled: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional, type = "\"left\" | \"middle\" | \"right\"")]
         button: Option<String>,
@@ -568,16 +604,128 @@ pub enum MacroStepInputRecord {
         #[ts(optional)]
         y_reference_px: Option<f64>,
     },
+    Scroll {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        disabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        unit: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        anchor: Option<String>,
+        #[serde(rename = "xPercent")]
+        #[ts(rename = "xPercent")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        x_percent: Option<f64>,
+        #[serde(rename = "yPercent")]
+        #[ts(rename = "yPercent")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        y_percent: Option<f64>,
+        #[serde(rename = "xPx")]
+        #[ts(rename = "xPx")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        x_px: Option<f64>,
+        #[serde(rename = "yPx")]
+        #[ts(rename = "yPx")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        y_px: Option<f64>,
+        #[serde(rename = "xReferencePx")]
+        #[ts(rename = "xReferencePx")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        x_reference_px: Option<f64>,
+        #[serde(rename = "yReferencePx")]
+        #[ts(rename = "yReferencePx")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        y_reference_px: Option<f64>,
+        #[serde(rename = "deltaX", default)]
+        #[ts(rename = "deltaX")]
+        delta_x: i32,
+        #[serde(rename = "deltaY", default)]
+        #[ts(rename = "deltaY")]
+        delta_y: i32,
+    },
+    Drag {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        disabled: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional, type = "\"left\" | \"middle\" | \"right\"")]
+        button: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        unit: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        anchor: Option<String>,
+        #[serde(rename = "xPercent")]
+        #[ts(rename = "xPercent")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        x_percent: Option<f64>,
+        #[serde(rename = "yPercent")]
+        #[ts(rename = "yPercent")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        y_percent: Option<f64>,
+        #[serde(rename = "xPx")]
+        #[ts(rename = "xPx")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        x_px: Option<f64>,
+        #[serde(rename = "yPx")]
+        #[ts(rename = "yPx")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        y_px: Option<f64>,
+        #[serde(rename = "xReferencePx")]
+        #[ts(rename = "xReferencePx")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        x_reference_px: Option<f64>,
+        #[serde(rename = "yReferencePx")]
+        #[ts(rename = "yReferencePx")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        y_reference_px: Option<f64>,
+        #[serde(rename = "toX")]
+        #[ts(rename = "toX")]
+        to_x: f64,
+        #[serde(rename = "toY")]
+        #[ts(rename = "toY")]
+        to_y: f64,
+        #[serde(rename = "durationMs")]
+        #[ts(rename = "durationMs")]
+        duration_ms: u32,
+    },
     Delay {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        disabled: Option<bool>,
         ms: u32,
     },
     Macro {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        disabled: Option<bool>,
         #[serde(rename = "macroId")]
         #[ts(rename = "macroId")]
         macro_id: String,
@@ -593,6 +741,9 @@ pub enum MacroStepInputRecord {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../../src/shared/generated/")]
 pub struct MacroCreateInputRecord {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tags: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub execution_mode: Option<MacroExecutionMode>,
@@ -620,6 +771,9 @@ pub struct MacroCreateInputRecord {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../../src/shared/generated/")]
 pub struct MacroUpdateInputRecord {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tags: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub execution_mode: Option<MacroExecutionMode>,

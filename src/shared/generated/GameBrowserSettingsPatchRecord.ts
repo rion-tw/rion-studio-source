@@ -5,4 +5,4 @@ import type { MacroOverlaySettingsPatchRecord } from "./MacroOverlaySettingsPatc
 import type { MacroToolButtonPositionRecord } from "./MacroToolButtonPositionRecord";
 import type { WorkspaceAppearanceSettingsRecord } from "./WorkspaceAppearanceSettingsRecord";
 
-export type GameBrowserSettingsPatchRecord = { macroBadgePosition?: MacroBadgePositionRecord, macroToolButtonPosition?: MacroToolButtonPositionRecord, macroOverlay?: MacroOverlaySettingsPatchRecord, workspace?: WorkspaceAppearanceSettingsRecord, effects?: GameEffectSettingsRecord, };
+export type GameBrowserSettingsPatchRecord = { macroBadgePosition?: MacroBadgePositionRecord, macroToolButtonPosition?: MacroToolButtonPositionRecord, macroOverlay?: MacroOverlaySettingsPatchRecord, workspace?: WorkspaceAppearanceSettingsRecord, effects?: GameEffectSettingsRecord, backgroundFrameRate?: 0 | 30 | 15 | 10, };

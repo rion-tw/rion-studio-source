@@ -6,4 +6,9 @@ import type { MacroOverlaySettingsRecord } from "./MacroOverlaySettingsRecord";
 import type { MacroToolButtonPositionRecord } from "./MacroToolButtonPositionRecord";
 import type { WorkspaceAppearanceSettingsRecord } from "./WorkspaceAppearanceSettingsRecord";
 
-export type GameBrowserSettingsRecord = { fonts: BrowserFontSettingsRecord, macroBadgePosition: MacroBadgePositionRecord, macroToolButtonPosition: MacroToolButtonPositionRecord, macroOverlay: MacroOverlaySettingsRecord, workspace: WorkspaceAppearanceSettingsRecord, effects: GameEffectSettingsRecord, };
+export type GameBrowserSettingsRecord = { fonts: BrowserFontSettingsRecord, macroBadgePosition: MacroBadgePositionRecord, macroToolButtonPosition: MacroToolButtonPositionRecord, macroOverlay: MacroOverlaySettingsRecord, workspace: WorkspaceAppearanceSettingsRecord, effects: GameEffectSettingsRecord, 
+/**
+ * Frames per second a game page may draw while the player is working in
+ * another window or role. 0 leaves every page at full speed.
+ */
+backgroundFrameRate: 0 | 30 | 15 | 10, };

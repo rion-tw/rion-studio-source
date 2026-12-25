@@ -8,12 +8,20 @@ function getMacroDependencyIds(macro: Pick<Macro, "steps">): string[] {
   return macro.steps.flatMap((step) => step.type === "macro" ? [step.macroId] : []);
 }
 
-/** Returns `targetMacroId` and the ids of every macro that calls it, directly or not. */
+/** The macros a run really calls: a step that is off is skipped, as in Core. */
+export function getEnabledMacroDependencyIds(macro: Pick<Macro, "steps">): string[] {
+  return macro.steps.flatMap((step) => step.type === "macro" && !step.disabled ? [step.macroId] : []);
+}
+
+/**
+ * Returns `targetMacroId` and the ids of every macro that calls it, directly or
+ * not. Steps that are off count: turning one on again must not form a cycle.
+ */
 export function findMacroIdsDependingOn(
   macros: readonly MacroDependencyNode[],
   targetMacroId: string
 ): Set<string> {
-  return collectCallers(createCallersById(macros), [targetMacroId]);
+  return collectCallers(createCallersById(macros, getMacroDependencyIds), [targetMacroId]);
 }
 
 export function findUnassignedMacroDependency<T extends MacroAssignmentNode>(
@@ -33,7 +41,7 @@ export function findUnassignedMacroDependency<T extends MacroAssignmentNode>(
     if (!macro) continue;
     if (macro.executionMode !== "source_role" && macro.roleIds.length === 0) return macro;
 
-    pending.push(...getMacroDependencyIds(macro));
+    pending.push(...getEnabledMacroDependencyIds(macro));
   }
 
   return undefined;
@@ -54,13 +62,19 @@ export function findMacroIdsWithUnassignedDependency(
   const unassignedIds = [...macroById.values()]
     .filter((macro) => macro.executionMode !== "source_role" && macro.roleIds.length === 0)
     .map((macro) => macro.id);
-  return collectCallers(createCallersById([...macroById.values()]), unassignedIds);
+  return collectCallers(
+    createCallersById([...macroById.values()], getEnabledMacroDependencyIds),
+    unassignedIds
+  );
 }
 
-function createCallersById(macros: readonly MacroDependencyNode[]): Map<string, string[]> {
+function createCallersById(
+  macros: readonly MacroDependencyNode[],
+  getDependencyIds: (macro: MacroDependencyNode) => string[]
+): Map<string, string[]> {
   const callersById = new Map<string, string[]>();
   for (const macro of macros) {
-    for (const dependencyId of getMacroDependencyIds(macro)) {
+    for (const dependencyId of getDependencyIds(macro)) {
       const callers = callersById.get(dependencyId);
       if (callers) callers.push(macro.id);
       else callersById.set(dependencyId, [macro.id]);

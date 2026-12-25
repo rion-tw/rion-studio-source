@@ -1144,14 +1144,10 @@ function isBrowserAction(candidate: unknown): candidate is BrowserActionRequest[
       ) &&
       typeof candidate.ownerId === "string" && candidate.ownerId.length > 0;
   }
-  return candidate.type === "click" && hasExactKeys(candidate, [
-    "anchor",
-    "button",
-    "type",
-    "unit",
-    "x",
-    "y"
-  ]) && new Set([
+  const pointerKeys = { click: ["button"], wheel: ["deltaX", "deltaY"], pointer: ["button", "phase"] };
+  if (!Object.hasOwn(pointerKeys, candidate.type)) return false;
+  const type = candidate.type as keyof typeof pointerKeys;
+  return hasExactKeys(candidate, ["anchor", ...pointerKeys[type], "type", "unit", "x", "y"]) && new Set([
     null,
     "bottom-center",
     "bottom-left",
@@ -1162,9 +1158,11 @@ function isBrowserAction(candidate: unknown): candidate is BrowserActionRequest[
     "top-center",
     "top-left",
     "top-right"
-  ]).has(candidate.anchor as string | null) && new Set(["left", "middle", "right"]).has(
-    String(candidate.button)
-  ) && new Set(["percent", "px", "reference-px"]).has(String(candidate.unit)) &&
+  ]).has(candidate.anchor as string | null) && (type === "wheel"
+    ? [candidate.deltaX, candidate.deltaY].every(Number.isFinite)
+    : new Set(["left", "middle", "right"]).has(String(candidate.button))) &&
+    (type !== "pointer" || new Set(["down", "move", "up"]).has(String(candidate.phase))) &&
+    new Set(["percent", "px", "reference-px"]).has(String(candidate.unit)) &&
     typeof candidate.x === "number" && Number.isFinite(candidate.x) &&
     typeof candidate.y === "number" && Number.isFinite(candidate.y);
 }

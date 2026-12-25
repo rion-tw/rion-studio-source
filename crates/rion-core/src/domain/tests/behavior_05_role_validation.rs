@@ -7,6 +7,8 @@
                 "createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"
             }))];
             let input = |name: &str, launch_url: Option<&str>| RoleCreateInputRecord {
+                tags: None,
+                page_settings: None,
                 game_id: "custom-game".to_owned(),
                 name: name.to_owned(),
                 launch_url: launch_url.map(str::to_owned),
@@ -42,7 +44,8 @@
             "defaultLaunchUrl":"https://custom.test/launch","browserLaunchMode":"inherit",
             "createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"
         }))];
-        let input = |name: &str, notes: String| RoleCreateInputRecord {
+        let input = |name: &str, notes: String| RoleCreateInputRecord { page_settings: None,
+            tags: None,
             game_id: "custom-game".to_owned(),
             name: name.to_owned(),
             launch_url: None,

@@ -205,7 +205,7 @@ impl AppCore {
         event: &crate::model::BrowserWorkspaceDividerPointerRecord,
     ) -> CoreResult<crate::model::BrowserWorkspaceDividerPointerReceiptRecord> {
         let (window, tab) = self.exact_workspace_divider_tab(event, event.topology_revision)?;
-        let roles = workspace_divider_roles(&tab)?;
+        let roles = workspace_divider_roles(&displayed_workspace_tab(&tab))?;
         let dividers = layout::create_dividers(&roles);
         if usize::try_from(event.divider_index)
             .ok()
@@ -312,13 +312,20 @@ impl AppCore {
             );
         }
         let prior_slots = gesture.workspace_slots.clone();
+        // Moving a divider while one cell is enlarged continues from what the
+        // window shows; merely pressing it leaves the saved layout alone.
+        let displayed = displayed_workspace_tab(&tab);
         let resize = self.resize_workspace_divider(&workspace_divider_resize_input(
-            &tab,
+            &displayed,
             event.divider_index,
             event.requested_position.expect("validated move position"),
             gesture.last_position,
         )?)?;
-        let workspace_slots = workspace_divider_slots_from_resize(&tab, &resize)?;
+        let workspace_slots = if resize.changed {
+            workspace_divider_slots_from_resize(&displayed, &resize)?
+        } else {
+            tab.workspace_slots.clone()
+        };
         let commit = self.apply_runtime_intent(crate::RuntimeIntent::ReplaceTabWorkspaceSlots {
             expected_revision: Some(gesture.current_topology_revision),
             operation_id: event.event_id.clone(),

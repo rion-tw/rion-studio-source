@@ -149,6 +149,7 @@ describe("Chromium Workspace Web contained-fullscreen exact replacement", () => 
       "electronDesktopE2eWorkspaceWebSecurityPolicy",
       "#permission-geolocation",
       "#blocked-download",
+      "#allowed-download",
       "download-transport-cancelled",
       "#file-upload",
       "prepareNativeFileUploadFixture",
@@ -396,8 +397,9 @@ describe("Chromium Workspace Web contained-fullscreen exact replacement", () => 
     expect(evidence).toContain('nativeClosed?.closeReason === "parentRetired"');
     expect(evidence).toContain('nativeClosed?.completionScope === "nativeDestroyed"');
     expect(evidence).toContain("nativeClosed?.operationTerminal === true");
-    expect(evidence).toContain("malformed exact-Session permission/download deny journal");
-    expect(evidence).toContain("downloadDenials[0].defaultPrevented === true");
+    expect(evidence).toContain("malformed exact-Session permission/download journal");
+    expect(evidence).toContain("downloadDenial.defaultPrevented === true");
+    expect(evidence).toContain("savedDownload.defaultPrevented === false");
     expect(evidence).toContain("electron-workspace-web-file-upload.json");
     expect(evidence).toContain("validFileUploadEvidence(");
     expect(evidence).toContain("visible native file upload lacks exact path/content evidence");
@@ -421,7 +423,7 @@ describe("Chromium Workspace Web contained-fullscreen exact replacement", () => 
         "chromium-workspace-web-fullscreen-seed",
         "chromium-workspace-web-fullscreen-restart"
       ]);
-      expect(journey.outcomes).toEqual(["failure", "restart"]);
+      expect(journey.outcomes).toEqual(["success", "failure", "restart"]);
     }
 
     const fileUploadJourneys = manifest.journeys.filter(

@@ -235,7 +235,7 @@ impl AppCore {
                         .filter(|tab| !tab.workspace_slots.is_empty())
                         .map(|tab| crate::model::EmbeddedRuntimeWorkspaceTabProjectionRecord {
                             tab_id: tab.id.clone(),
-                            workspace_slots: tab.workspace_slots.clone(),
+                            workspace_slots: displayed_workspace_slots(tab).into_owned(),
                             workspace_appearance: workspace_appearance.clone(),
                         })
                         .collect(),
@@ -444,6 +444,7 @@ impl AppCore {
         let patch_macro_overlay = patch.macro_overlay.is_some();
         let patch_workspace = patch.workspace.is_some();
         let patch_effects = patch.effects.is_some();
+        let patch_background_frame_rate = patch.background_frame_rate.is_some();
         let mut candidate = settings.clone();
         if let Some(macro_badge_position) = patch.macro_badge_position {
             candidate.macro_badge_position = macro_badge_position;
@@ -468,6 +469,9 @@ impl AppCore {
         if let Some(effects) = patch.effects {
             candidate.effects = effects;
         }
+        if let Some(background_frame_rate) = patch.background_frame_rate {
+            candidate.background_frame_rate = background_frame_rate;
+        }
         let candidate = normalize_game_browser_settings(candidate);
         validate_game_browser_settings(&candidate)?;
         if patch_macro_badge_position {
@@ -484,6 +488,9 @@ impl AppCore {
         }
         if patch_effects {
             settings.effects = candidate.effects;
+        }
+        if patch_background_frame_rate {
+            settings.background_frame_rate = candidate.background_frame_rate;
         }
         let mut quarantine = None;
         let committed = self.commit_game_browser_settings(previous, settings, &mut quarantine);
@@ -510,7 +517,7 @@ impl AppCore {
         }
         let projection = self
             .supersede_active_workspace_divider_gestures()
-            .and_then(|()| self.project_workspace_appearance(quarantine));
+            .and_then(|()| self.project_workspace_appearance(None, quarantine));
         if let Err(error) = projection {
             let restored = (|| {
                 let _guard = self.state_mutation_guard()?;
@@ -535,11 +542,11 @@ impl AppCore {
     /// native compensation. This runs after the embedded runtime sequence is
     /// released: window-close admission waits for the role lease, and lease
     /// holders such as role stop take that sequence under their lease.
-    fn finish_workspace_appearance_quarantine(
+    fn finish_workspace_appearance_quarantine<Committed>(
         &self,
-        committed: CoreResult<GameBrowserSettingsRecord>,
+        committed: CoreResult<Committed>,
         quarantine: Option<WorkspaceAppearanceQuarantine>,
-    ) -> CoreResult<GameBrowserSettingsRecord> {
+    ) -> CoreResult<Committed> {
         let Some((event_id, scope)) = quarantine else {
             return committed;
         };
@@ -568,8 +575,10 @@ impl AppCore {
         }))
     }
 
+    /// Lays out every live Workspace window again, or only `window_id`.
     fn project_workspace_appearance(
         &self,
+        window_id: Option<&str>,
         quarantine: &mut Option<WorkspaceAppearanceQuarantine>,
     ) -> CoreResult<()> {
         if self.platform == rion_platform::Platform::Windows {
@@ -582,7 +591,8 @@ impl AppCore {
             .windows
             .values()
             .filter(|window| {
-                window.tabs.iter().any(|tab| !tab.workspace_slots.is_empty())
+                window_id.is_none_or(|window_id| window.window_id == window_id)
+                    && window.tabs.iter().any(|tab| !tab.workspace_slots.is_empty())
             })
             .map(|window| window.window_id.clone())
             .collect::<Vec<_>>();
@@ -732,12 +742,29 @@ impl AppCore {
     }
 
     fn mutate_state_under_guard(&self, mutation: StateMutation) -> CoreResult<Value> {
+        self.commit_state_mutation(mutation, true)
+    }
+
+    /// Removes a Role that a failed operation created. The user never kept it,
+    /// so it neither can be restored nor replaces the deletion they can undo.
+    fn roll_back_created_role(&self, id: &str, operation_id: Option<String>) -> CoreResult<Value> {
+        let _guard = self.state_mutation_guard()?;
+        self.commit_state_mutation(
+            StateMutation::RoleDelete { id: id.to_owned(), operation_id },
+            false,
+        )
+    }
+
+    fn commit_state_mutation(&self, mutation: StateMutation, undoable: bool) -> CoreResult<Value> {
         let _authority_guard = self
             .runtime_authority_barrier
             .write()
             .map_err(|_| CoreError::Internal("runtime authority barrier poisoned".to_owned()))?;
         let changed_collections = mutation.changed_collections();
-        let result = self.with_runtime(|runtime| runtime.state.mutate(mutation))?;
+        let mut result = self.with_runtime(|runtime| runtime.state.mutate(mutation))?;
+        if undoable {
+            self.remember_deletion(&mut result);
+        }
         let revision = result
             .get("revision")
             .and_then(Value::as_u64)

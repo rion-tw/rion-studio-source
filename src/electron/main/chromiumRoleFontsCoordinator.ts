@@ -45,7 +45,7 @@ export interface ChromiumRoleFontsIpcMainPort {
 }
 
 export interface ChromiumRoleFontsCorePort {
-  browserFontRuntimePayload: () => Promise<BrowserFontRuntimePayloadRecord>;
+  browserFontRuntimePayload: (roleId: string) => Promise<BrowserFontRuntimePayloadRecord>;
 }
 
 export interface ChromiumRoleFontsSurfacePort {
@@ -429,7 +429,7 @@ export class ChromiumRoleFontsCoordinator {
   #ipcMain: ChromiumRoleFontsIpcMainPort | null = null;
   /** Advances with every refresh, so older payload reads are known to be stale. */
   #epoch = 0;
-  #payloadRead: PayloadRead | null = null;
+  readonly #payloadReadByRole = new Map<string, PayloadRead>();
   #payloadRevision = 0;
   #state: CoordinatorState = "open";
 
@@ -638,7 +638,7 @@ export class ChromiumRoleFontsCoordinator {
       );
     }
 
-    const { epoch, payload: read } = this.#readPayload();
+    const { epoch, payload: read } = this.#readPayload(identity.roleId);
     const payload = await read;
     const current = this.#surfaces.currentRolePreloadFrame(
       identity.roleId,
@@ -781,18 +781,19 @@ export class ChromiumRoleFontsCoordinator {
   }
 
   /**
-   * Documents that ask together, such as the slots of one workspace, share one
-   * Core read and validation; a read from before the latest refresh is never joined.
+   * Requests that one Role's documents make together share one Core read and
+   * validation; a read from before the latest refresh is never joined.
    */
-  #readPayload(): PayloadRead {
-    if (this.#payloadRead?.epoch === this.#epoch) return this.#payloadRead;
+  #readPayload(roleId: string): PayloadRead {
+    const pending = this.#payloadReadByRole.get(roleId);
+    if (pending?.epoch === this.#epoch) return pending;
     const read: PayloadRead = {
       epoch: this.#epoch,
-      payload: this.#core.browserFontRuntimePayload().then(validateChromiumRoleFontPayload)
+      payload: this.#core.browserFontRuntimePayload(roleId).then(validateChromiumRoleFontPayload)
     };
-    this.#payloadRead = read;
+    this.#payloadReadByRole.set(roleId, read);
     const settled = (): void => {
-      if (this.#payloadRead === read) this.#payloadRead = null;
+      if (this.#payloadReadByRole.get(roleId) === read) this.#payloadReadByRole.delete(roleId);
     };
     void read.payload.then(settled, settled);
     return read;

@@ -2,5 +2,6 @@
 import type { ExtensionPreparedRecord } from "./ExtensionPreparedRecord";
 import type { ExtensionRoleRecord } from "./ExtensionRoleRecord";
 import type { ExtensionSnapshotRecord } from "./ExtensionSnapshotRecord";
+import type { ExtensionUpdateSummaryRecord } from "./ExtensionUpdateSummaryRecord";
 
-export type ExtensionResultRecord = { snapshot: ExtensionSnapshotRecord, prepared: ExtensionPreparedRecord | null, lease: ExtensionRoleRecord | null, };
+export type ExtensionResultRecord = { snapshot: ExtensionSnapshotRecord, prepared: ExtensionPreparedRecord | null, lease: ExtensionRoleRecord | null, update?: ExtensionUpdateSummaryRecord, };

@@ -227,6 +227,7 @@ function harness(shellStoragePath: string | null = null, platform: "darwin" | "w
     removeListener: vi.fn()
   };
   const errors = vi.fn();
+  const toggleCell = vi.fn(async (_surfaceId: string): Promise<unknown> => null);
   const subject = new ChromiumGlobalWebPresentationRegistry({
     content,
     views: factory as never,
@@ -237,7 +238,9 @@ function harness(shellStoragePath: string | null = null, platform: "darwin" | "w
       session: shellSession,
       sessionIdentity: WORKSPACE_WEB_CHROME_SHELL_SESSION
     },
-    onError: errors
+    onError: errors,
+    toggleCell,
+    platform
   });
   const parent = new FakeParent();
   return {
@@ -248,6 +251,7 @@ function harness(shellStoragePath: string | null = null, platform: "darwin" | "w
     contentSession,
     shellSession,
     errors,
+    toggleCell,
     ipcMain,
     emitAction: (sender: object, value: unknown) => ipcListener?.({ sender }, value),
     input: {
@@ -549,6 +553,24 @@ describe("Chromium paired Workspace Web presentation", () => {
       channel: WORKSPACE_WEB_CHROME_STATE_CHANNEL,
       value: expect.objectContaining({ url: "rion-start://home/" })
     });
+  });
+
+  it("asks Core to resize the cell without disturbing the page", async () => {
+    const subject = harness();
+    const { shell, content } = await finishCreate(subject);
+    const loaded = content.loadedUrls.length;
+    const action = { surfaceId: "web-tab-1-1", generation: 1, type: "cell" };
+    subject.emitAction(shell, action);
+    expect(subject.toggleCell).toHaveBeenCalledExactlyOnceWith("web-tab-1-1");
+    subject.emitAction(shell, { ...action, generation: 2 });
+    expect(subject.toggleCell).toHaveBeenCalledOnce();
+    expect(content.loadedUrls).toHaveLength(loaded);
+    subject.errors.mockClear();
+    subject.toggleCell.mockRejectedValueOnce(Object.assign(new Error("gone"), { code: "WORKSPACE_CELL_STALE" }));
+    subject.emitAction(shell, action);
+    await vi.waitFor(() => expect(subject.errors).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "WORKSPACE_CELL_STALE" })
+    ));
   });
 
   it.each(["darwin", "win32"] as const)("keeps back, forward and home usable after in-page history on %s", async platform => {

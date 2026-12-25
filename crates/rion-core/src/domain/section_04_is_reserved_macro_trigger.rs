@@ -313,12 +313,25 @@ pub fn validate_game_browser_settings(settings: &GameBrowserSettingsRecord) -> C
             "workspace gap is invalid".to_owned(),
         ));
     }
+    if !is_background_frame_rate(settings.background_frame_rate) {
+        return Err(CoreError::InvalidInput(
+            "background frame rate is invalid".to_owned(),
+        ));
+    }
+    validate_game_effects(&settings.effects)
+}
+
+fn is_background_frame_rate(value: u32) -> bool {
+    matches!(value, 0 | 30 | 15 | 10)
+}
+
+fn validate_game_effects(effects: &crate::model::GameEffectSettingsRecord) -> CoreResult<()> {
     one_of(
-        &settings.effects.level,
+        &effects.level,
         &["none", "light", "medium", "heavy", "hidden"],
         "game effect level",
     )?;
-    if !matches!(settings.effects.density, 100 | 75 | 50 | 25) {
+    if !matches!(effects.density, 100 | 75 | 50 | 25) {
         return Err(CoreError::InvalidInput(
             "game effect density is invalid".to_owned(),
         ));
@@ -436,6 +449,9 @@ pub fn normalize_game_browser_settings(
     if !matches!(settings.effects.density, 100 | 75 | 50 | 25) {
         settings.effects.density = 100;
     }
+    if !is_background_frame_rate(settings.background_frame_rate) {
+        settings.background_frame_rate = 0;
+    }
     settings
 }
 
@@ -500,6 +516,10 @@ struct RoleRecord {
     name: String,
     launch_url: String,
     notes: String,
+    #[serde(default)]
+    tags: Option<Vec<String>>,
+    #[serde(default)]
+    page_settings: Option<crate::model::RolePageSettingsRecord>,
     created_at: String,
     updated_at: String,
 }
@@ -544,6 +564,8 @@ struct MacroRecord {
     name: String,
     role_ids: Vec<String>,
     #[serde(default)]
+    tags: Option<Vec<String>>,
+    #[serde(default)]
     shortcut_source_scope: MacroShortcutSourceScope,
     repeat: ValidatedMacroRepeat,
     steps: Vec<MacroStep>,
@@ -558,7 +580,35 @@ enum ValidatedMacroRepeat {
     Loop {
         #[serde(rename = "intervalMs")]
         interval_ms: u32,
+        #[serde(rename = "maxIterations", default)]
+        max_iterations: Option<u32>,
+        #[serde(rename = "maxDurationMs", default)]
+        max_duration_ms: Option<u32>,
     },
+}
+
+#[derive(Debug, Deserialize)]
+struct MacroStepPosition {
+    #[serde(default)]
+    unit: Option<String>,
+    #[serde(rename = "xPercent")]
+    #[serde(default)]
+    x_percent: Option<f64>,
+    #[serde(rename = "yPercent")]
+    #[serde(default)]
+    y_percent: Option<f64>,
+    #[serde(rename = "xPx")]
+    #[serde(default)]
+    x_px: Option<f64>,
+    #[serde(rename = "yPx")]
+    #[serde(default)]
+    y_px: Option<f64>,
+    #[serde(rename = "xReferencePx")]
+    #[serde(default)]
+    x_reference_px: Option<f64>,
+    #[serde(rename = "yReferencePx")]
+    #[serde(default)]
+    y_reference_px: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -574,26 +624,28 @@ enum MacroStep {
     },
     Click {
         id: String,
-        #[serde(default)]
-        unit: Option<String>,
-        #[serde(rename = "xPercent")]
-        #[serde(default)]
-        x_percent: Option<f64>,
-        #[serde(rename = "yPercent")]
-        #[serde(default)]
-        y_percent: Option<f64>,
-        #[serde(rename = "xPx")]
-        #[serde(default)]
-        x_px: Option<f64>,
-        #[serde(rename = "yPx")]
-        #[serde(default)]
-        y_px: Option<f64>,
-        #[serde(rename = "xReferencePx")]
-        #[serde(default)]
-        x_reference_px: Option<f64>,
-        #[serde(rename = "yReferencePx")]
-        #[serde(default)]
-        y_reference_px: Option<f64>,
+        #[serde(flatten)]
+        position: MacroStepPosition,
+    },
+    Scroll {
+        id: String,
+        #[serde(flatten)]
+        position: MacroStepPosition,
+        #[serde(rename = "deltaX")]
+        delta_x: i32,
+        #[serde(rename = "deltaY")]
+        delta_y: i32,
+    },
+    Drag {
+        id: String,
+        #[serde(flatten)]
+        position: MacroStepPosition,
+        #[serde(rename = "toX")]
+        to_x: f64,
+        #[serde(rename = "toY")]
+        to_y: f64,
+        #[serde(rename = "durationMs")]
+        duration_ms: u32,
     },
     Delay {
         id: String,

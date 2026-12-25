@@ -1,5 +1,6 @@
 fn source_request(source: Option<&str>) -> MacroStartRequest {
     let mut request = request(vec![MacroStepDefinition::Delay {
+        disabled: None,
         id: "wait".into(),
         ms: 60_000,
     }]);
@@ -88,6 +89,7 @@ fn source_role_admission_rejects_missing_inactive_and_disallowed_sources() {
 fn source_child_requires_original_source_before_any_parent_input() {
     let runtime = MacroRuntime::new(Arc::new(|_| panic!("invalid chain must not dispatch")));
     let mut parent = request(vec![MacroStepDefinition::Macro {
+        disabled: None,
         id: "call".into(),
         macro_id: "child".into(),
         call_mode: None,
@@ -167,6 +169,7 @@ fn source_child_uses_original_role_instead_of_fixed_parent_target() {
         let _ = events.send(batch);
     }));
     let mut start = request(vec![MacroStepDefinition::Macro {
+        disabled: None,
         id: "call".into(),
         macro_id: "child".into(),
         call_mode: None,

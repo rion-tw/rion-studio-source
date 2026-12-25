@@ -1,5 +1,5 @@
 // Focused implementation extracted from SettingsRoute.tsx.
-import { FileJson, Upload } from "lucide-react";
+import { FileJson, History, Upload } from "lucide-react";
 
 import { type JSX } from "react";
 
@@ -82,6 +82,8 @@ export function PortableExportDialog({
 
 interface PortableImportDialogProps {
   isBusy: boolean;
+  /** A backup restore shares this dialog with a file import. */
+  isRestore?: boolean;
   preview: PortableImportPreview;
   resolutions: PortableMacroConflictResolution[];
   selection: PortableDataSelection;
@@ -94,6 +96,7 @@ interface PortableImportDialogProps {
 
 export function PortableImportDialog({
   isBusy,
+  isRestore = false,
   preview,
   resolutions,
   selection,
@@ -129,8 +132,8 @@ export function PortableImportDialog({
 
   return (
     <ModalDialog
-      title={t("settings.importPreview")}
-      description={t("settings.importPreviewDescription")}
+      title={t(isRestore ? "settings.dataBackupPreview" : "settings.importPreview")}
+      description={t(isRestore ? "settings.dataBackupPreviewDescription" : "settings.importPreviewDescription")}
       actions={(
         <>
           <Button type="button" variant="outline" disabled={isBusy} onClick={onCancel}>
@@ -141,8 +144,8 @@ export function PortableImportDialog({
             disabled={isBusy || !hasPortableDataSelection(selection) || unresolvedConflictCount > 0}
             onClick={onConfirm}
           >
-            <Upload size={14} />
-            {t("settings.importConfirm")}
+            {isRestore ? <History size={14} /> : <Upload size={14} />}
+            {t(isRestore ? "settings.dataBackupConfirm" : "settings.importConfirm")}
           </Button>
         </>
       )}
@@ -205,12 +208,14 @@ export function PortableImportDialog({
         </StatusCallout>
       ) : null}
 
-      <div className="min-w-0 rounded-sm border border-border/40 bg-background/25 px-3 py-2">
-        <p className="truncate text-caption font-medium text-muted-foreground">{preview.filePath}</p>
-        <p className="mt-1 text-caption text-muted-foreground">
-          {formatPortableSource(preview, t)}
-        </p>
-      </div>
+      {isRestore ? null : (
+        <div className="min-w-0 rounded-sm border border-border/40 bg-background/25 px-3 py-2">
+          <p className="truncate text-caption font-medium text-muted-foreground">{preview.filePath}</p>
+          <p className="mt-1 text-caption text-muted-foreground">
+            {formatPortableSource(preview, t)}
+          </p>
+        </div>
+      )}
 
       {selectedWarnings.length > 0 ? (
         <div className="grid gap-2">
@@ -231,7 +236,7 @@ export function PortableImportDialog({
         <p className="text-control text-muted-foreground">{t("settings.importNoWarnings")}</p>
       )}
       <p className="rounded-sm border border-border/40 bg-background/25 px-3 py-2 text-caption text-muted-foreground">
-        {t("settings.importMergeSafetyNotice")}
+        {t(isRestore ? "settings.dataBackupSafetyNotice" : "settings.importMergeSafetyNotice")}
       </p>
     </ModalDialog>
   );

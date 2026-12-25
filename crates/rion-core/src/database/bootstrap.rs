@@ -10,7 +10,11 @@ use uuid::Uuid;
 
 use crate::error::{CoreError, CoreResult};
 
-use super::{RETIRED_DATA_MARKERS, logs, state};
+use super::{
+    RETIRED_DATA_MARKERS,
+    backup_catalog::{BACKUP_DIRECTORY, backup_directory_name, lock_backup_directory},
+    logs, state,
+};
 
 pub const STATE_DATABASE_FILENAME: &str = "rion-studio.sqlite3";
 pub const LOG_DATABASE_FILENAME: &str = "logs.sqlite3";
@@ -220,13 +224,10 @@ pub fn create_online_startup_backup(
     if sources.iter().all(|(_, source)| !source.is_file()) {
         return Ok(None);
     }
-    let name = format!(
-        "{}-{}-{}",
-        Utc::now().format("%Y%m%dT%H%M%SZ"),
-        label,
-        Uuid::new_v4()
-    );
-    let backup_dir = user_data_dir.join("shell-migration-backups").join(name);
+    let _guard = lock_backup_directory()?;
+    let backup_dir = user_data_dir
+        .join(BACKUP_DIRECTORY)
+        .join(backup_directory_name(Utc::now(), label));
     fs::create_dir_all(&backup_dir)
         .map_err(|error| CoreError::Migration(format!("startup backup failed: {error}")))?;
     let result: CoreResult<()> = (|| {
@@ -291,7 +292,7 @@ fn validate_database(connection: &Connection, label: &str) -> CoreResult<()> {
     Ok(())
 }
 
-fn set_read_only(path: &Path) -> CoreResult<()> {
+pub(super) fn set_read_only(path: &Path) -> CoreResult<()> {
     let mut permissions = fs::metadata(path)
         .map_err(|error| CoreError::Migration(format!("backup failed: {error}")))?
         .permissions();

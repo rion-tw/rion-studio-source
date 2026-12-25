@@ -46,11 +46,17 @@ fn extension_configuration_is_durable_and_active_leases_are_frozen() {
                 size_bytes: Some(2),
                 permissions: vec![],
                 required_api_permissions: Some(vec![]),
+                pages: Some(crate::model::ExtensionPagesRecord {
+                    action: true,
+                    options: false,
+                }),
                 sha256: "0".repeat(64),
                 directory: staging.path().to_string_lossy().into_owned(),
                 enabled_role_ids: vec![],
                 apply_to_all_roles: false,
                 removed: false,
+                pending_update: None,
+                superseded_directories: vec![],
             },
         };
         core.extensions
@@ -72,8 +78,12 @@ fn extension_configuration_is_durable_and_active_leases_are_frozen() {
         let lease = acquired["lease"]["leaseId"].as_str().unwrap();
         assert_eq!(acquired["lease"]["extensionIds"], json!([id]));
         let loaded = json!([{"extensionId":id,"status":"loaded"}]);
+        let offers_pages = || core.role_has_extension_pages(&role).unwrap();
+        assert!(!offers_pages());
         assert!(core.invoke(command(json!({"type":"extensions","command":{"type":"complete","roleId":role,"leaseId":"stale","status":"loaded","outcomes":loaded}}))).is_err());
         core.invoke(command(json!({"type":"extensions","command":{"type":"complete","roleId":role,"leaseId":lease,"status":"loaded","outcomes":loaded}}))).unwrap();
+        assert!(offers_pages());
+        assert!(!core.role_has_extension_pages("another-role").unwrap());
         let configured = core
             .invoke(command(
                 json!({"type":"extensions","command":{"type":"configure","id":id,"roleIds":[]}}),
@@ -95,6 +105,7 @@ fn extension_configuration_is_durable_and_active_leases_are_frozen() {
         assert_eq!(removed["snapshot"]["installed"][0]["removed"], true);
         assert!(std::path::Path::new(&package_path).is_dir());
         let released = core.invoke(command(json!({"type":"extensions","command":{"type":"release","roleId":role,"leaseId":lease}}))).unwrap();
+        assert!(!offers_pages());
         assert_eq!(released["snapshot"]["installed"], json!([]));
         assert!(!std::path::Path::new(&package_path).exists());
         let scalar = core
@@ -563,6 +574,7 @@ fn extension_permission_backfill_preserves_complete_catalogue_and_is_durable() {
             "type":"extensions", "command":{"type":"snapshot"}
         }))).unwrap()["snapshot"].clone();
         package["requiredApiPermissions"] = json!(["storage"]);
+        package["pages"] = json!({"action": false, "options": false});
         assert_eq!(snapshot["installed"], json!([package]));
         assert_eq!(snapshot["revision"], 11);
         restored.shutdown();
@@ -601,5 +613,153 @@ fn extension_cancellation_tombstones_are_consumed_and_stale_cancels_stay_accepte
         .unwrap_err();
     assert_eq!(error.code(), "EXTENSIONS_CANCELLED");
     assert!(!core.extensions.lock().unwrap().cancelled.contains(&early));
+    core.shutdown();
+}
+
+type FetchedExtension = (crate::model::ExtensionPreparedRecord, tempfile::TempDir);
+
+/// A signed-package stand-in: `version` with `permissions`, unpacked in staging.
+fn fetched_extension(
+    root: &std::path::Path,
+    id: &str,
+    version: &str,
+    permissions: &[&str],
+) -> FetchedExtension {
+    let staging = tempfile::tempdir_in(root.join("extensions")).unwrap();
+    std::fs::write(staging.path().join("version"), version).unwrap();
+    let package = serde_json::from_value(json!({
+        "id": id, "name": "Fixture", "version": version, "permissions": permissions,
+        "requiredApiPermissions": [], "sha256": "1".repeat(64),
+        "directory": staging.path(), "enabledRoleIds": [], "removed": false
+    }))
+    .unwrap();
+    let operation_id = uuid::Uuid::new_v4().to_string();
+    (crate::model::ExtensionPreparedRecord { operation_id, package }, staging)
+}
+
+fn update_operation() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+#[test]
+fn extension_updates_replace_the_package_after_running_roles_release_it() {
+    for platform in ["darwin", "win32"] {
+        let (directory, core) = core_for_platform_contract(platform, 34);
+        let role = create_role(&core, &first_game_id(&core), 1);
+        let ids = ["a".repeat(32), "b".repeat(32), "c".repeat(32)];
+        seed_extension_packages(&core, directory.path(), &role, &ids);
+        for id in &ids {
+            std::fs::create_dir_all(directory.path().join("extensions").join(id)).unwrap();
+        }
+        let invoke =
+            |input: Value| core.invoke(command(json!({"type":"extensions","command":input})));
+        let old = directory.path().join("extensions").join(&ids[0]);
+        let lease = invoke(json!({"type":"acquire","roleId":role})).unwrap()["lease"].clone();
+        let result = core
+            .update_extensions_from(&update_operation(), None, |package, _| {
+                match package.id.as_bytes()[0] {
+                    b'a' => Ok(Some(fetched_extension(directory.path(), &package.id, "1.1", &[]))),
+                    b'b' => Ok(None),
+                    _ => Err(crate::extensions::ExtensionPackageError::StoreUnavailable),
+                }
+            })
+            .unwrap();
+        // One unavailable package does not hold back the others.
+        assert_eq!(
+            result["update"],
+            json!({ "updatedIds": [ids[0]], "waitingIds": [], "failedIds": [ids[2]] })
+        );
+        let updated = result["snapshot"]["installed"][0].clone();
+        assert_eq!(updated["version"], "1.1");
+        assert_eq!(updated["enabledRoleIds"], json!([role]));
+        assert_eq!(updated["supersededDirectories"], json!([old]));
+        let installed = std::path::PathBuf::from(updated["directory"].as_str().unwrap());
+        assert_eq!(std::fs::read(installed.join("version")).unwrap(), b"1.1");
+        assert!(old.is_dir(), "the running role still uses the old version");
+        assert_eq!(result["snapshot"]["installed"][1]["version"], "1");
+
+        let released = invoke(json!({
+            "type":"release","roleId":role,"leaseId":lease["leaseId"]
+        }))
+        .unwrap();
+        assert!(!old.exists());
+        assert!(installed.is_dir());
+        assert_eq!(released["snapshot"]["installed"][0].get("supersededDirectories"), None);
+        let durable = core
+            .with_runtime(|r| r.state.read_scalar("extensions".to_owned()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(durable["installed"][0]["version"], "1.1");
+        assert_eq!(durable["revision"], released["snapshot"]["revision"]);
+        core.shutdown();
+    }
+}
+
+#[test]
+fn extension_updates_that_ask_for_more_access_wait_for_that_exact_approval() {
+    let (directory, core) = core_for_platform_contract("darwin", 34);
+    let role = create_role(&core, &first_game_id(&core), 1);
+    let id = "a".repeat(32);
+    seed_extension_packages(&core, directory.path(), &role, std::slice::from_ref(&id));
+    std::fs::create_dir_all(directory.path().join("extensions").join(&id)).unwrap();
+    let update = |approved: Option<&str>, version: &str, permissions: &[&str]| {
+        core.update_extensions_from(&update_operation(), approved, |package, _| {
+            Ok(Some(fetched_extension(directory.path(), &package.id, version, permissions)))
+        })
+        .unwrap()
+    };
+    // Approval without a shown request grants nothing.
+    let waiting = update(Some(&id), "2", &["cookies"]);
+    assert_eq!(waiting["update"]["waitingIds"], json!([id]));
+    let package = &waiting["snapshot"]["installed"][0];
+    assert_eq!(package["version"], "1");
+    assert_eq!(
+        package["pendingUpdate"],
+        json!({ "version": "2", "addedPermissions": ["cookies"] })
+    );
+    // The store moved on and asks for even more than was shown.
+    let more = update(Some(&id), "3", &["cookies", "history"]);
+    assert_eq!(more["update"]["waitingIds"], json!([id]));
+    assert_eq!(update(None, "3", &["cookies", "history"])["update"]["updatedIds"], json!([]));
+    let approved = update(Some(&id), "3", &["cookies", "history"]);
+    assert_eq!(approved["update"]["updatedIds"], json!([id]));
+    let package = &approved["snapshot"]["installed"][0];
+    assert_eq!(package["version"], "3");
+    assert_eq!(package.get("pendingUpdate"), None);
+    // An older or equal package never replaces the installed one.
+    assert_eq!(
+        update(None, "3", &[])["update"],
+        json!({ "updatedIds": [], "waitingIds": [], "failedIds": [] })
+    );
+    core.shutdown();
+}
+
+#[test]
+fn extension_updates_run_one_at_a_time_and_stop_when_cancelled() {
+    let (directory, core) = core_for_platform_contract("win32", 34);
+    let role = create_role(&core, &first_game_id(&core), 1);
+    let id = "a".repeat(32);
+    seed_extension_packages(&core, directory.path(), &role, std::slice::from_ref(&id));
+    std::fs::create_dir_all(directory.path().join("extensions")).unwrap();
+    let operation = update_operation();
+    let error = core
+        .update_extensions_from(&operation, None, |package, _| {
+            let nested = core.update_extensions(&update_operation(), None).unwrap_err();
+            assert!(matches!(
+                nested,
+                CoreError::Domain { code: "EXTENSIONS_UPDATE_RUNNING", .. }
+            ));
+            core.invoke(command(json!({
+                "type":"extensions","command":{"type":"cancel","operationId":operation}
+            })))
+            .unwrap();
+            Ok(Some(fetched_extension(directory.path(), &package.id, "2", &[])))
+        })
+        .unwrap_err();
+    assert!(matches!(error, CoreError::Domain { code: "EXTENSIONS_CANCELLED", .. }));
+    let runtime = core.extensions.lock().unwrap();
+    assert!(!runtime.updating && runtime.downloads.is_empty());
+    assert_eq!(core.extensions_snapshot(&runtime).unwrap().installed[0].version, "1");
+    drop(runtime);
     core.shutdown();
 }

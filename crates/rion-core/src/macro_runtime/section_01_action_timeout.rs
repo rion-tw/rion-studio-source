@@ -2,7 +2,7 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
     sync::{
         Arc, Condvar, Mutex, Weak,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         mpsc::{self, TryRecvError},
     },
     thread,
@@ -38,9 +38,14 @@ const ROLE_TRANSFER_RECHECK_INTERVAL: Duration = Duration::from_millis(50);
 /// Floor for a zero-interval loop whose steps dispatch no input. Matches the
 /// minimum `post_input_delay_ms` that every dispatching macro already pays.
 const EMPTY_LOOP_MINIMUM_INTERVAL_MS: u32 = 10;
+/// Pace of the pointer moves between a drag's press and release.
+const DRAG_MOVE_INTERVAL_MS: u32 = 25;
+const DRAG_MOVE_LIMIT: u32 = 120;
 const SIBLING_FAILURE_MESSAGE: &str = "Cancelled because another assigned role failed.";
 /// Shown on the Role whose unconfirmed input delivery stopped a non-restarting
 /// invocation, so a long-running macro never disappears without a reason.
+const ROLE_PAGE_STOPPED_MESSAGE: &str =
+    "Macro stopped because the role page failed or closed unexpectedly.";
 const INPUT_RECOVERY_STOPPED_MESSAGE: &str =
     "Macro stopped because input delivery to this role could not be confirmed.";
 const UNASSIGNED_WORKFLOW_MESSAGE: &str =
@@ -189,6 +194,7 @@ struct Inner {
     quiesced_role_ids: HashSet<String>,
     recovering_role_ids: HashSet<String>,
     restart_required_role_ids: HashSet<String>,
+    run_history: VecDeque<crate::model::MacroRunRecord>,
     stopping_role_ids: HashSet<String>,
     transferring_role_ids: HashSet<String>,
     statuses: HashMap<String, MacroRunStatus>,
@@ -210,6 +216,8 @@ struct InvocationControl {
     /// Overrides the terminal error shown on `failed_role_id` when an external
     /// authority (input recovery) cancelled the invocation on that Role's behalf.
     failure_message: Mutex<Option<String>>,
+    /// Present only on top-level invocations; consumed when the run is recorded.
+    history_seed: Mutex<Option<RunHistorySeed>>,
     first_iteration_completed: AtomicBool,
     first_iteration_roles: (Mutex<HashSet<String>>, Condvar),
     focus_request_ids: Mutex<Vec<String>>,
@@ -217,6 +225,10 @@ struct InvocationControl {
     finished: (Mutex<bool>, Condvar),
     finished_naturally: AtomicBool,
     id: String,
+    loop_windows: Mutex<HashMap<String, LoopWindow>>,
+    /// Rounds the root Macro finished; kept apart from the statuses because
+    /// ending a Role clears those before the run is recorded.
+    finished_rounds: AtomicU32,
     macro_ids: Mutex<HashSet<String>>,
     /// Every Macro this invocation may call, resolved from its start snapshot.
     /// Changing one of them stops the invocation instead of running stale steps.
@@ -224,12 +236,19 @@ struct InvocationControl {
     outcome: Mutex<Option<Result<(), String>>>,
     owner_signal: Mutex<Option<Weak<InvocationControl>>>,
     restart_intent: Mutex<Option<MacroRestartIntent>>,
+    restarting_after_recovery: AtomicBool,
     role_ids: HashSet<String>,
     start_ready: (Mutex<bool>, Condvar),
     stop_after_first_iteration: AtomicBool,
     terminating: AtomicBool,
     wake: (Mutex<()>, Condvar),
     worker: Mutex<Option<thread::JoinHandle<()>>>,
+}
+
+struct LoopWindow {
+    started_at: Instant,
+    admitted_rounds: u32,
+    closed: bool,
 }
 
 struct InvocationBarrier {

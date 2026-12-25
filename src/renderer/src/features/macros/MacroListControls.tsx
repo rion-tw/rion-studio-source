@@ -1,6 +1,6 @@
 import { allowsMacroSource } from "../../../../shared/macroExecution";
 // Focused implementation extracted from MacrosRoute.tsx.
-import { ArrowDown, ArrowUp, CircleAlert, Copy, Loader2, MoreHorizontal, Pause, Pencil, Play, ToggleLeft, ToggleRight, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, CircleAlert, Copy, Loader2, MoreHorizontal, Pause, Pencil, Play, Share2, ToggleLeft, ToggleRight, Trash2 } from "lucide-react";
 
 import type { JSX } from "react";
 
@@ -295,6 +295,7 @@ interface MacroActionMenuProps {
   onDelete: () => void;
   onEdit: () => void;
   onSetEnabled?: (enabled: boolean) => void;
+  onShare?: () => void;
   t: Translator;
 }
 
@@ -337,12 +338,16 @@ function createMacroActions({
   onDelete,
   onEdit,
   onSetEnabled,
+  onShare,
   t
 }: MacroActionMenuProps): MenuAction[] {
   const isMutationBusy = busyMacroIds.has(macro.id);
   return [
     { Icon: Pencil, id: "edit", isDisabled: isActive, label: t("macros.edit"), onSelect: onEdit },
     { Icon: Copy, id: "copy", isDisabled: isMutationBusy, label: t("macros.copy"), onSelect: onCopy },
+    ...(onShare
+      ? [{ Icon: Share2, id: "share" as const, isDisabled: false, label: t("macroShare.action"), onSelect: onShare }]
+      : []),
     ...(onSetEnabled
       ? [{
           Icon: macro.enabled ? ToggleLeft : ToggleRight,

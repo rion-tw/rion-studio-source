@@ -28,6 +28,60 @@
     }
 
     #[test]
+    fn macro_loop_limits_tags_and_pointer_steps_are_normalized_and_bounded() {
+        let create = |repeat: Value, step: Value, tags: Value| {
+            let mut macros = Vec::new();
+            let created = create_macro(
+                &mut macros,
+                macro_input(json!({
+                    "name":"Pointer","roleIds":["r1"],"tags":tags,
+                    "trigger":{"button":"back","ctrl":false,"alt":false,"shift":false,"meta":false},
+                    "repeat":repeat,"steps":[step]
+                })),
+            )?;
+            // The stored form must pass the same reader that loads the database.
+            crate::domain::validate_collection_record(
+                crate::domain::StateCollection::Macros,
+                &serde_json::to_value(&created).unwrap(),
+            )?;
+            CoreResult::Ok(created)
+        };
+        let delay = json!({"type":"delay","ms":1});
+        let once = json!({"type":"once"});
+        let created = create(
+            json!({"type":"loop","intervalMs":5,"maxIterations":3,"maxDurationMs":60_000}),
+            json!({"type":"drag","xPercent":10.0,"yPercent":10.0,"toX":60.123,"toY":20.0,"durationMs":300,"disabled":true}),
+            json!(["  Daily   Farm ", "daily farm", ""]),
+        )
+        .unwrap();
+        assert_eq!(created.tags, Some(vec!["Daily Farm".to_owned()]));
+        assert!(matches!(
+            created.repeat,
+            MacroRepeat::Loop { max_iterations: Some(3), max_duration_ms: Some(60_000), .. }
+        ));
+        assert!(created.steps[0].is_disabled());
+        assert!(matches!(
+            &created.steps[0],
+            MacroStepDefinition::Drag { to_x, duration_ms: 300, .. } if *to_x == 60.12
+        ));
+        let plain = create(once.clone(), json!({"type":"delay","ms":1,"disabled":false}), json!([])).unwrap();
+        assert_eq!(plain.tags, None);
+        assert!(!serde_json::to_string(&plain).unwrap().contains("disabled"));
+
+        for (repeat, step, tags) in [
+            (json!({"type":"loop","intervalMs":0,"maxIterations":0}), delay.clone(), json!([])),
+            (json!({"type":"loop","intervalMs":0,"maxDurationMs":999}), delay.clone(), json!([])),
+            (once.clone(), json!({"type":"scroll","xPercent":0.0,"yPercent":0.0,"deltaX":0,"deltaY":0}), json!([])),
+            (once.clone(), json!({"type":"scroll","xPercent":0.0,"yPercent":0.0,"deltaX":0,"deltaY":10_001}), json!([])),
+            (once.clone(), json!({"type":"drag","xPercent":0.0,"yPercent":0.0,"toX":101.0,"toY":0.0,"durationMs":300}), json!([])),
+            (once.clone(), json!({"type":"drag","xPercent":0.0,"yPercent":0.0,"toX":1.0,"toY":0.0,"durationMs":49}), json!([])),
+            (once.clone(), delay.clone(), json!(["This tag is far too long to keep"])),
+        ] {
+            assert!(create(repeat, step, tags).is_err());
+        }
+    }
+
+    #[test]
     fn macro_store_domain_contracts() {
         {
             let mut macros = Vec::new();
@@ -454,7 +508,7 @@
             .unwrap();
             assert!(matches!(
                 created.repeat,
-                MacroRepeat::Loop { interval_ms: 0 }
+                MacroRepeat::Loop { interval_ms: 0, max_iterations: None, max_duration_ms: None }
             ));
             assert!(matches!(
                 created.steps[0],
@@ -625,7 +679,7 @@
             .unwrap();
             assert!(matches!(
                 &macros.iter().find(|item| item.id == parent.id).unwrap().steps[0],
-                MacroStepDefinition::Macro { id, macro_id, .. }
+                MacroStepDefinition::Macro { disabled: None, id, macro_id, .. }
                     if id == "call-step" && macro_id == &target.id
             ));
         };
@@ -729,7 +783,7 @@
             .unwrap();
             assert!(matches!(
                 updated.repeat,
-                MacroRepeat::Loop { interval_ms: 500 }
+                MacroRepeat::Loop { interval_ms: 500 , max_iterations: None, max_duration_ms: None }
             ));
         };
 
@@ -931,6 +985,7 @@ fn source_execution_preserves_manual_scope_and_conflicts_with_all_roles() {
     assert!(matches!(&macros[0].shortcut_source_scope, MacroShortcutSourceScope::SelectedRoles { role_ids } if role_ids.is_empty()));
     let id = macros[0].id.clone();
     let toggled = update_macro(&mut macros, &id, MacroUpdateInputRecord {
+        tags: None,
         enabled: Some(false),
         ..Default::default()
     })
@@ -938,3 +993,57 @@ fn source_execution_preserves_manual_scope_and_conflicts_with_all_roles() {
     assert!(!toggled.enabled);
     assert!(matches!(&toggled.shortcut_source_scope, MacroShortcutSourceScope::SelectedRoles { role_ids } if role_ids.is_empty()));
 }
+
+    #[test]
+    fn a_macro_trial_uses_unsaved_steps_for_one_round_without_changing_stored_macros() {
+        let mut macros = Vec::new();
+        let stored = create_macro(
+            &mut macros,
+            macro_input(json!({
+                "name": "Buff", "enabled": false, "roleIds": ["role-1"],
+                "trigger": { "code": "F6", "ctrl": false, "alt": false, "shift": false, "meta": false },
+                "repeat": { "type": "loop", "intervalMs": 500 },
+                "steps": [{ "type": "delay", "ms": 10 }]
+            })),
+        )
+        .unwrap();
+        let unsaved = |ms: u32| {
+            macro_input(json!({
+                "name": "Buff", "roleIds": ["role-1"],
+                "repeat": { "type": "loop", "intervalMs": 500 },
+                "steps": [{ "type": "delay", "ms": ms }]
+            }))
+        };
+        let (records, id) =
+            macro_trial_records(macros.clone(), Some(&stored.id), unsaved(25)).unwrap();
+        assert_eq!(id, stored.id);
+        assert_eq!(records.len(), 1);
+        assert!(records[0].enabled);
+        assert!(matches!(records[0].repeat, MacroRepeat::Once));
+        assert!(records[0].trigger.is_none());
+        assert!(matches!(records[0].steps[0], MacroStepDefinition::Delay { ms: 25, .. }));
+        assert!(matches!(macros[0].steps[0], MacroStepDefinition::Delay { ms: 10, .. }));
+
+        let (records, id) = macro_trial_records(macros.clone(), None, unsaved(30)).unwrap();
+        assert_eq!(records.len(), 2);
+        assert_ne!(id, stored.id);
+        assert!(macro_trial_records(macros.clone(), Some("missing"), unsaved(30)).is_err());
+
+        // The editor's hold and shortcut are not part of a trial, saved or not.
+        let hold = macro_input(json!({
+            "name": "Hold", "roleIds": ["role-1"], "activationMode": "hold",
+            "shortcutSourceScope": { "type": "selected_roles", "roleIds": ["role-9"] },
+            "trigger": { "code": "F6", "ctrl": false, "alt": false, "shift": false, "meta": false },
+            "steps": [{ "type": "delay", "ms": 5 }]
+        }));
+        for macro_id in [None, Some(stored.id.as_str())] {
+            let (records, id) =
+                macro_trial_records(macros.clone(), macro_id, hold.clone()).unwrap();
+            let trial = records.iter().find(|record| record.id == id).unwrap();
+            assert_eq!(trial.activation_mode, Some(MacroActivationMode::Press));
+            assert!(matches!(
+                &trial.shortcut_source_scope,
+                MacroShortcutSourceScope::SelectedRoles { role_ids } if role_ids == &["role-9"]
+            ));
+        }
+    }

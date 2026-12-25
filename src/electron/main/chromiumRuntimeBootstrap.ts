@@ -1,6 +1,11 @@
 import { drainChromiumShutdownInput } from "./chromiumShutdownInputDrain";
 import type { RuntimeWindowProjectionProgress } from "./runtimeWindowProjectionFence";
 import type { ChromiumRuntimeBootstrapPresentationPort } from "./chromiumRolePagePresentation";
+import {
+  buildChromiumRuntimeRegistration,
+  ELECTRON_CHROMIUM_RUNTIME_CONTRACT_VERSION,
+  validateRegistrationReceipt
+} from "./chromiumRuntimeRegistration";
 import { ChromiumSessionRecoveryExecutor } from "./chromiumSessionRecoveryExecutor";
 import type {
   BrowserRuntimeRegistrationRecord,
@@ -130,7 +135,6 @@ import { ChromiumRoleReloadCoordinator } from
 import { executeControlledRuntimeTabReload } from
   "./controlledRuntimeTabReload";
 
-export const ELECTRON_CHROMIUM_RUNTIME_CONTRACT_VERSION = 48;
 const processCoreEffectReceiptLedger = createCoreEffectProcessReceiptLedger();
 
 export function withElectronChromiumRuntimeContract<Options extends object>(
@@ -141,68 +145,6 @@ export function withElectronChromiumRuntimeContract<Options extends object>(
     runtimeContractVersion: ELECTRON_CHROMIUM_RUNTIME_CONTRACT_VERSION
   });
 }
-
-const CAPABILITY_KEYS = [
-  "navigation",
-  "persistentSession",
-  "trustedInput",
-  "backgroundInput",
-  "frameEvaluation",
-  "popup",
-  "audioMute",
-  "customFonts",
-  "downloads",
-  "fileUpload",
-  "permissions",
-  "dialogs",
-  "certificateHandling"
-] as const satisfies ReadonlyArray<keyof EngineCapabilitySnapshotRecord>;
-
-/**
- * Exact capability evidence for this bootstrap slice.
- *
- * Navigation and persistent sessions have authoritative Electron events and
- * storage-flush coverage. Audio is Core-owned, owner-generation-fenced, applied
- * with exact Chromium readback, and compensates both native and logical state.
- * Custom fonts use a bounded Core payload plus exact role-generation/document
- * application receipts; the remote page receives data but no privileged API.
- */
-export const WINDOWS_CHROMIUM_BOOTSTRAP_CAPABILITIES = Object.freeze({
-  navigation: "supported",
-  persistentSession: "supported",
-  trustedInput: "supported",
-  backgroundInput: "supported",
-  frameEvaluation: "degraded",
-  popup: "supported",
-  audioMute: "supported",
-  customFonts: "supported",
-  downloads: "disabled",
-  fileUpload: "supported",
-  permissions: "degraded",
-  dialogs: "supported",
-  certificateHandling: "supported"
-} satisfies EngineCapabilitySnapshotRecord);
-
-export const MACOS_APPKIT_CHROMIUM_CAPABILITIES = Object.freeze({
-  navigation: "supported",
-  persistentSession: "supported",
-  trustedInput: "supported",
-  backgroundInput: "supported",
-  frameEvaluation: "degraded",
-  popup: "supported",
-  audioMute: "supported",
-  customFonts: "supported",
-  downloads: "disabled",
-  fileUpload: "supported",
-  permissions: "degraded",
-  dialogs: "supported",
-  certificateHandling: "supported"
-} satisfies EngineCapabilitySnapshotRecord);
-
-export const UNAVAILABLE_CHROMIUM_CAPABILITIES = Object.freeze(
-  Object.fromEntries(CAPABILITY_KEYS.map((key) => [key, "disabled"])) as
-    EngineCapabilitySnapshotRecord
-);
 
 type RuntimePlatform = "darwin" | "win32";
 type BootstrapState = "open" | "draining" | "closed";
@@ -385,136 +327,6 @@ function requireBootstrapNotCancelled(signal?: AbortSignal): void {
     "ELECTRON_CHROMIUM_BOOTSTRAP_CANCELLED",
     "Application shutdown cancelled Chromium startup after native work drained."
   );
-}
-
-function adapterVersion(electronVersion: string, chromiumVersion: string): string {
-  const version = `electron-${electronVersion}+chromium-${chromiumVersion}`;
-  if (
-    version.length > 64 ||
-    !/^[+._0-9A-Za-z-]+$/u.test(version)
-  ) {
-    throw bootstrapError(
-      "ELECTRON_CHROMIUM_ADAPTER_VERSION_INVALID",
-      "Electron reported an invalid Chromium runtime adapter version."
-    );
-  }
-  return version;
-}
-
-function copyCapabilities(
-  capabilities: EngineCapabilitySnapshotRecord
-): EngineCapabilitySnapshotRecord {
-  const statuses = new Set(["supported", "degraded", "unsupported", "disabled"]);
-  if (CAPABILITY_KEYS.some((key) => !statuses.has(capabilities[key]))) {
-    throw bootstrapError(
-      "ELECTRON_CHROMIUM_CAPABILITIES_INVALID",
-      "The Chromium runtime adapter reported an invalid capability status."
-    );
-  }
-  return Object.fromEntries(
-    CAPABILITY_KEYS.map((key) => [key, capabilities[key]])
-  ) as EngineCapabilitySnapshotRecord;
-}
-
-function capabilityAvailable(status: string): boolean {
-  return status === "supported" || status === "degraded";
-}
-
-function baselineAvailable(capabilities: EngineCapabilitySnapshotRecord): boolean {
-  return capabilityAvailable(capabilities.navigation) &&
-    capabilityAvailable(capabilities.persistentSession) &&
-    capabilityAvailable(capabilities.audioMute);
-}
-
-export function buildChromiumRuntimeRegistration(
-  input: Pick<
-    ChromiumRuntimeBootstrapInput,
-    "appKit" | "chromiumVersion" | "electronVersion" | "platform"
-  >
-): BrowserRuntimeRegistrationRecord {
-  const shellAdapterVersion = adapterVersion(
-    input.electronVersion,
-    input.chromiumVersion
-  );
-  if (input.platform === "win32") {
-    const capabilities = copyCapabilities(WINDOWS_CHROMIUM_BOOTSTRAP_CAPABILITIES);
-    const available = baselineAvailable(capabilities);
-    return {
-      contractVersion: ELECTRON_CHROMIUM_RUNTIME_CONTRACT_VERSION,
-      platform: "windows",
-      engine: "chromium",
-      adapterVersion: shellAdapterVersion,
-      available,
-      capabilities,
-      ...(available ? {} : { failureReason: "runtime-creation-failed" })
-    };
-  }
-
-  if (!input.appKit) {
-    return {
-      contractVersion: ELECTRON_CHROMIUM_RUNTIME_CONTRACT_VERSION,
-      platform: "macos",
-      engine: "chromium",
-      adapterVersion: shellAdapterVersion,
-      available: false,
-      capabilities: copyCapabilities(UNAVAILABLE_CHROMIUM_CAPABILITIES),
-      failureReason: "runtime-creation-failed"
-    };
-  }
-
-  // macOS evidence is platform-specific and complete. Never infer a native
-  // AppKit/Chromium capability from the Windows Electron host implementation.
-  const capabilities = copyCapabilities(input.appKit.capabilities);
-  const trustedInputAvailable = capabilities.trustedInput === "supported";
-  const available = baselineAvailable(capabilities) && trustedInputAvailable;
-  const nativeAdapterVersion = input.appKit.adapterVersion;
-  if (
-    nativeAdapterVersion.length === 0 ||
-    nativeAdapterVersion.length > 64 ||
-    nativeAdapterVersion.trim() !== nativeAdapterVersion ||
-    [...nativeAdapterVersion].some((character) => character.codePointAt(0)! <= 0x1f)
-  ) {
-    throw bootstrapError(
-      "ELECTRON_MACOS_APPKIT_ADAPTER_VERSION_INVALID",
-      "The AppKit runtime adapter reported an invalid version."
-    );
-  }
-  return {
-    contractVersion: ELECTRON_CHROMIUM_RUNTIME_CONTRACT_VERSION,
-    platform: "macos",
-    engine: "chromium",
-    adapterVersion: nativeAdapterVersion,
-    available,
-    capabilities,
-    ...(available
-      ? {}
-      : {
-          failureReason: trustedInputAvailable
-            ? "runtime-creation-failed" as const
-            : "trusted-input-unavailable" as const
-        })
-  };
-}
-
-function validateRegistrationReceipt(
-  expected: BrowserRuntimeRegistrationRecord,
-  received: BrowserRuntimeRegistrationRecord
-): void {
-  const identityMatches = received.contractVersion === expected.contractVersion &&
-    received.platform === expected.platform &&
-    received.engine === expected.engine &&
-    received.adapterVersion === expected.adapterVersion &&
-    received.available === expected.available &&
-    received.failureReason === expected.failureReason;
-  const capabilitiesMatch = CAPABILITY_KEYS.every(
-    (key) => received.capabilities[key] === expected.capabilities[key]
-  );
-  if (!identityMatches || !capabilitiesMatch) {
-    throw bootstrapError(
-      "ELECTRON_CHROMIUM_REGISTRATION_MISMATCH",
-      "Core did not retain the exact Chromium runtime registration."
-    );
-  }
 }
 
 /** Owns v23 effect intake, native Chromium resources, and ordered Core shutdown. */
@@ -790,7 +602,10 @@ export class ChromiumRuntimeBootstrap {
           views: input.views,
           nativeAttachments: globalNativeAttachments,
           shell: input.webChromeShell,
-          onError: input.onWorkspaceWebError ?? input.onError
+          platform: input.platform,
+          onError: input.onWorkspaceWebError ?? input.onError,
+          toggleCell: (surfaceId) =>
+            input.core.invoke({ type: "browserWorkspaceWebCellToggle", surfaceId })
         })
       : contentWebSurfaces;
     let trustedInput: ChromiumRuntimeTrustedInputPort | null = null;
@@ -1199,8 +1014,9 @@ export class ChromiumRuntimeBootstrap {
       }
       const createdFontsCoordinator = new ChromiumRoleFontsCoordinator({
         core: {
-          browserFontRuntimePayload: () => input.core.invoke({
-            type: "browserFontRuntimePayload"
+          browserFontRuntimePayload: (roleId) => input.core.invoke({
+            type: "browserFontRuntimePayload",
+            roleId
           })
         },
         surfaces
@@ -1249,6 +1065,8 @@ export class ChromiumRuntimeBootstrap {
           activate: (identity) => createdExecutor.overlayActivate(identity),
           coordinateContext: (identity) =>
             createdExecutor.overlayCoordinateContext(identity),
+          captureScreenshot: input.presentation?.captureScreenshot,
+          openExtensionMenu: input.presentation?.openExtensionMenu,
           observeGameInputContext: (identity, payload) =>
             automaticInputContext.observe(identity, payload),
           macroKeyObserved: (identity, payload) =>
@@ -1392,6 +1210,11 @@ export class ChromiumRuntimeBootstrap {
     const snapshot = this.#executor.snapshot();
     this.#diagnosticSnapshot = { capturedAt: new Date().toISOString(), snapshot };
     return snapshot;
+  }
+
+  /** For observers of Core events, which still arrive while a quit drains the runtime. */
+  openSnapshot(): ChromiumRuntimeExecutorSnapshot | null {
+    return this.#state === "open" ? this.snapshot() : null;
   }
 
   readDiagnosticSnapshot() {

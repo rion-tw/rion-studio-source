@@ -583,7 +583,8 @@ function parseStatusEnvelope(value: string): UpdateStatusEnvelope {
     typeof status.isPackaged !== "boolean" ||
     typeof status.autoUpdateEnabled !== "boolean" ||
     typeof status.state !== "string" ||
-    !UPDATE_STATES.has(status.state)
+    !UPDATE_STATES.has(status.state) ||
+    (status.releaseNotes !== undefined && typeof status.releaseNotes !== "string")
   ) {
     throw invalidPayload("ELECTRON_UPDATE_STATUS_INVALID");
   }

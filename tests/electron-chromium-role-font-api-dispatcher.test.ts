@@ -62,6 +62,23 @@ describe("Chromium role browser-font API dispatcher", () => {
     );
   });
 
+  it("refreshes fonts only for a role save that changes the page settings", async () => {
+    const saved = { id: "role-1" };
+    const refreshRoleFonts = vi.fn(async () => { throw new Error("font refresh rejected"); });
+    const reportImportRefreshFailure = vi.fn();
+    const subject = createChromiumRoleFontApiDispatcher(
+      { invoke: vi.fn(async () => saved) } as never,
+      { refreshRoleFonts, reportImportRefreshFailure }
+    );
+    await subject.invoke(IDENTITY, "updateRole", ["role-1", { name: "Main" }]);
+    expect(refreshRoleFonts).not.toHaveBeenCalled();
+    await expect(subject.invoke(IDENTITY, "updateRole", [
+      "role-1", { pageSettings: { originalFonts: true } }
+    ])).resolves.toBe(saved);
+    expect(refreshRoleFonts).toHaveBeenCalledExactlyOnceWith([]);
+    expect(reportImportRefreshFailure).toHaveBeenCalledOnce();
+  });
+
   it("does not refresh fonts for an import without preferences", async () => {
     const refreshRoleFonts = vi.fn(async () => undefined);
     const subject = createChromiumRoleFontApiDispatcher(

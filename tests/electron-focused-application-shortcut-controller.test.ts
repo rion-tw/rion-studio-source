@@ -245,6 +245,38 @@ describe("focused native application shortcut controller", () => {
       .rejects.toMatchObject({ code: "ELECTRON_APPLICATION_SHORTCUT_TARGET_STALE" });
   });
 
+  describe("the game tab a shortcut acts on", () => {
+    it.each(emptyWindowRoutes)("is the $platform focused host's active tab through $route", ({ platform, omittedWindow }) => {
+      const state = harness(platform);
+      expect(state.controller.runtimeTarget(omittedWindow ? undefined : state.runtimeWindow))
+        .toMatchObject({ activeTabId: "tab-a", windowId: "window-a", windowGeneration: 3 });
+    });
+
+    it.each(emptyWindowRoutes)("does not exist in an empty $platform game window through $route", ({ platform, omittedWindow }) => {
+      const state = harness(platform, emptyRuntimeSnapshot(platform));
+      expect(state.controller.runtimeTarget(omittedWindow ? undefined : state.runtimeWindow)).toBeNull();
+    });
+
+    it.each(["darwin", "win32"] as const)("does not exist on %s in a window that is no game window", platform => {
+      const state = harness(platform);
+      // An extension page can hold the focus while a game window keeps its tab.
+      expect(state.controller.runtimeTarget(windowPort(999))).toBeNull();
+      expect(state.controller.runtimeTarget(state.mainWindow)).toBeNull();
+      state.runtimeWindow.destroyed = true;
+      expect(state.controller.runtimeTarget(state.runtimeWindow)).toBeNull();
+    });
+
+    it.each(emptyWindowRoutes)("still fails closed for a mismatched $platform host with tabs through $route", ({ platform, omittedWindow }) => {
+      const original = runtimeSnapshot(platform);
+      for (const mismatch of [{ activeTabId: "orphan" }, { activeTabId: "" }, { windowGeneration: 0 }]) {
+        const state = harness(platform, { ...original, windows: [{ ...original.windows[0]!, ...mismatch }] });
+        expect(() => state.controller.runtimeTarget(omittedWindow ? undefined : state.runtimeWindow)).toThrow(
+          expect.objectContaining({ code: "ELECTRON_APPLICATION_SHORTCUT_TARGET_STALE" })
+        );
+      }
+    });
+  });
+
   it("rejects non-applied Core runtime receipts", async () => {
     const state = harness("win32");
     state.toggleRuntimeWindowFullscreen.mockResolvedValueOnce({

@@ -101,6 +101,7 @@ impl AppCore {
         self.browser_action_effects.shutdown();
         self.operation_actor.shutdown();
         self.overlay_refresh.shutdown();
+        self.play_companion.shutdown();
         self.embedded_input
             .lock()
             .map_err(|_| CoreError::Internal("embedded input lock poisoned".to_owned()))?
@@ -140,6 +141,7 @@ impl AppCore {
             })?;
             runtime.scheduler.shutdown();
             runtime.logs.shutdown()?;
+            erase_deleted_role_data(&runtime.state, &self.user_data_dir);
             runtime.state.shutdown()?;
         }
         let released_runtime = runtime.take().ok_or_else(|| CoreError::Domain {
@@ -746,21 +748,39 @@ fn classify_runtime_bulk_error(id: String, error: &CoreError) -> Value {
     json!({ "id": id, "reason": reason, "relatedNames": [] })
 }
 
-fn rollback_role_delete_journals(core: &AppCore, journals: &[(String, String, bool)]) {
-    for (role_id, operation_id, deferred_cleanup) in journals.iter().rev() {
-        if *deferred_cleanup
-            || crate::role_browser_data::restore_quarantine(
-                &core.user_data_dir,
-                role_id,
-                operation_id,
-            )
-            .is_ok()
-        {
-            let _ = core.with_runtime(|runtime| {
-                runtime.state.delete_operation_journal(operation_id.clone())
-            });
+fn delete_role_delete_journals<'a>(
+    core: &AppCore,
+    operation_ids: impl IntoIterator<Item = &'a String>,
+) {
+    for operation_id in operation_ids {
+        let _ = core
+            .with_runtime(|runtime| runtime.state.delete_operation_journal(operation_id.clone()));
+    }
+}
+
+/// Core stop ends every chance to undo. A locked or interrupted erasure keeps
+/// its committed journal, which finishes it at the next start.
+fn erase_deleted_role_data(state: &StateDatabaseWorker, user_data_dir: &std::path::Path) {
+    let journals = state.operation_journals().unwrap_or_default();
+    for journal in journals {
+        if journal.kind != crate::database::ROLE_DELETE_JOURNAL_KIND || journal.phase != "committed" {
+            continue;
+        }
+        let role_id = journal.payload.get("roleId").and_then(Value::as_str);
+        if role_id.is_some_and(|id| erase_role_data(user_data_dir, id, &journal.id)) {
+            let _ = state.delete_operation_journal(journal.id);
         }
     }
+}
+
+fn erase_role_data(user_data_dir: &std::path::Path, role_id: &str, operation_id: &str) -> bool {
+    use crate::role_browser_data::{
+        DeleteQuarantineOutcome, discard_quarantine, quarantine_for_delete,
+    };
+    matches!(
+        quarantine_for_delete(user_data_dir, role_id, operation_id),
+        Ok(DeleteQuarantineOutcome::Quarantined(_))
+    ) && discard_quarantine(user_data_dir, operation_id).is_ok()
 }
 
 fn rollback_role_browser_data_clear(

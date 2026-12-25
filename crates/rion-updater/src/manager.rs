@@ -300,6 +300,7 @@ impl ChromiumUpdateManager {
         if let Some(pending) = &pending {
             status.state = "downloaded".to_owned();
             status.available_version = Some(pending.candidate.version.to_string());
+            status.release_notes.clone_from(&pending.candidate.notes);
             status.download_progress = Some(100);
             status.checked_at = Some(chrono::Utc::now().to_rfc3339());
         } else if status.can_retry_install == Some(true) {

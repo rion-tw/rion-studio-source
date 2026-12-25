@@ -55,6 +55,8 @@ export function toRoleCreateInput(input: CreateRoleInput): RoleCreateInputRecord
     name: input.name,
     ...(input.launchUrl === undefined ? {} : { launchUrl: input.launchUrl }),
     ...(input.notes === undefined ? {} : { notes: input.notes }),
+    ...(input.tags === undefined ? {} : { tags: [...input.tags] }),
+    ...(input.pageSettings === undefined ? {} : { pageSettings: input.pageSettings }),
     ...(typeof input.coverImageDataUrl === "string"
       ? { coverImageDataUrl: input.coverImageDataUrl }
       : {}),
@@ -70,6 +72,8 @@ export function toRoleUpdateInput(input: UpdateRoleInput): RoleUpdateInputRecord
     ...(input.name === undefined ? {} : { name: input.name }),
     ...(input.launchUrl === undefined ? {} : { launchUrl: input.launchUrl }),
     ...(input.notes === undefined ? {} : { notes: input.notes }),
+    ...(input.tags === undefined ? {} : { tags: [...input.tags] }),
+    ...(input.pageSettings === undefined ? {} : { pageSettings: input.pageSettings }),
     ...(typeof input.coverImageDataUrl === "string"
       ? { coverImageDataUrl: input.coverImageDataUrl }
       : {}),
@@ -103,6 +107,7 @@ export function toWorkspaceUpdateInput(
 
 export function toMacroCreateInput(input: CreateMacroInput): MacroCreateInputRecord {
   return {
+    ...(input.tags === undefined ? {} : { tags: [...input.tags] }),
     ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
     ...(input.activationMode === undefined ? {} : { activationMode: input.activationMode }),
     ...(input.executionMode === undefined ? {} : { executionMode: input.executionMode }),
@@ -119,6 +124,7 @@ export function toMacroCreateInput(input: CreateMacroInput): MacroCreateInputRec
 
 export function toMacroUpdateInput(input: UpdateMacroInput): MacroUpdateInputRecord {
   return {
+    ...(input.tags === undefined ? {} : { tags: [...input.tags] }),
     ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
     ...(input.activationMode === undefined ? {} : { activationMode: input.activationMode }),
     ...(input.executionMode === undefined ? {} : { executionMode: input.executionMode }),

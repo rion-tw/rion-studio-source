@@ -34,6 +34,7 @@ export const RION_API_INVOKE_METHODS = {
   sessionMigrationRecovery: true,
   extensions: true,
   extensionStore: true,
+  openExtensionPage: true,
   notifyRendererReady: true,
   getAppSnapshot: true,
   getCurrentWindowState: true,
@@ -90,6 +91,7 @@ export const RION_API_INVOKE_METHODS = {
   getRolePaths: true,
   launchRole: true,
   stopRole: true,
+  restartRole: true,
   listRoleStatuses: true,
   listLaunchWorkspaces: true,
   createLaunchWorkspace: true,
@@ -107,6 +109,9 @@ export const RION_API_INVOKE_METHODS = {
   deleteMacros: true,
   startMacro: true,
   stopMacro: true,
+  stopAllMacros: true,
+  tryMacro: true,
+  listMacroRuns: true,
   listMacroStatuses: true,
   getMacroSettings: true,
   updateMacroSettings: true,
@@ -114,6 +119,10 @@ export const RION_API_INVOKE_METHODS = {
   previewPortableImport: true,
   applyPortableImport: true,
   discardPortableImport: true,
+  listDataBackups: true,
+  createDataBackup: true,
+  previewDataBackup: true,
+  restoreDataBackup: true,
   previewChromeProfileImport: true,
   requestChromeQuitForImport: true,
   applyChromeProfileImport: true,
@@ -148,7 +157,15 @@ export const RION_API_INVOKE_METHODS = {
   checkForUpdatesIfDue: true,
   setAutoUpdateEnabled: true,
   openUpdateDownload: true,
-  installDownloadedUpdate: true
+  installDownloadedUpdate: true,
+  getDesktopCompanionStatus: true,
+  updateDesktopPreferences: true,
+  setOpenAtLogin: true,
+  sendTestNotification: true,
+  openScreenshotFolder: true,
+  getResourceUsage: true,
+  getPlayTimeSummary: true,
+  undoDeletion: true
 } as const satisfies Record<RionApiInvokeMethod, true>;
 
 export const RION_API_NOTIFY_METHODS = {

@@ -133,6 +133,9 @@ pub struct UpdateStatusRecord {
     pub state: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub available_version: Option<String>,
+    /// Plain text from the verified manifest of the downloaded version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_notes: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub download_progress: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -166,6 +169,7 @@ impl UpdateStatusRecord {
             auto_update_enabled,
             state: if is_packaged { "idle" } else { "unsupported" }.to_owned(),
             available_version: None,
+            release_notes: None,
             download_progress: None,
             download_url: None,
             release_page_url: None,

@@ -4,6 +4,7 @@ import { useLocation, useNavigate, useParams } from "react-router";
 
 import { EditorNotFound, EditorPage } from "../../components/EditorPage";
 import { Button } from "../../components/ui/button";
+import { TagField } from "../../components/TagField";
 import { Input } from "../../components/ui/input";
 import { FieldHeader, FormField, FormGrid, Surface } from "../../components/ui/patterns";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../components/ui/select";
@@ -17,6 +18,11 @@ import type { Game, Role } from "../../../../shared/types";
 import { type ImagePick, useImagePick } from "../games/imagePick";
 import { createRoleCardStyle } from "./roleCardStyle";
 import { createCoverImageDataUrl } from "./roleCover";
+import { RolePageSettingsFields } from "./RolePageSettingsFields";
+import { Textarea } from "../../components/ui/textarea";
+import { collectTags } from "../../../../shared/tags";
+
+const MAX_ROLE_NOTES_LENGTH = 20_000;
 
 interface RoleEditorRouteProps {
   games: Game[];
@@ -34,6 +40,7 @@ interface RoleFormProps {
   games: Game[];
   isGameLocked: boolean;
   isSaving: boolean;
+  roles: Role[];
   selectedRole?: Role;
   t: Translator;
   onChange: (form: RoleFormState | ((current: RoleFormState) => RoleFormState)) => void;
@@ -73,6 +80,7 @@ function RoleEditor({
   isGameLocked,
   isRemoved,
   isSaving,
+  roles,
   selectedRole,
   t,
   onError,
@@ -150,6 +158,7 @@ function RoleEditor({
         games={games}
         isGameLocked={isGameLocked}
         isSaving={isSaving}
+        roles={roles}
         selectedRole={selectedRole}
         t={t}
         onChange={setForm}
@@ -166,6 +175,7 @@ function RoleForm({
   games,
   isGameLocked,
   isSaving,
+  roles,
   selectedRole,
   t,
   onChange,
@@ -255,6 +265,36 @@ function RoleForm({
                 </FormField>
               </FormGrid>
             </Surface>
+
+            <Surface className="grid gap-4 p-4" padding="none" variant="inset">
+              <TagField
+                description={t("roleForm.tagsDescription")}
+                disabled={isSaving}
+                id="role-tags"
+                suggestions={collectTags(roles)}
+                t={t}
+                tags={form.tags ?? []}
+                onChange={(tags) => onChange((current) => ({ ...current, tags }))}
+              />
+              <FormField htmlFor="role-notes" label={t("role.notes")} description={t("roleForm.notesDescription")}>
+                <Textarea
+                  disabled={isSaving}
+                  id="role-notes"
+                  maxLength={MAX_ROLE_NOTES_LENGTH}
+                  placeholder={t("roleForm.notesPlaceholder")}
+                  rows={5}
+                  value={form.notes}
+                  onChange={(event) => onChange((current) => ({ ...current, notes: event.target.value }))}
+                />
+              </FormField>
+            </Surface>
+
+            <RolePageSettingsFields
+              disabled={isSaving}
+              settings={form.pageSettings ?? { originalFonts: false }}
+              t={t}
+              onChange={(pageSettings) => onChange((current) => ({ ...current, pageSettings }))}
+            />
 
             {selectedRole ? (
               <Surface className="grid gap-3 p-4" padding="none" variant="inset">

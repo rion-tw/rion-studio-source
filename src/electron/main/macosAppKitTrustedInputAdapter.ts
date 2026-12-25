@@ -1,5 +1,6 @@
 import { ChromiumCompatibleInput, type ChromiumCompatibleInputPort } from "./chromiumCompatibleInput";
 import { observeChromiumGameDelivery } from "./chromiumGameDeliveryEvidence";
+import { isPointerBrowserAction } from "./chromiumPointerBrowserAction";
 import { ChromiumTrustedInputDocumentEvidence } from "./chromiumTrustedInputDocumentEvidence";
 import { normalizeRionBridgeError } from "../ipc/errors";
 import { createTrustedInputArmEnvelope } from "./chromiumTrustedInputArmEnvelope";
@@ -570,6 +571,14 @@ function prepareDispatch(
       "Input neutralization requires one exact coordinator-owned release effect."
     );
   }
+  if (action.type !== "click") {
+    // Scroll and drag steps exist only on the Canvas compatibility route, which
+    // every production Macro uses; the trusted route never emulates them.
+    fail(
+      "SYSTEM_TRUSTED_INPUT_ACTION_UNSUPPORTED",
+      "This pointer action is only available through compatible game input."
+    );
+  }
   const point = clicks.resolve(request, frame);
   if (
     !Number.isSafeInteger(point.clientX) || point.clientX < 0 ||
@@ -742,7 +751,7 @@ implements ChromiumNativeTrustedInputPort {
         const originalHost = host;
         return this.#compatible.dispatch(request, frame,
           nativeProbe.physicalModifierCodes,
-          request.action.type === "click" ? this.#clicks.resolve(request, frame) : null, stage => {
+          isPointerBrowserAction(request.action) ? this.#clicks.resolve(request, frame) : null, stage => {
             const currentHost = this.#hosts.resolve(request.roleId, request.surfaceGeneration);
             if (this.#disposed || !currentHost || !sameHost(currentHost, originalHost) ||
                 !sameFrame(this.#surfaces.currentTrustedInputFrame(request.roleId, request.surfaceGeneration), frame))

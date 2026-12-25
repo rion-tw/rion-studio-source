@@ -14,6 +14,7 @@ include!("state/section_03_workspace_web_navigation_migration.rs");
 include!("state/section_03_read_overlay_configuration.rs");
 include!("state/section_04_entity_image.rs");
 include!("state/section_04_quick_access.rs");
+include!("state/section_05_deletion_undo.rs");
 
 #[cfg(test)]
 mod tests;

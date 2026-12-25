@@ -101,6 +101,17 @@
       "reason": "query-session-end is prevented before the drain starts, and Windows grants only a limited grace period after WM_QUERYENDSESSION. An EventBound drain that never settles would block the user's shutdown, restart, or sign-out with no interactive escape, and a never-settling promise never reaches the lifecycle's fatal routing.",
       "terminalOutcome": "Expiry reports ELECTRON_WINDOWS_SESSION_END_DEADLINE and enters the shared fatal owner, which terminates the process nonzero and leaves the unclean-exit marker. Elapsed time is never success and never persists a clean boundary.",
       "cleanup": "Both drain terminals clear the one-shot timer, dispose clears it, and the timer is unref'd so it cannot itself hold the process open."
+    },
+    {
+      "id": "resource-usage-sampling",
+      "paths": [
+        "src/renderer/src/features/dashboard/ResourceUsageDialog.tsx"
+      ],
+      "mechanism": "One-shot two-second timer chained after each completed process-metrics read while the usage dialog is open.",
+      "authoritativeEvent": "None exists: Chromium and the operating system publish process CPU and memory only as point-in-time reads.",
+      "reason": "CPU usage is defined between two reads, so a live usage view needs repeated samples. Nothing else reads the values or acts on them.",
+      "terminalOutcome": "Closing the dialog ends sampling. A failed read is reported and ends the chain; elapsed time never decides any state.",
+      "cleanup": "Effect cleanup clears the pending timer and ignores a late sample."
     }
   ]
 }

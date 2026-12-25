@@ -422,3 +422,77 @@ use super::*;
         assert_eq!(output.roles[1].rect.x, 0.55);
         assert!((output.roles[1].rect.width - 0.45).abs() < DIVIDER_EPSILON);
     }
+
+    fn rect([x, y, width, height]: [f64; 4]) -> LayoutRect {
+        LayoutRect { x, y, width, height }
+    }
+
+    fn assert_near(actual: &[LayoutRect], expected: &[[f64; 4]]) {
+        assert_eq!(actual.len(), expected.len());
+        for (rect, expected) in actual.iter().zip(expected) {
+            let actual = [rect.x, rect.y, rect.width, rect.height];
+            assert!(
+                actual.iter().zip(expected).all(|(left, right)| (left - right).abs() < 1e-9),
+                "{actual:?} != {expected:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_enlarged_cell_shrinks_the_others_to_the_smallest_divider_size() {
+        let halves = [rect([0.0, 0.0, 0.5, 1.0]), rect([0.5, 0.0, 0.5, 1.0])];
+        assert_near(
+            &enlarge_cell(&halves, 1).unwrap(),
+            &[[0.0, 0.0, 0.12, 1.0], [0.12, 0.0, 0.88, 1.0]],
+        );
+
+        // One large cell beside a stack: the stacked cell grows on both axes.
+        let main_and_stack = [
+            rect([0.0, 0.0, 0.5, 1.0]),
+            rect([0.5, 0.0, 0.5, 0.5]),
+            rect([0.5, 0.5, 0.5, 0.5]),
+        ];
+        assert_near(
+            &enlarge_cell(&main_and_stack, 2).unwrap(),
+            &[
+                [0.0, 0.0, 0.12, 1.0],
+                [0.12, 0.0, 0.88, 0.12],
+                [0.12, 0.12, 0.88, 0.88],
+            ],
+        );
+        assert_near(
+            &enlarge_cell(&main_and_stack, 0).unwrap(),
+            &[
+                [0.0, 0.0, 0.88, 1.0],
+                [0.88, 0.0, 0.12, 0.5],
+                [0.88, 0.5, 0.12, 0.5],
+            ],
+        );
+    }
+
+    #[test]
+    fn an_enlarged_cell_keeps_every_grid_line_aligned() {
+        let grid = (0..9)
+            .map(|index| {
+                let (column, row) = (f64::from(index % 3), f64::from(index / 3));
+                rect([column / 3.0, row / 3.0, 1.0 / 3.0, 1.0 / 3.0])
+            })
+            .collect::<Vec<_>>();
+        let enlarged = enlarge_cell(&grid, 4).unwrap();
+        assert_near(&enlarged[4..5], &[[0.12, 0.12, 0.76, 0.76]]);
+        assert_near(&enlarged[8..], &[[0.88, 0.88, 0.12, 0.12]]);
+        let area = enlarged.iter().map(|cell| cell.width * cell.height).sum::<f64>();
+        assert!((area - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_cell_that_already_fills_its_layout_is_not_enlarged() {
+        assert!(enlarge_cell(&[rect([0.0, 0.0, 1.0, 1.0])], 0).is_none());
+        assert!(enlarge_cell(&[rect([0.0, 0.0, 1.0, 1.0])], 1).is_none());
+        let narrow = [rect([0.0, 0.0, 0.12, 1.0]), rect([0.12, 0.0, 0.88, 1.0])];
+        assert!(enlarge_cell(&narrow, 1).is_none());
+        assert!(
+            enlarge_cell(&[rect([0.0, 0.0, f64::NAN, 1.0]), rect([0.5, 0.0, 0.5, 1.0])], 1)
+                .is_none()
+        );
+    }

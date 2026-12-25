@@ -261,6 +261,11 @@ async function invokeCoreBackedMethod<Method extends RionApiDispatchMethod>(
       await core.invoke({ type: "browserRoleStop", roleId });
       return undefined;
     }
+    case "restartRole": {
+      const [roleId] = typedArgs<"restartRole">(args);
+      await core.invoke({ type: "browserRoleRestart", roleId });
+      return undefined;
+    }
     case "listRoleStatuses":
       return core.invoke({ type: "browserStatuses" });
     case "listLaunchWorkspaces":
@@ -326,6 +331,22 @@ async function invokeCoreBackedMethod<Method extends RionApiDispatchMethod>(
       await core.invoke({ type: "macroStop", macroId });
       return undefined;
     }
+    case "tryMacro": {
+      const [input] = typedArgs<"tryMacro">(args);
+      return core.invoke({
+        type: "macroTrialStart",
+        request: {
+          ...(input.macroId === undefined ? {} : { macroId: input.macroId }),
+          ...(input.sourceRoleId === undefined ? {} : { sourceRoleId: input.sourceRoleId }),
+          input: toMacroCreateInput(input.input)
+        }
+      });
+    }
+    case "listMacroRuns":
+      return core.invoke({ type: "macroRuns" });
+    case "stopAllMacros":
+      await core.invoke({ type: "macroStopAll" });
+      return undefined;
     case "listMacroStatuses":
       return core.invoke({ type: "macroStatuses" });
     case "getMacroSettings":
@@ -343,6 +364,23 @@ async function invokeCoreBackedMethod<Method extends RionApiDispatchMethod>(
       const [input] = typedArgs<"applyPortableImport">(args);
       return core.invoke({
         type: "portableApply",
+        importId: input.importId,
+        selection: input.selection,
+        resolutions: input.resolutions ?? []
+      });
+    }
+    case "listDataBackups":
+      return core.invoke({ type: "dataBackupsList" });
+    case "createDataBackup":
+      return core.invoke({ type: "dataBackupCreate" });
+    case "previewDataBackup": {
+      const [id] = typedArgs<"previewDataBackup">(args);
+      return core.invoke({ type: "dataBackupPreview", id });
+    }
+    case "restoreDataBackup": {
+      const [input] = typedArgs<"restoreDataBackup">(args);
+      return core.invoke({
+        type: "dataBackupRestore",
         importId: input.importId,
         selection: input.selection,
         resolutions: input.resolutions ?? []

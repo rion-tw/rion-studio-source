@@ -239,6 +239,8 @@ export class FakeWindow {
     this.listeners.get(event)?.delete(listener);
   }
 
+  alwaysOnTop = false;
+  setAlwaysOnTop(value: boolean): void { this.alwaysOnTop = value; }
   setFullScreen(fullscreen: boolean): void {
     this.fullscreenValues.push(fullscreen);
     if (this.fullscreenEventsBeforeMode) {

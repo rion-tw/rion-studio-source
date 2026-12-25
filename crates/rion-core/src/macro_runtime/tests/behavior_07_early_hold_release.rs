@@ -12,6 +12,7 @@
             })
             .unwrap();
         let mut start = request(vec![MacroStepDefinition::Key {
+            disabled: None,
             id: "key".to_owned(),
             code: "Digit1".to_owned(),
             modifiers: None,
@@ -20,7 +21,7 @@
             duration_ms: None,
         }]);
         start.macros[0].activation_mode = Some(MacroActivationMode::Hold);
-        start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 0 };
+        start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 0, max_iterations: None, max_duration_ms: None };
         start.source_role_id = Some("r1".to_owned());
         assert!(runtime
             .hold_start(MacroHoldStartRequest {

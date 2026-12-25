@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { RoleSessionRecoveryRecord } from "../../../../shared/generated";
+import { getErrorCode } from "../../app/errorUtils";
 import { upgradeDataStatus } from "./upgradeResult";
 import { Button } from "../../components/ui/button";
 import { Surface } from "../../components/ui/patterns";
@@ -111,5 +112,5 @@ function blockerKey(code: string): TranslationKey {
   return "recovery.sourceGap";
 }
 function errorCode(reason: unknown): string {
-  return typeof reason === "object" && reason !== null && "code" in reason && typeof reason.code === "string" ? reason.code : "RECOVERY_CHECK_FAILED";
+  return getErrorCode(reason) ?? "RECOVERY_CHECK_FAILED";
 }

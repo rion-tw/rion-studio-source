@@ -40,6 +40,21 @@ describe("update settings", () => {
     expect((screen.getByRole("button", { name: "Restart and update" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it("shows the downloaded version's notes as plain text", () => {
+    renderSettings({
+      autoUpdateEnabled: true,
+      availableVersion: "2.0.0",
+      currentVersion: "1.0.0",
+      installMode: "automatic",
+      isPackaged: true,
+      releaseNotes: "New\n- <b>Drag</b> steps",
+      state: "downloaded"
+    });
+    const notes = screen.getByRole("region", { name: "What's new in 2.0.0" });
+    expect(notes.textContent).toBe("New\n- <b>Drag</b> steps");
+    expect(notes.querySelector("b")).toBeNull();
+  });
+
   it("allows a manual check while the updater is idle", () => {
     renderSettings({
       autoUpdateEnabled: true,
@@ -159,6 +174,7 @@ function renderSettings(updateStatus: AppUpdateStatus): void {
           resolvedTheme="light"
           runtimeWindowPreferences={{
             alwaysHideTabCloseButton: false,
+            alwaysOnTop: false,
             alwaysShowToolbarInFullScreen: false,
             restoreGameWindowsOnStartup: true
           }}

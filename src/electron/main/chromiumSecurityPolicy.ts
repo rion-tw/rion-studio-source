@@ -1,4 +1,4 @@
-import type { App, Session } from "electron";
+import type { App, DownloadItem, Session } from "electron";
 import { decideChromiumDrmPermission, type ChromiumDrmDecision } from "./chromiumDrmPermission";
 
 export type ChromiumSecuritySessionPort = Pick<
@@ -49,11 +49,14 @@ export interface ChromiumSessionSecurityPolicyOptions {
    */
   readonly allowMainFrameHtmlFullscreen?: boolean;
   readonly allowWebAppDrm?: boolean;
+  /** Returns true to let one exact download continue; every other one is blocked. */
+  readonly acceptDownload?: (item: DownloadItem) => boolean;
 }
 
 export type ChromiumCertificatePolicyAppPort = Pick<App, "on">;
 
 type SessionPolicy = Readonly<Required<ChromiumSessionSecurityPolicyOptions>>;
+const blockDownload = (): boolean => false;
 const securedSessions = new WeakMap<object, SessionPolicy>();
 const securedApplications = new WeakSet<object>();
 const sessionJournals = new WeakMap<object, {
@@ -202,14 +205,15 @@ export function installChromiumSessionSecurityPolicy(
   const policy: SessionPolicy = Object.freeze({
     allowMainFrameHtmlFullscreen: prior?.allowMainFrameHtmlFullscreen === true ||
       options.allowMainFrameHtmlFullscreen === true,
-    allowWebAppDrm: prior?.allowWebAppDrm === true || options.allowWebAppDrm === true
+    allowWebAppDrm: prior?.allowWebAppDrm === true || options.allowWebAppDrm === true,
+    acceptDownload: options.acceptDownload ?? prior?.acceptDownload ?? blockDownload
   });
   if (prior) {
     if (prior.allowMainFrameHtmlFullscreen !== policy.allowMainFrameHtmlFullscreen ||
         prior.allowWebAppDrm !== policy.allowWebAppDrm) {
       installPermissionPolicy(session, policy);
-      securedSessions.set(session, policy);
     }
+    securedSessions.set(session, policy);
     return;
   }
   sessionJournals.set(session, {
@@ -224,7 +228,7 @@ export function installChromiumSessionSecurityPolicy(
     callback({ confirmed: false });
   });
   session.on("will-download", (event, item, contents) => {
-    event.preventDefault();
+    if (!securedSessions.get(session)?.acceptDownload(item)) event.preventDefault();
     recordSessionObservation(session, {
       defaultPrevented: event.defaultPrevented,
       kind: "will-download",

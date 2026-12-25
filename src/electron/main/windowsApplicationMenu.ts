@@ -3,6 +3,8 @@ import {
   type ElectronApplicationMenuPort,
   type ElectronApplicationMenuShortcut
 } from "./electronApplicationMenuCommands";
+import type { BaseWindow } from "electron";
+import { createRuntimeTabPositionMenu } from "./runtimeTabIndexShortcut";
 
 export type WindowsApplicationMenuPort = ElectronApplicationMenuPort;
 export type WindowsApplicationMenuShortcut = ElectronApplicationMenuShortcut;
@@ -15,10 +17,12 @@ export type WindowsApplicationMenuShortcut = ElectronApplicationMenuShortcut;
 export function installWindowsApplicationMenu(
   menu: WindowsApplicationMenuPort,
   executeShortcut: WindowsApplicationMenuShortcut,
-  activateAdjacent: (direction: "next" | "previous", focusedWindow?: import("electron").BaseWindow) => void
+  activateAdjacent: (direction: "next" | "previous", focusedWindow?: BaseWindow) => void,
+  activateTabAt: (position: number, focusedWindow?: BaseWindow) => void,
+  captureScreenshot: (focusedWindow?: BaseWindow) => void
 ): void {
   const commands = createElectronApplicationMenuCommands(
-    "win32", "Rion Studio", executeShortcut
+    "win32", "Rion Studio", executeShortcut, captureScreenshot
   );
   // Preserve v8.4's Equal and numpad chords. Hidden native menu accelerators
   // remain registered on Windows and share the exact focused-window callback.
@@ -36,6 +40,8 @@ export function installWindowsApplicationMenu(
           click: (_item, focusedWindow) => activateAdjacent("next", focusedWindow) },
         { label: "Previous Tab",
           click: (_item, focusedWindow) => activateAdjacent("previous", focusedWindow) },
+        createRuntimeTabPositionMenu("win32", activateTabAt),
+        commands.screenshot,
         ...zoomAliases.map(([key, index]) => ({ ...commands.view[index],
           accelerator: `Ctrl+${key}`, visible: false }))]
     },

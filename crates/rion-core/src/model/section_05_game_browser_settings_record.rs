@@ -11,6 +11,11 @@ pub struct GameBrowserSettingsRecord {
     pub workspace: WorkspaceAppearanceSettingsRecord,
     #[serde(default)]
     pub effects: GameEffectSettingsRecord,
+    /// Frames per second a game page may draw while the player is working in
+    /// another window or role. 0 leaves every page at full speed.
+    #[serde(default)]
+    #[ts(type = "0 | 30 | 15 | 10")]
+    pub background_frame_rate: u32,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, TS)]
@@ -32,6 +37,9 @@ pub struct GameBrowserSettingsPatchRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub effects: Option<GameEffectSettingsRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "0 | 30 | 15 | 10")]
+    pub background_frame_rate: Option<u32>,
 }
 
 /// Game-page WebGL effect dimming. Disabled pages receive no shader hooks at
@@ -53,6 +61,34 @@ pub struct GameEffectSettingsRecord {
     #[serde(default = "default_game_effect_density")]
     #[ts(type = "100 | 75 | 50 | 25")]
     pub density: u32,
+}
+
+/// How one role's game page differs from the shared page settings.
+#[derive(Debug, Clone, Default, Deserialize, Eq, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "../../../src/shared/generated/")]
+pub struct RolePageSettingsRecord {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub effects: Option<GameEffectSettingsRecord>,
+    /// Shows the page's own fonts instead of the fonts chosen in Settings.
+    #[serde(default)]
+    pub original_fonts: bool,
+    /// Draws at full speed even while the player works in another role.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub full_frame_rate: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Eq, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../../src/shared/generated/")]
+pub struct RolePageProjectionRecord {
+    pub role_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub effects: Option<GameEffectSettingsRecord>,
+    pub full_frame_rate: bool,
 }
 
 fn default_game_effect_level() -> String {
@@ -286,6 +322,9 @@ pub struct MacroSettingsRecord {
 pub struct RuntimeWindowPreferencesRecord {
     #[serde(default)]
     pub always_hide_tab_close_button: bool,
+    /// Keeps every game window above windows of other applications.
+    #[serde(default)]
+    pub always_on_top: bool,
     pub always_show_toolbar_in_full_screen: bool,
     #[serde(default = "default_true")]
     pub restore_game_windows_on_startup: bool,

@@ -5,6 +5,7 @@
             let _ = events.send(batch);
         }));
         let mut first = request(vec![MacroStepDefinition::Key {
+            disabled: None,
             id: "first-key".to_owned(),
             code: "F2".to_owned(),
             modifiers: None,
@@ -42,6 +43,7 @@
         assert_eq!(post_input.duration_ms, 100);
 
         let mut second = request(vec![MacroStepDefinition::Click {
+            disabled: None,
             button: Some("middle".to_owned()),
             id: "second-click".to_owned(),
             anchor: None,
@@ -94,6 +96,7 @@
             let _ = events.send(batch);
         }));
         let mut first = request(vec![MacroStepDefinition::Key {
+            disabled: None,
             id: "first-key".to_owned(),
             code: "F2".to_owned(),
             modifiers: None,
@@ -125,6 +128,7 @@
         assert_eq!(key_hold.duration_ms, 100);
 
         let mut second = request(vec![MacroStepDefinition::Key {
+            disabled: None,
             id: "second-key".to_owned(),
             code: "F3".to_owned(),
             modifiers: None,
@@ -189,6 +193,7 @@
             &runtime,
             &receiver,
             request(vec![MacroStepDefinition::Key {
+                disabled: None,
                 id: "held".to_owned(),
                 code: "KeyW".to_owned(),
                 modifiers: None,
@@ -212,6 +217,7 @@
         }
 
         let mut second = request(vec![MacroStepDefinition::Key {
+            disabled: None,
             id: "queued-key".to_owned(),
             code: "F2".to_owned(),
             modifiers: None,
@@ -294,6 +300,7 @@
             let _ = events.send(batch);
         }));
         let mut request = request(vec![MacroStepDefinition::Key {
+            disabled: None,
             id: "held".to_owned(),
             code: "KeyW".to_owned(),
             modifiers: None,
@@ -332,6 +339,7 @@
             let _ = events.send(batch);
         }));
         let mut request = request(vec![MacroStepDefinition::Key {
+            disabled: None,
             id: "held".to_owned(),
             code: "KeyW".to_owned(),
             modifiers: None,
@@ -368,6 +376,7 @@
             let _ = events.send(batch);
         }));
         let mut request = request(vec![MacroStepDefinition::Delay {
+            disabled: None,
             id: "wait".to_owned(),
             ms: 60_000,
         }]);
@@ -417,6 +426,7 @@
             let _ = events.send(batch);
         }));
         let mut start = request(vec![MacroStepDefinition::Key {
+            disabled: None,
             id: "held".to_owned(),
             code: "KeyW".to_owned(),
             modifiers: None,
@@ -424,7 +434,7 @@
             label: None,
             duration_ms: None,
         }]);
-        start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 1 };
+        start.macros[0].repeat = MacroRepeat::Loop { interval_ms: 1 , max_iterations: None, max_duration_ms: None };
         let (_, focus) = start_and_ack_focus(&runtime, &receiver, start);
         let mut phases = focus.iter().map(|_| "focus".to_owned()).collect::<Vec<_>>();
         while phases.len() < 2 {
@@ -498,6 +508,7 @@
             &runtime,
             &receiver,
             request(vec![MacroStepDefinition::Key {
+                disabled: None,
                 id: "late-hold".to_owned(),
                 code: "KeyW".to_owned(),
                 modifiers: None,
@@ -547,6 +558,7 @@
             &receiver,
             request(vec![
                 MacroStepDefinition::Key {
+                    disabled: None,
                     id: "first".to_owned(),
                     code: "KeyA".to_owned(),
                     modifiers: Some(vec!["primary".to_owned()]),
@@ -555,6 +567,7 @@
                     duration_ms: None,
                 },
                 MacroStepDefinition::Key {
+                    disabled: None,
                     id: "second".to_owned(),
                     code: "KeyB".to_owned(),
                     modifiers: Some(vec!["primary".to_owned()]),
@@ -606,6 +619,7 @@
             let _ = events.send(batch);
         }));
         let mut first = request(vec![MacroStepDefinition::Key {
+            disabled: None,
             id: "m1-hold".to_owned(),
             code: "KeyW".to_owned(),
             modifiers: None,
@@ -617,6 +631,7 @@
         second_macro.id = "m2".to_owned();
         second_macro.name = "Second".to_owned();
         second_macro.steps = vec![MacroStepDefinition::Key {
+            disabled: None,
             id: "m2-hold".to_owned(),
             code: "KeyW".to_owned(),
             modifiers: None,

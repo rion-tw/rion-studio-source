@@ -14,7 +14,7 @@ export const MACRO_CLICK_ANCHORS: readonly MacroClickAnchor[] = [
   "bottom-right"
 ];
 
-interface MacroCoordinateMeasurement {
+export interface MacroCoordinateMeasurement {
   anchor?: MacroClickAnchor;
   appliedPageZoom?: number;
   referenceViewportHeightPx?: number;
@@ -233,6 +233,55 @@ export function convertMacroCoordinateToOffset(
     x: Math.round(measurement.xPx - (measurement.viewportWidthPx * anchor.xPercent) / 100),
     y: Math.round(measurement.yPx - (measurement.viewportHeightPx * anchor.yPercent) / 100)
   };
+}
+
+interface MacroOffset {
+  x: number;
+  y: number;
+}
+
+interface MacroOffsetSpace {
+  anchor: MacroClickAnchor;
+  unit: MacroClickUnit;
+}
+
+/**
+ * Re-expresses an offset for another anchor or unit without moving its point.
+ * `measurement` only supplies the page size; without the one it needs, the
+ * result is undefined.
+ */
+export function convertMacroOffset(
+  offset: MacroOffset,
+  from: MacroOffsetSpace,
+  to: MacroOffsetSpace,
+  measurement: MacroCoordinateMeasurement
+): MacroOffset | undefined {
+  if (from.anchor === to.anchor && from.unit === to.unit) return offset;
+  const fromSize = getMeasuredSize(measurement, from.unit);
+  const toSize = getMeasuredSize(measurement, to.unit);
+  if (!fromSize || !toSize) return undefined;
+  const fromBase = getMacroClickAnchorBase(from.anchor);
+  const toBase = getMacroClickAnchorBase(to.anchor);
+  const round = to.unit === "percent" ? roundPercent : Math.round;
+  // Whole-pixel anchor positions keep repeated anchor changes from drifting.
+  const convert = (value: number, size: number, nextSize: number, base: number, nextBase: number): number =>
+    round(value * nextSize / size +
+      Math.round(nextSize * base / 100) - Math.round(nextSize * nextBase / 100));
+  return {
+    x: convert(offset.x, fromSize.width, toSize.width, fromBase.xPercent, toBase.xPercent),
+    y: convert(offset.y, fromSize.height, toSize.height, fromBase.yPercent, toBase.yPercent)
+  };
+}
+
+function getMeasuredSize(
+  measurement: MacroCoordinateMeasurement,
+  unit: MacroClickUnit
+): { height: number; width: number } | undefined {
+  if (unit === "percent") return { height: 100, width: 100 };
+  const [width, height] = unit === "px"
+    ? [measurement.viewportWidthPx, measurement.viewportHeightPx]
+    : [measurement.referenceViewportWidthPx, measurement.referenceViewportHeightPx];
+  return width === undefined || height === undefined ? undefined : { height, width };
 }
 
 function getMacroClickAnchorBase(anchorValue: MacroClickAnchor | undefined): {

@@ -89,6 +89,97 @@ describe.each(["darwin", "win32"])("Workspace Web event-bound navigation on %s",
     expect(navigation.errorCode).toBeUndefined();
   });
 
+  describe("between a network failure and its error page", () => {
+    const start = "https://fixture.test/start";
+    const next = "https://fixture.test/next";
+    /** Electron 45: the request fails about 75 ms before did-fail-load. */
+    function networkFailure(url = next) {
+      const state = harness();
+      state.navigation.started(url);
+      state.navigation.fail(0, url, "network", "net::ERR_EMPTY_RESPONSE");
+      expect(state.failed).toHaveBeenCalledOnce();
+      const showErrorPage = () => {
+        state.navigation.fail(-324, url, "did-fail-provisional-load");
+        state.setUrl(url);
+        state.navigation.fail(-324, url, "did-fail-load");
+      };
+      return { ...state, showErrorPage };
+    }
+
+    it.each([["the same page", start], ["another page", next]])("reloads %s once its error page is current", async (_name, url) => {
+      const { failed, navigation, showErrorPage } = networkFailure(url);
+      const reload = vi.fn();
+      const completion = navigation.run(reload);
+      expect(reload).not.toHaveBeenCalled();
+      expect([navigation.loading, navigation.url]).toEqual([true, url]);
+      showErrorPage();
+      expect(reload).toHaveBeenCalledOnce();
+      navigation.started(url);
+      // The error page finishes after the reload started.
+      navigation.finished();
+      expect(navigation.loading).toBe(true);
+      expect(navigation.committed(url)).toBe(true);
+      await completion;
+      navigation.finished();
+      navigation.stopped();
+      expect([navigation.loading, navigation.errorCode]).toEqual([false, undefined]);
+      expect(reload).toHaveBeenCalledOnce();
+      expect(failed).toHaveBeenCalledOnce();
+    });
+
+    it("reports a reload that fails again", async () => {
+      const { failed, navigation, showErrorPage } = networkFailure();
+      const completion = expect(navigation.run(() => undefined)).rejects
+        .toMatchObject({ code: "ELECTRON_GLOBAL_WEB_NAVIGATION_FAILED" });
+      showErrorPage();
+      navigation.started(next);
+      navigation.fail(0, next, "network");
+      await completion;
+      expect(failed).toHaveBeenCalledTimes(2);
+      expect(navigation.loading).toBe(false);
+    });
+
+    it("submits only the newest request, and also when loading just stops", async () => {
+      const { navigation } = networkFailure();
+      const [first, second] = [vi.fn(), vi.fn()];
+      const superseded = expect(navigation.run(first)).rejects
+        .toMatchObject({ code: "ELECTRON_GLOBAL_WEB_NAVIGATION_SUPERSEDED" });
+      const latest = navigation.run(second, "rion-start://home/");
+      await superseded;
+      // A page script cannot take the request over before it was submitted.
+      navigation.started("https://fixture.test/script");
+      navigation.stopped();
+      expect([first.mock.calls.length, second.mock.calls.length]).toEqual([0, 1]);
+      navigation.cancel("DESTROYED");
+      await expect(latest).rejects.toMatchObject({ code: "ELECTRON_GLOBAL_WEB_NAVIGATION_DESTROYED" });
+    });
+
+    it.each([
+      ["DESTROYED", (navigation: ChromiumWorkspaceWebNavigation) => navigation.cancel("DESTROYED")],
+      ["FAILED", (navigation: ChromiumWorkspaceWebNavigation) => navigation.fail(0, next, "render-process-gone")]
+    ] as const)("drops a waiting reload that ends as %s", async (code, end) => {
+      const { navigation, showErrorPage } = networkFailure();
+      const reload = vi.fn();
+      const completion = expect(navigation.run(reload)).rejects
+        .toMatchObject({ code: `ELECTRON_GLOBAL_WEB_NAVIGATION_${code}` });
+      end(navigation);
+      await completion;
+      showErrorPage();
+      navigation.stopped();
+      expect(reload).not.toHaveBeenCalled();
+    });
+
+    it("reloads at once when the request of a committed page breaks off", () => {
+      const { navigation } = harness();
+      navigation.started(start);
+      expect(navigation.committed(start)).toBe(true);
+      navigation.fail(0, start, "network");
+      const reload = vi.fn();
+      void navigation.run(reload).catch(() => undefined);
+      expect(reload).toHaveBeenCalledOnce();
+    });
+  });
+
   it("terminalizes destruction and a crashed renderer without elapsed-time evidence", async () => {
     const { navigation } = harness();
     const destroyed = expect(navigation.run(() => undefined)).rejects

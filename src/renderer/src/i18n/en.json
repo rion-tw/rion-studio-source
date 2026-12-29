@@ -1518,7 +1518,7 @@
   "extensions.compatibilityDegraded": "Limited compatibility",
   "extensions.empty": "No extensions installed yet.",
   "extensions.removeDescription": "Remove this extension from all roles. Active roles keep it until closed. Existing extension data is retained.",
-  "extensions.compatibility": "Rion Studio supports some Chrome extension APIs. Installed does not guarantee compatibility. Extension popups and settings pages are unavailable in this version.",
+  "extensions.compatibility": "Rion Studio supports some Chrome extension APIs. Installed does not guarantee compatibility. Open an extension's popup or settings page from its Manage page while a role is running it.",
   "extensions.permissions": "Requested permissions",
   "extensions.none": "None",
   "extensions.pending": "Pending next launch",

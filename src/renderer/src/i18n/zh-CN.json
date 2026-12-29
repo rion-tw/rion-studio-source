@@ -1499,7 +1499,7 @@
   "extensions.compatibilityDegraded": "兼容性受限",
   "extensions.empty": "尚未安装扩展功能。",
   "extensions.removeDescription": "从所有角色移除此扩展功能；使用中的角色会保留至关闭。既有扩展功能数据将保留。",
-  "extensions.compatibility": "Rion Studio 支持部分 Chrome 扩展功能 API；安装成功不代表完整兼容。此版本不提供扩展功能弹出界面与设置页。",
+  "extensions.compatibility": "Rion Studio 支持部分 Chrome 扩展功能 API；安装成功不代表完整兼容。角色运行扩展功能时，可以从“管理”页打开其弹出界面与设置页。",
   "extensions.permissions": "要求的权限",
   "extensions.none": "无",
   "extensions.pending": "待下次打开",

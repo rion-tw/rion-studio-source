@@ -1499,7 +1499,7 @@
   "extensions.compatibilityDegraded": "互換性が制限されています",
   "extensions.empty": "拡張機能はまだインストールされていません。",
   "extensions.removeDescription": "すべてのロールから削除します。使用中のロールでは閉じるまで有効です。既存の拡張機能データは保持されます。",
-  "extensions.compatibility": "Rion Studio は Chrome 拡張機能 API の一部に対応しています。インストールは互換性を保証しません。このバージョンでは拡張機能のポップアップと設定ページは利用できません。",
+  "extensions.compatibility": "Rion Studio は Chrome 拡張機能 API の一部に対応しています。インストールは互換性を保証しません。ロールで拡張機能を実行中は、「管理」ページからポップアップと設定ページを開けます。",
   "extensions.permissions": "要求される権限",
   "extensions.none": "なし",
   "extensions.pending": "次回起動時に適用",

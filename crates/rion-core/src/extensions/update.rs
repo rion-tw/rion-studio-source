@@ -73,6 +73,10 @@ fn version_parts(version: &str) -> Option<[u32; 4]> {
     (count > 0).then_some(parts)
 }
 
+pub(super) fn valid_version(version: &str) -> bool {
+    version_parts(version).is_some_and(|parts| parts.iter().all(|part| *part <= 65_535))
+}
+
 pub(crate) fn is_newer(candidate: &str, installed: &str) -> bool {
     match (version_parts(candidate), version_parts(installed)) {
         (Some(candidate), Some(installed)) => candidate > installed,

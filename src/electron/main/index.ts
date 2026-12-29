@@ -893,10 +893,13 @@ async function bootstrapReadyPhase(
       });
       return singleDialogPath(result.canceled, result.filePaths, "directory picker");
     },
-    chooseFile: async ({ title, extension }) => {
+    chooseFile: async ({ title, extensions }) => {
       const result = await dialog.showOpenDialog(activeMainWindow(), {
         title,
-        filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
+        filters: [{
+          name: extensions.map((extension) => extension.toUpperCase()).join(", "),
+          extensions: [...extensions]
+        }],
         properties: ["openFile"]
       });
       return singleDialogPath(result.canceled, result.filePaths, "file picker");
@@ -1370,7 +1373,8 @@ async function bootstrapReadyPhase(
       currentWindow(identity);
       await activeLifecycle().confirmRestart();
     }, createExtensionApiDispatcher(activeCore(), store,
-      (request) => extensionSessions!.openPage(request, activeMainWindow()), fontDispatcher), (report) => clipboard.writeText(report)))
+      (request) => extensionSessions!.openPage(request, activeMainWindow()),
+      (operationId) => nativeShellActions.importExtension(operationId), fontDispatcher), (report) => clipboard.writeText(report)))
   );
   ipcBridge = registerRionIpcBridge({
     ipcMain,

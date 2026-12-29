@@ -1,7 +1,7 @@
-import { ArrowLeft, ArrowRight, Plus, Puzzle, Search, RefreshCw } from "lucide-react";
+import { ArrowLeft, ArrowRight, FolderOpen, Plus, Puzzle, Search, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router";
-import type { ExtensionPackageRecord, ExtensionSnapshotRecord } from "../../../../shared/generated";
+import type { ExtensionPackageRecord, ExtensionResultRecord, ExtensionSnapshotRecord } from "../../../../shared/generated";
 import type { ExtensionPageRequest, ExtensionStoreState, ExtensionUserCommand } from "../../../../shared/extensions";
 import type { AppLanguage, Role } from "../../../../shared/types";
 import type { TranslationKey, Translator } from "../../i18n";
@@ -30,6 +30,8 @@ const extensionErrorKeys: Readonly<Record<string, TranslationKey>> = {
   EXTENSIONS_UNPACKED_TOO_LARGE: "extensions.unpackedTooLarge",
   EXTENSIONS_SIGNATURE_INVALID: "extensions.signatureInvalid",
   EXTENSIONS_MANIFEST_UNSUPPORTED: "extensions.manifestUnsupported",
+  EXTENSIONS_PACKAGE_FAILED: "extensions.packageInvalid",
+  EXTENSIONS_IMPORT_CONFLICT: "extensions.importConflict",
   EXTENSIONS_CANCELLED: "extensions.cancelled",
   EXTENSIONS_UPDATE_RUNNING: "extensions.updateRunning",
   EXTENSIONS_ROLE_NOT_RUNNING: "extensions.roleNotRunning",
@@ -86,6 +88,7 @@ export default function ExtensionsRoute({ roles, t, language, covered = false }:
   const commandBusy = useRef(false);
   const cancellation = useRef<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [updateResult, setUpdateResult] = useState("");
   const addButton = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<string | null>(null);
@@ -167,18 +170,19 @@ export default function ExtensionsRoute({ roles, t, language, covered = false }:
     commandBusy.current = false;
     if (alive.current) setBusy(false);
   };
-  const command = async (input: ExtensionUserCommand) => {
+  const run = async <Result extends ExtensionResultRecord | null>(operation: () => Promise<Result>): Promise<Result | null> => {
     if (commandBusy.current) return null;
     commandBusy.current = true;
     const sequence = ++commandSequence.current;
     setBusy(true); setError("");
     try {
-      const result = await window.rionStudio.extensions(input);
-      if (alive.current) apply(result.snapshot);
+      const result = await operation();
+      if (alive.current && result) apply(result.snapshot);
       return result;
     } catch (reason) { if (alive.current && sequence === commandSequence.current) setError(extensionFailure(t, reason)); return null; }
     finally { if (sequence === commandSequence.current) { commandBusy.current = false; if (alive.current) setBusy(false); } }
   };
+  const command = (input: ExtensionUserCommand) => run(() => window.rionStudio.extensions(input));
   const closeInstall = async () => {
     if (commandBusy.current) return;
     const operationId = pending.current;
@@ -193,7 +197,7 @@ export default function ExtensionsRoute({ roles, t, language, covered = false }:
     if (operationId) {
       void command({ type: "cancel", operationId });
     }
-    navigate(storePath, { replace: true });
+    navigate(prepared?.package.imported ? listPath : storePath, { replace: true });
     setPrepared(null);
   };
   const cancelPreparation = async () => {
@@ -249,6 +253,24 @@ export default function ExtensionsRoute({ roles, t, language, covered = false }:
       setPrepared(result.prepared); navigate(installPath);
     } else pending.current = null;
   };
+  const importFile = async () => {
+    if (commandBusy.current) return;
+    setUpdateResult("");
+    const operationId = crypto.randomUUID();
+    pending.current = operationId;
+    setImporting(true);
+    const result = await run(() => window.rionStudio.importExtension(operationId));
+    if (!alive.current) return;
+    setImporting(false);
+    if (pending.current !== operationId) return;
+    if (result?.prepared && previousView.current === "installed") {
+      setPrepared(result.prepared); navigate(installPath);
+      return;
+    }
+    pending.current = null;
+    // The person went elsewhere while the file was read, so nothing awaits a confirmation.
+    if (result?.prepared) void window.rionStudio.extensions({ type: "cancel", operationId }).catch(() => undefined);
+  };
   const save = async (packageRecord: ExtensionPackageRecord, roleIds: string[], applyToAllRoles: boolean, remove: boolean, operation: string | null) => {
     if (commandBusy.current) return false;
     const result = await command(remove ? { type: "remove", id: packageRecord.id } : operation
@@ -287,7 +309,8 @@ export default function ExtensionsRoute({ roles, t, language, covered = false }:
     <PageHeader title={t(view === "store" ? "extensions.store" : "extensions.title")} description={t("extensions.description")}
       actions={view === "store" ? <Button className="page-header-control" variant="outline" disabled={busy} onClick={() => navigate(listPath)}><ArrowLeft size={14} />{t("extensions.returnToList")}</Button> : <>
         <SearchField className="page-header-control page-header-search" value={query} onChange={setQuery} placeholder={t("extensions.search")} />
-        {snapshot.installed.length > 0 ? <Button className="page-header-control" variant="outline" disabled={busy} onClick={() => void update()}><RefreshCw size={14} />{t(busy ? "extensions.checkingUpdates" : "extensions.checkUpdates")}</Button> : null}
+        {snapshot.installed.some(p => !p.imported) ? <Button className="page-header-control" variant="outline" disabled={busy} onClick={() => void update()}><RefreshCw size={14} />{t(busy && !importing ? "extensions.checkingUpdates" : "extensions.checkUpdates")}</Button> : null}
+        <Button className="page-header-control" variant="outline" disabled={busy} onClick={() => void importFile()}><FolderOpen size={14} />{t(importing ? "extensions.preparing" : "extensions.import")}</Button>
         <Button ref={addButton} className="page-header-control" variant="outline" onClick={() => navigate(storePath)}><Plus size={14} />{t("extensions.add")}</Button>
       </>} />
     {error && <StatusCallout tone="destructive" role="alert">{error}</StatusCallout>}
@@ -314,7 +337,8 @@ export default function ExtensionsRoute({ roles, t, language, covered = false }:
     <Route index element={catalogue} />
     <Route path="store" element={catalogue} />
     <Route path="install" element={prepared
-      ? <ExtensionEditor key={prepared.operationId} packageRecord={prepared.package} installing roles={roles} runtimeRoles={snapshot.roles} busy={busy} error={error}
+      ? <ExtensionEditor key={prepared.operationId} packageRecord={prepared.package} installing
+        replacedVersion={snapshot.installed.find(p => p.id === prepared.package.id)?.version} roles={roles} runtimeRoles={snapshot.roles} busy={busy} error={error}
         language={language} t={t} onCancel={() => void closeInstall()} onRemove={async () => false}
         onSave={(ids, all) => save(prepared.package, ids, all, false, prepared.operationId)} />
       : <Navigate to={listPath} replace />} />

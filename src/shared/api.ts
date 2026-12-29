@@ -88,6 +88,8 @@ export interface RionStudioApi {
   sessionMigrationRecovery: (command: import("./generated").RoleSessionRecoveryCommand) => Promise<import("./generated").RoleSessionRecoveryRecord>;
   onSessionMigrationRecovery: (callback: (record: import("./generated").RoleSessionRecoveryRecord) => void) => () => void;
   extensions: (command: ExtensionUserCommand) => Promise<ExtensionResultRecord>;
+  /** Asks for a `.zip` or `.crx` file and prepares it for confirmation. Null when no file was chosen. */
+  importExtension: (operationId: string) => Promise<ExtensionResultRecord | null>;
   /** Opens a popup or settings page of an extension that this role is running. */
   openExtensionPage: (request: ExtensionPageRequest) => Promise<void>;
   extensionStore: (request: ExtensionStoreRequest) => Promise<ExtensionStoreState>;

@@ -43,6 +43,7 @@
       "phases": [
         "chromium-extensions-context-menu",
         "chromium-extension-filtering",
+        "chromium-extension-import",
         "chromium-extensions-seed",
         "chromium-extensions-restart",
         "chromium-shell-smoke",
@@ -154,7 +155,8 @@
         "e2e/desktop/specs/chromium-chrome-profile-import.e2e.ts",
         "e2e/desktop/specs/chromium-role-session-recovery.e2e.ts",
         "e2e/desktop/specs/chromium-role-session-upgrade.e2e.ts",
-        "e2e/desktop/specs/chromium-extension-filtering.e2e.ts"
+        "e2e/desktop/specs/chromium-extension-filtering.e2e.ts",
+        "e2e/desktop/specs/chromium-extension-import.e2e.ts"
       ]
     },
     "chromium-windows-smoke": {
@@ -163,6 +165,7 @@
       "phases": [
         "chromium-extensions-context-menu",
         "chromium-extension-filtering",
+        "chromium-extension-import",
         "chromium-extensions-seed",
         "chromium-extensions-restart",
         "chromium-shell-smoke",
@@ -278,7 +281,8 @@
         "e2e/desktop/specs/chromium-chrome-profile-import.e2e.ts",
         "e2e/desktop/specs/chromium-role-session-recovery.e2e.ts",
         "e2e/desktop/specs/chromium-role-session-upgrade.e2e.ts",
-        "e2e/desktop/specs/chromium-extension-filtering.e2e.ts"
+        "e2e/desktop/specs/chromium-extension-filtering.e2e.ts",
+        "e2e/desktop/specs/chromium-extension-import.e2e.ts"
       ]
     },
     "chromium-macos-appkit-hardware-extended": {
@@ -3978,6 +3982,50 @@
         "failure"
       ],
       "description": "Inject an orphan native host only into diagnostics observation, export through the visible settings action and native Save dialog, then verify the partial-success message and actual ZIP containing Core/native mismatch evidence and persisted operation logs."
+    },
+    {
+      "id": "CHROMIUM-MACOS-APPKIT-EXTENSION-IMPORT-103",
+      "coverageGroup": "chromium-v23-extension-import",
+      "feature": "extensions",
+      "priority": "P1",
+      "status": "automated",
+      "profile": "chromium-macos-appkit-smoke",
+      "phases": [
+        "chromium-extension-import"
+      ],
+      "spec": "e2e/desktop/specs/chromium-extension-import.e2e.ts",
+      "platforms": [
+        "macos"
+      ],
+      "kind": "ui",
+      "risk": "native",
+      "outcomes": [
+        "success",
+        "cancel"
+      ],
+      "description": "Press Import from file on the Extensions page and choose an unsigned ZIP, whose extension sits inside one folder, in the exact application-owned native file dialog. Verify the untrusted-source warning, confirm All roles, open a Role through visible UI and verify its own loaded outcome and the content script's mark on the page. Import a newer file, verify the replacement notice, cancel without a change, import it again, confirm, and verify one catalogue entry with the same ID and roles whose new version runs after the Role reopens. Store update checks are not offered for imported extensions. Signature, archive and conflict failures are covered by Rust tests. No network dependency."
+    },
+    {
+      "id": "CHROMIUM-WINDOWS-EXTENSION-IMPORT-103",
+      "coverageGroup": "chromium-v23-extension-import",
+      "feature": "extensions",
+      "priority": "P1",
+      "status": "automated",
+      "profile": "chromium-windows-smoke",
+      "phases": [
+        "chromium-extension-import"
+      ],
+      "spec": "e2e/desktop/specs/chromium-extension-import.e2e.ts",
+      "platforms": [
+        "windows"
+      ],
+      "kind": "ui",
+      "risk": "native",
+      "outcomes": [
+        "success",
+        "cancel"
+      ],
+      "description": "Press Import from file on the Extensions page and choose an unsigned ZIP, whose extension sits inside one folder, in the exact application-owned native file dialog. Verify the untrusted-source warning, confirm All roles, open a Role through visible UI and verify its own loaded outcome and the content script's mark on the page. Import a newer file, verify the replacement notice, cancel without a change, import it again, confirm, and verify one catalogue entry with the same ID and roles whose new version runs after the Role reopens. Store update checks are not offered for imported extensions. Signature, archive and conflict failures are covered by Rust tests. No network dependency."
     },
     {
       "id": "CHROMIUM-WINDOWS-EXTENSION-FILTERING-001",

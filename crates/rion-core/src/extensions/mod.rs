@@ -36,6 +36,21 @@ pub(crate) fn prepare(
     prepare_downloaded(root, id, operation, cancelled, &bytes)
 }
 
+/// Stages a `.crx` or `.zip` file the user chose.
+pub(crate) fn prepare_imported(
+    root: &std::path::Path,
+    path: &std::path::Path,
+    operation: &str,
+    cancelled: &AtomicBool,
+) -> Result<(ExtensionPreparedRecord, tempfile::TempDir)> {
+    let bytes = package::read_imported(path)?;
+    let (mut prepared, directory) = stage(root, operation, |directory| {
+        package::unpack_imported(&bytes, directory, cancelled)
+    })?;
+    prepared.package.imported = true;
+    Ok((prepared, directory))
+}
+
 fn prepare_downloaded(
     root: &std::path::Path,
     id: &str,
@@ -43,12 +58,25 @@ fn prepare_downloaded(
     cancelled: &AtomicBool,
     bytes: &[u8],
 ) -> Result<(ExtensionPreparedRecord, tempfile::TempDir)> {
+    stage(root, operation, |directory| {
+        Ok((
+            id.to_owned(),
+            package::unpack(bytes, id, directory, cancelled)?,
+        ))
+    })
+}
+
+fn stage(
+    root: &std::path::Path,
+    operation: &str,
+    unpack: impl FnOnce(&std::path::Path) -> Result<(String, package::UnpackedPackage)>,
+) -> Result<(ExtensionPreparedRecord, tempfile::TempDir)> {
     let base = root.join("extensions");
     std::fs::create_dir_all(&base)?;
     let directory = tempfile::Builder::new()
         .prefix(&rion_platform::claim_staging_prefix(&base, "staging-"))
         .tempdir_in(base)?;
-    let (manifest, sha256, metadata) = package::unpack(bytes, id, directory.path(), cancelled)?;
+    let (id, (manifest, sha256, metadata)) = unpack(directory.path())?;
     let mut permissions: Vec<String> = [
         "permissions",
         "host_permissions",
@@ -75,8 +103,8 @@ fn prepare_downloaded(
         ExtensionPreparedRecord {
             operation_id: operation.to_owned(),
             package: crate::model::ExtensionPackageRecord {
-                id: id.to_owned(),
-                name: package::display_name(&manifest, directory.path(), id),
+                name: package::display_name(&manifest, directory.path(), &id),
+                id,
                 version: manifest["version"].as_str().unwrap().to_owned(),
                 description: Some(metadata.description),
                 icon_data_url: metadata.icon_data_url,
@@ -89,6 +117,7 @@ fn prepare_downloaded(
                 enabled_role_ids: Vec::new(),
                 apply_to_all_roles: false,
                 removed: false,
+                imported: false,
                 pending_update: None,
                 superseded_directories: Vec::new(),
             },

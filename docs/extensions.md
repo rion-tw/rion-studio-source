@@ -55,7 +55,7 @@ all current roles (independent of search), and clear selection. Switching modes
 preserves the current draft; switching a saved All roles rule to Selected roles
 starts with all current roles selected. No-role installations remain supported.
 Dialogs keep their actions visible while the contents scroll. Removal has a
-separate confirmation step; cancellation restores the management draft. New
+separate confirmation step; cancellation restores the management draft. Store
 preparations accept Manifest V3 packages only after every RSA and P-256 ECDSA
 CRX3 proof verifies. The signed-header ID, requested store ID, and developer-key
 derived ID must match, and a proof whose SPKI SHA-256 matches Chromium's
@@ -72,6 +72,27 @@ Chromium remains authoritative for declarativeNetRequest and scripting. A
 successful package load does not imply support for undeclared APIs. Global-Web
 assignment, authenticated store purchases, and Chrome-profile import
 are outside this version.
+
+### Importing a file
+
+Import from file on the Extensions page installs a Manifest V3 package from a
+`.zip` or `.crx` file, without the store.
+
+- A `.crx` must be CRX3 and every signature in it must verify. The store publisher's
+  signature is not required. The extension keeps the ID of its developer key.
+- A `.zip` is unsigned. Its extension may sit at the top or inside one folder. The
+  ID comes from the manifest `key`; without one it is derived from the extension's
+  name, so renaming an extension makes it a different one.
+- The confirmation page warns that the store has not checked the file and lists
+  the permissions. Roles are chosen as for a store installation.
+- Importing another file with the same ID replaces the installed version, older or
+  newer, and keeps its roles. A running Role keeps the earlier files until it closes.
+- An imported extension never replaces a store installation, nor one whose removal
+  is pending. Update checks skip imported extensions.
+
+Electron main opens the file dialog and passes the chosen path to Core's `import`
+command. The renderer can neither name a path nor call that command. Size limits,
+path checks, staging and cancellation are the same as for a store package.
 
 ### Popups and options pages
 

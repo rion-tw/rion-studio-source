@@ -13,6 +13,8 @@ import { windowsNativeDialogDeclarations } from "./windows-native-dialog";
 const executeFile = promisify(execFile);
 
 const FIXTURE_FILE_NAME = "rion-e2e.txt";
+export const EXTENSION_PACKAGE_FILE_NAME = "rion-e2e-extension.zip";
+const SELECTABLE_FILE_NAMES = new Set([FIXTURE_FILE_NAME, EXTENSION_PACKAGE_FILE_NAME]);
 const FIXTURE_SOURCE = "Rion Studio Chromium visible file-upload parity fixture.\n";
 const EVIDENCE_FILE_NAME = "electron-workspace-web-file-upload.json";
 const WINDOWS_FAILURE_FILE_NAME = "windows-native-file-dialog-failure.json";
@@ -73,7 +75,7 @@ function validateSelectionInput(
   if (
     !Number.isSafeInteger(processId) || processId <= 0 ||
     !isAbsolute(fixturePath) || resolve(fixturePath) !== fixturePath ||
-    basename(fixturePath) !== FIXTURE_FILE_NAME
+    !SELECTABLE_FILE_NAMES.has(basename(fixturePath))
   ) {
     throw new Error("The native file chooser requires one exact app PID and fixture path");
   }
@@ -110,7 +112,7 @@ async function selectMacosFile(
   const stagingDirectory = await mkdtemp(
     resolve(homedir(), "RionE2E-")
   );
-  const stagedFixturePath = resolve(stagingDirectory, FIXTURE_FILE_NAME);
+  const stagedFixturePath = resolve(stagingDirectory, basename(fixturePath));
   try {
     await link(fixturePath, stagedFixturePath);
   } catch (error) {
@@ -409,7 +411,7 @@ waitAndOpen(fixtureName, application: application, browserOnly: true)
         RION_DESKTOP_E2E_NATIVE_UPLOAD_DIAGNOSTIC_PATH: resolve(
           artifactDirectory(), "macos-native-file-dialog-failure.json"
         ),
-        RION_DESKTOP_E2E_NATIVE_UPLOAD_FILE_NAME: FIXTURE_FILE_NAME,
+        RION_DESKTOP_E2E_NATIVE_UPLOAD_FILE_NAME: basename(fixturePath),
         RION_DESKTOP_E2E_NATIVE_UPLOAD_HOME_NAME: basename(homedir()),
         RION_DESKTOP_E2E_NATIVE_UPLOAD_PID: String(processId),
         RION_DESKTOP_E2E_NATIVE_UPLOAD_STAGING_NAME: basename(stagingDirectory)

@@ -7,7 +7,7 @@ import type {
   PortableExportResult,
   PortableImportPreview
 } from "../../shared/types";
-import type { CoreCommand, CoreCommandResult } from "../../shared/generated";
+import type { CoreCommand, CoreCommandResult, ExtensionResultRecord } from "../../shared/generated";
 import { RionBridgeError } from "../ipc/errors";
 import { nativeDialogTitle } from "./workspaceWebStatus";
 
@@ -34,7 +34,7 @@ export interface ElectronNativeShellActionsInput {
   }>) => Promise<string | null>;
   readonly chooseFile: (input: Readonly<{
     title: string;
-    extension: string;
+    extensions: readonly string[];
   }>) => Promise<string | null>;
   readonly saveFile: (input: Readonly<{
     title: string;
@@ -94,12 +94,29 @@ export class ElectronNativeShellActions {
   async previewPortableImport(): Promise<PortableImportPreview | null> {
     const path = await this.#input.chooseFile({
       title: nativeDialogTitle("portableImport"),
-      extension: "json"
+      extensions: ["json"]
     });
     if (path === null) return null;
     return this.#input.core.invoke({
       type: "portablePreviewFile",
       path: requireAbsolutePath(path, "portable import")
+    });
+  }
+
+  /** The renderer never names a path: only a file chosen here reaches Core. */
+  async importExtension(operationId: string): Promise<ExtensionResultRecord | null> {
+    const path = await this.#input.chooseFile({
+      title: nativeDialogTitle("extensionImport"),
+      extensions: ["zip", "crx"]
+    });
+    if (path === null) return null;
+    return this.#input.core.invoke({
+      type: "extensions",
+      command: {
+        type: "import",
+        operationId,
+        path: requireAbsolutePath(path, "extension import")
+      }
     });
   }
 

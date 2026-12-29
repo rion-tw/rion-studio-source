@@ -9,6 +9,15 @@ fn is_extension_terminal_status(status: &str) -> bool {
     matches!(status, "loaded" | "degraded" | "failed" | "indeterminate")
 }
 
+/// Only a file replaces a file: an unsigned import never takes over a store
+/// package, and a tombstone must finish its removal first.
+fn can_replace_imported(
+    installed: &crate::model::ExtensionPackageRecord,
+    candidate: &crate::model::ExtensionPackageRecord,
+) -> bool {
+    installed.imported && candidate.imported && !installed.removed
+}
+
 /// Rejects a completion whose per-package outcomes cannot describe `status`:
 /// a healthy package must never inherit another package's terminal.
 fn validate_extension_outcomes(
@@ -98,6 +107,91 @@ impl AppCore {
         Ok(self.lock_extensions()?.roles_with_pages.contains(role_id))
     }
 
+    /// Stages one package outside the catalogue until the user confirms or cancels it.
+    fn prepare_extension(
+        &self,
+        operation_id: &str,
+        prepare: impl FnOnce(
+            &AtomicBool,
+        ) -> Result<
+            (crate::model::ExtensionPreparedRecord, tempfile::TempDir),
+            crate::extensions::ExtensionPackageError,
+        >,
+    ) -> CoreResult<Value> {
+        use crate::model::ExtensionResultRecord;
+        use std::sync::atomic::Ordering;
+        uuid::Uuid::parse_str(operation_id).map_err(|_| {
+            CoreError::InvalidInput("Invalid extension operation ID".to_owned())
+        })?;
+        let cancelled = Arc::new(AtomicBool::new(false));
+        {
+            let mut runtime = self
+                .extensions
+                .lock()
+                .map_err(|_| CoreError::Internal("Extension lock poisoned".to_owned()))?;
+            // A cancel that arrived before Prepare is a one-shot tombstone:
+            // consume it so terminal operation IDs do not accumulate.
+            if runtime.cancelled.remove(operation_id) {
+                return Err(CoreError::Domain {
+                    code: "EXTENSIONS_CANCELLED",
+                    message: "Extension installation cancelled.".to_owned(),
+                });
+            }
+            if runtime.downloads.len() + runtime.prepared.len() >= 8
+                || runtime.downloads.contains_key(operation_id)
+                || runtime.prepared.contains_key(operation_id)
+            {
+                return Err(CoreError::InvalidInput(
+                    "Extension operation duplicate or capacity reached".to_owned(),
+                ));
+            }
+            runtime
+                .downloads
+                .insert(operation_id.to_owned(), Arc::clone(&cancelled));
+        }
+        let prepared = prepare(&cancelled);
+        let mut runtime = self
+            .extensions
+            .lock()
+            .map_err(|_| CoreError::Internal("Extension lock poisoned".to_owned()))?;
+        runtime.downloads.remove(operation_id);
+        if cancelled.load(Ordering::Acquire) || self.shutdown_started.load(Ordering::Acquire) {
+            return Err(CoreError::Domain {
+                code: "EXTENSIONS_CANCELLED",
+                message: "Extension installation cancelled.".to_owned(),
+            });
+        }
+        let (mut prepared, directory) = prepared.map_err(extension_package_core_error)?;
+        let snapshot = self.extensions_snapshot(&runtime)?;
+        if prepared.package.imported
+            && let Some(installed) = snapshot
+                .installed
+                .iter()
+                .find(|package| package.id == prepared.package.id)
+        {
+            if !can_replace_imported(installed, &prepared.package) {
+                return Err(CoreError::Domain {
+                    code: "EXTENSIONS_IMPORT_CONFLICT",
+                    message: "Another copy of this extension is installed or awaiting removal."
+                        .to_owned(),
+                });
+            }
+            // Importing a file again keeps the roles that already use it.
+            prepared.package.enabled_role_ids = installed.enabled_role_ids.clone();
+            prepared.package.apply_to_all_roles = installed.apply_to_all_roles;
+        }
+        runtime
+            .prepared
+            .insert(operation_id.to_owned(), (prepared.clone(), directory));
+        serde_json::to_value(ExtensionResultRecord {
+            snapshot,
+            prepared: Some(prepared),
+            lease: None,
+            update: None,
+        })
+        .map_err(|e| CoreError::Internal(e.to_string()))
+    }
+
     fn extensions_command(&self, command: crate::model::ExtensionCommand) -> CoreResult<Value> {
         use crate::model::{
             ExtensionCommand as Command, ExtensionResultRecord, ExtensionRoleRecord,
@@ -110,59 +204,19 @@ impl AppCore {
             });
         }
         if let Command::Prepare { id, operation_id } = &command {
-            uuid::Uuid::parse_str(operation_id).map_err(|_| {
-                CoreError::InvalidInput("Invalid extension operation ID".to_owned())
-            })?;
-            let cancelled = Arc::new(AtomicBool::new(false));
-            {
-                let mut runtime = self
-                    .extensions
-                    .lock()
-                    .map_err(|_| CoreError::Internal("Extension lock poisoned".to_owned()))?;
-                // A cancel that arrived before Prepare is a one-shot tombstone:
-                // consume it so terminal operation IDs do not accumulate.
-                if runtime.cancelled.remove(operation_id) {
-                    return Err(CoreError::Domain {
-                        code: "EXTENSIONS_CANCELLED",
-                        message: "Extension installation cancelled.".to_owned(),
-                    });
-                }
-                if runtime.downloads.len() + runtime.prepared.len() >= 8
-                    || runtime.downloads.contains_key(operation_id)
-                    || runtime.prepared.contains_key(operation_id)
-                {
-                    return Err(CoreError::InvalidInput(
-                        "Extension operation duplicate or capacity reached".to_owned(),
-                    ));
-                }
-                runtime
-                    .downloads
-                    .insert(operation_id.clone(), Arc::clone(&cancelled));
-            }
-            let prepared =
-                crate::extensions::prepare(&self.user_data_dir, id, operation_id, &cancelled);
-            let mut runtime = self
-                .extensions
-                .lock()
-                .map_err(|_| CoreError::Internal("Extension lock poisoned".to_owned()))?;
-            runtime.downloads.remove(operation_id);
-            if cancelled.load(Ordering::Acquire) || self.shutdown_started.load(Ordering::Acquire) {
-                return Err(CoreError::Domain {
-                    code: "EXTENSIONS_CANCELLED",
-                    message: "Extension installation cancelled.".to_owned(),
-                });
-            }
-            let (prepared, directory) = prepared.map_err(extension_package_core_error)?;
-            runtime
-                .prepared
-                .insert(operation_id.clone(), (prepared.clone(), directory));
-            return serde_json::to_value(ExtensionResultRecord {
-                snapshot: self.extensions_snapshot(&runtime)?,
-                prepared: Some(prepared),
-                lease: None,
-                update: None,
-            })
-            .map_err(|e| CoreError::Internal(e.to_string()));
+            return self.prepare_extension(operation_id, |cancelled| {
+                crate::extensions::prepare(&self.user_data_dir, id, operation_id, cancelled)
+            });
+        }
+        if let Command::Import { path, operation_id } = &command {
+            return self.prepare_extension(operation_id, |cancelled| {
+                crate::extensions::prepare_imported(
+                    &self.user_data_dir,
+                    std::path::Path::new(path),
+                    operation_id,
+                    cancelled,
+                )
+            });
         }
         if let Command::Update {
             operation_id,
@@ -194,7 +248,9 @@ impl AppCore {
         };
         match command {
             Command::Snapshot => {}
-            Command::Prepare { .. } | Command::Update { .. } => unreachable!(),
+            Command::Prepare { .. } | Command::Import { .. } | Command::Update { .. } => {
+                unreachable!()
+            }
             Command::Cancel { operation_id } => {
                 uuid::Uuid::parse_str(&operation_id).map_err(|_| {
                     CoreError::InvalidInput("Invalid extension operation ID".to_owned())
@@ -226,11 +282,13 @@ impl AppCore {
                     runtime.prepared.get(&operation_id).ok_or_else(|| {
                         CoreError::InvalidInput("Prepared extension unavailable".to_owned())
                     })?;
-                if snapshot
+                let replaced = snapshot
                     .installed
                     .iter()
-                    .any(|p| p.id == prepared.package.id)
-                {
+                    .position(|p| p.id == prepared.package.id);
+                if replaced.is_some_and(|index| {
+                    !can_replace_imported(&snapshot.installed[index], &prepared.package)
+                }) {
                     return Err(CoreError::InvalidInput(
                         "Extension already installed or awaiting removal".to_owned(),
                     ));
@@ -250,7 +308,19 @@ impl AppCore {
                 package.directory = target.to_string_lossy().into_owned();
                 package.enabled_role_ids = role_ids;
                 package.apply_to_all_roles = apply_to_all_roles;
-                snapshot.installed.push(package);
+                match replaced {
+                    Some(index) => {
+                        // Roles that still run the earlier import keep its files.
+                        let earlier = &mut snapshot.installed[index];
+                        package.superseded_directories =
+                            std::mem::take(&mut earlier.superseded_directories);
+                        package
+                            .superseded_directories
+                            .push(std::mem::take(&mut earlier.directory));
+                        *earlier = package;
+                    }
+                    None => snapshot.installed.push(package),
+                }
                 // The destination is recorded atomically before the staging ownership is released.
                 let mut durable = snapshot.clone();
                 durable.roles.clear();

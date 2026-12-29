@@ -38,6 +38,10 @@ pub struct ExtensionPackageRecord {
     #[serde(default)]
     pub apply_to_all_roles: bool,
     pub removed: bool,
+    /// Installed from a file the user chose, so the store never updates it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub imported: bool,
     /// A newer version that waits because it asks for more access.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional, rename = "pendingUpdate")]
@@ -118,6 +122,11 @@ pub enum ExtensionCommand {
     Snapshot,
     Prepare {
         id: String,
+        operation_id: String,
+    },
+    /// Stages a package file chosen in the native file dialog.
+    Import {
+        path: String,
         operation_id: String,
     },
     Cancel {

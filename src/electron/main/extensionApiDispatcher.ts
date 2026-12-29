@@ -1,4 +1,5 @@
 import type { ExtensionPageRequest } from "../../shared/extensions";
+import type { ExtensionResultRecord } from "../../shared/generated";
 import type { RionApiArgs, RionApiDispatchMethod, RionApiResult } from "../ipc/apiMethods";
 import type { ElectronCoreCommandPort } from "./coreApiDispatcher";
 import type { RionApiDispatcher } from "./registerIpcBridge";
@@ -9,6 +10,7 @@ export function createExtensionApiDispatcher(
   core: ElectronCoreCommandPort,
   store: ExtensionStoreHost,
   openPage: (request: ExtensionPageRequest) => Promise<void>,
+  importPackage: (operationId: string) => Promise<ExtensionResultRecord | null>,
   delegate: RionApiDispatcher
 ): RionApiDispatcher {
   return { async invoke<Method extends RionApiDispatchMethod>(identity: RendererIdentity, method: Method, args: RionApiArgs<Method>): Promise<RionApiResult<Method>> {
@@ -22,6 +24,11 @@ export function createExtensionApiDispatcher(
       if (!command || !["snapshot", "prepare", "cancel", "install", "configure", "remove", "update"].includes(command.type)) throw new Error("EXTENSIONS_COMMAND_FORBIDDEN");
       if (command.type === "prepare" && command.id !== store.snapshot().extensionId) throw new Error("EXTENSIONS_STORE_SELECTION_CHANGED");
       return await core.invoke({ type: "extensions", command }) as RionApiResult<Method>;
+    }
+    if (method === "importExtension") {
+      const [operationId] = args as unknown as RionApiArgs<"importExtension">;
+      if (typeof operationId !== "string") throw new Error("EXTENSIONS_IMPORT_REQUEST_INVALID");
+      return await importPackage(operationId) as RionApiResult<Method>;
     }
     if (method === "openExtensionPage") {
       const [request] = args as unknown as RionApiArgs<"openExtensionPage">;

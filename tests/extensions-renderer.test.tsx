@@ -357,7 +357,7 @@ it.each([
   ["EXTENSIONS_UNPACKED_TOO_LARGE", "512 MiB unpacked limit"],
   ["EXTENSIONS_SIGNATURE_INVALID", "signature"],
   ["EXTENSIONS_MANIFEST_UNSUPPORTED", "manifest is not supported"],
-  ["EXTENSIONS_PACKAGE_FAILED", "operation failed"],
+  ["EXTENSIONS_PACKAGE_FAILED", "could not be read or stored"],
   ["EXTENSIONS_CANCELLED", "installation was cancelled"]
 ])("localizes %s without retry guidance", async (code, expected) => {
   const f = fixture({ revision: 3, installed: [], roles: [] });
@@ -628,4 +628,46 @@ it("shows the new permissions of a waiting update before approving it", async ()
   expect(invoke).toHaveBeenLastCalledWith({ type: "update", operationId: expect.any(String), approvedId: id });
   await act(async () => publish({ ...original, revision: 9 }));
   expect(screen.queryByRole("button", { name: "Approve and update" })).toBeNull();
+});
+
+it("imports a chosen file through the confirmation page and returns to the list on cancel", async () => {
+  const importedId = "d".repeat(32);
+  const file = { ...original.installed[0], id: importedId, name: "My package", version: "2.0", imported: true, enabledRoleIds: [role.id] };
+  const f = fixture({ ...original, installed: [{ ...file, version: "1.0" }] });
+  const importExtension = vi.fn(async (operationId: string) => ({ snapshot: original, lease: null, prepared: { operationId, package: file } }) as never);
+  importExtension.mockResolvedValueOnce(null as never);
+  Object.assign(window.rionStudio, { importExtension });
+  const user = userEvent.setup();
+  const { router } = mount({ language: "en", roles: [role], t });
+  await screen.findByText("Imported");
+  // The store has no updates for a package it never delivered.
+  expect(screen.queryByRole("button", { name: "Check for updates" })).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "Import from file" }));
+  expect(router.state.location.pathname).toBe("/extensions");
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "Import from file" }));
+  await screen.findByText(en["extensions.importWarning"]);
+  expect(screen.getByText(/Version 2\.0 replaces the installed version 1\.0/)).toBeTruthy();
+  expect(screen.getByRole("checkbox").getAttribute("aria-checked") ?? String((screen.getByRole("checkbox") as HTMLInputElement).checked)).toBe("true");
+  const cancelled = importExtension.mock.calls[1][0];
+  await user.click(screen.getAllByRole("button", { name: "Cancel" })[0]);
+  expect(f.invoke).toHaveBeenLastCalledWith({ type: "cancel", operationId: cancelled });
+  expect(router.state.location.pathname).toBe("/extensions");
+
+  await user.click(screen.getByRole("button", { name: "Import from file" }));
+  await user.click(await screen.findByRole("button", { name: "Confirm installation" }));
+  expect(f.invoke).toHaveBeenLastCalledWith({ type: "install", operationId: importExtension.mock.calls[2][0], roleIds: [role.id], applyToAllRoles: false });
+});
+
+it("explains why a file cannot be imported", async () => {
+  fixture();
+  const importExtension = vi.fn(async () => { throw Object.assign(new Error(), { code: "EXTENSIONS_IMPORT_CONFLICT" }); });
+  Object.assign(window.rionStudio, { importExtension });
+  const user = userEvent.setup();
+  mount({ language: "en", roles: [role], t });
+  await user.click(await screen.findByRole("button", { name: "Import from file" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(en["extensions.importConflict"]);
+  expect((screen.getByRole("button", { name: "Import from file" }) as HTMLButtonElement).disabled).toBe(false);
 });

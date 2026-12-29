@@ -186,9 +186,16 @@ pub(crate) fn verify<'a>(bytes: &'a [u8], expected_id: &str) -> Result<VerifiedC
     verify_with_publisher_key_hash(bytes, expected_id, PRODUCTION_PUBLISHER_KEY_HASH)
 }
 
-fn verify_with_publisher_key_hash_impl<'a>(
+/// Verifies a CRX3 file the user chose. Its developer must have signed it, but
+/// the store publisher need not have: the user vouches for where it came from.
+pub(crate) fn verify_imported(bytes: &[u8]) -> Result<VerifiedCrx<'_>> {
+    verify_proofs(bytes, None, PRODUCTION_PUBLISHER_KEY_HASH)
+}
+
+/// `expected_id` names a store package, which must also carry the publisher proof.
+fn verify_proofs<'a>(
     bytes: &'a [u8],
-    expected_id: &str,
+    expected_id: Option<&str>,
     publisher_key_hash: [u8; 32],
 ) -> Result<VerifiedCrx<'a>> {
     if bytes.len() < 12 || &bytes[..4] != b"Cr24" || bytes[4..8] != 3_u32.to_le_bytes() {
@@ -235,7 +242,7 @@ fn verify_with_publisher_key_hash_impl<'a>(
         .flat_map(|byte| [byte >> 4, byte & 15])
         .map(|nibble| char::from(b'a' + nibble))
         .collect();
-    if signed_id != expected_id {
+    if expected_id.is_some_and(|id| id != signed_id) {
         return invalid();
     }
 
@@ -260,7 +267,8 @@ fn verify_with_publisher_key_hash_impl<'a>(
         .filter(|proof| proof.developer)
         .map(|proof| proof.key)
         .collect::<Vec<_>>();
-    if developer_keys.len() != 1 || !proofs.iter().any(|proof| proof.publisher) {
+    let has_publisher = proofs.iter().any(|proof| proof.publisher);
+    if developer_keys.len() != 1 || (expected_id.is_some() && !has_publisher) {
         return invalid();
     }
 
@@ -283,6 +291,7 @@ fn verify_with_publisher_key_hash_impl<'a>(
                         .is_ok();
                 normal
                     || (proof.developer
+                        && has_publisher
                         && signature::UnparsedPublicKey::new(
                             &signature::RSA_PKCS1_1024_8192_SHA256_FOR_LEGACY_USE_ONLY,
                             key,
@@ -313,7 +322,7 @@ pub(super) fn verify_with_publisher_key_hash<'a>(
     expected_id: &str,
     publisher_key_hash: [u8; 32],
 ) -> Result<VerifiedCrx<'a>> {
-    verify_with_publisher_key_hash_impl(bytes, expected_id, publisher_key_hash)
+    verify_proofs(bytes, Some(expected_id), publisher_key_hash)
 }
 
 #[cfg(not(test))]
@@ -322,5 +331,5 @@ fn verify_with_publisher_key_hash<'a>(
     expected_id: &str,
     publisher_key_hash: [u8; 32],
 ) -> Result<VerifiedCrx<'a>> {
-    verify_with_publisher_key_hash_impl(bytes, expected_id, publisher_key_hash)
+    verify_proofs(bytes, Some(expected_id), publisher_key_hash)
 }

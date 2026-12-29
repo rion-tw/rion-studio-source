@@ -33,6 +33,7 @@ export type RionApiEventPayload<Method extends RionApiEventMethod> =
 export const RION_API_INVOKE_METHODS = {
   sessionMigrationRecovery: true,
   extensions: true,
+  importExtension: true,
   extensionStore: true,
   openExtensionPage: true,
   notifyRendererReady: true,

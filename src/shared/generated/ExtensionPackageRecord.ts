@@ -8,6 +8,10 @@ export type ExtensionPackageRecord = { id: string, name: string, version: string
  */
 pages?: ExtensionPagesRecord, sha256: string, directory: string, enabledRoleIds: Array<string>, applyToAllRoles: boolean, removed: boolean, 
 /**
+ * Installed from a file the user chose, so the store never updates it.
+ */
+imported?: boolean, 
+/**
  * A newer version that waits because it asks for more access.
  */
 pendingUpdate?: ExtensionPendingUpdateRecord, 

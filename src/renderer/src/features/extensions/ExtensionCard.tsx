@@ -78,8 +78,9 @@ export function ExtensionCard({ language, packageRecord, roles, runtimeRoles, t,
           </div>
         </dl>
 
-        {packageRecord.removed || packageRecord.pendingUpdate || hasLoadFailure || hasCompatibilityDegradation ? (
+        {packageRecord.imported || packageRecord.removed || packageRecord.pendingUpdate || hasLoadFailure || hasCompatibilityDegradation ? (
           <div className="flex flex-wrap gap-1">
+            {packageRecord.imported ? <Badge variant="muted">{t("extensions.imported")}</Badge> : null}
             {packageRecord.removed ? <Badge variant="warning">{t("extensions.removalPending")}</Badge> : null}
             {packageRecord.pendingUpdate && !packageRecord.removed ? <Badge variant="warning">{t("extensions.updateWaiting")}</Badge> : null}
             {hasLoadFailure ? <Badge variant="destructive">{t("extensions.loadFailed")}</Badge> : null}

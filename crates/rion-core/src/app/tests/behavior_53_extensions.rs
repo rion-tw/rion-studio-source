@@ -55,6 +55,7 @@ fn extension_configuration_is_durable_and_active_leases_are_frozen() {
                 enabled_role_ids: vec![],
                 apply_to_all_roles: false,
                 removed: false,
+                imported: false,
                 pending_update: None,
                 superseded_directories: vec![],
             },
@@ -762,4 +763,77 @@ fn extension_updates_run_one_at_a_time_and_stop_when_cancelled() {
     assert_eq!(core.extensions_snapshot(&runtime).unwrap().installed[0].version, "1");
     drop(runtime);
     core.shutdown();
+}
+
+/// Writes a ZIP package without a manifest key, as a person would make it.
+fn extension_zip(directory: &std::path::Path, name: &str, version: &str) -> std::path::PathBuf {
+    use std::io::Write;
+    let path = directory.join(format!("{name}-{version}.zip"));
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    zip.start_file("manifest.json", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(
+        &serde_json::to_vec(&json!({"manifest_version": 3, "name": name, "version": version}))
+            .unwrap(),
+    )
+    .unwrap();
+    zip.finish().unwrap();
+    path
+}
+
+#[test]
+fn an_imported_extension_is_replaced_by_its_next_file_and_never_by_the_store() {
+    for platform in ["darwin", "win32"] {
+        let (directory, core) = core_for_platform_contract(platform, 34);
+        let role = create_role(&core, &first_game_id(&core), 1);
+        let files = tempfile::tempdir().unwrap();
+        let invoke =
+            |input: Value| core.invoke(command(json!({"type":"extensions","command":input})));
+        let import = |version: &str| {
+            let operation = update_operation();
+            let path = extension_zip(files.path(), "Mine", version);
+            invoke(json!({"type":"import","path":path,"operationId":operation}))
+                .map(|result| (operation, result["prepared"]["package"].clone()))
+        };
+
+        let (operation, package) = import("2.0").unwrap();
+        assert_eq!(package["imported"], true);
+        assert_eq!(package["enabledRoleIds"], json!([]));
+        let installed = invoke(json!({"type":"install","operationId":operation,"roleIds":[role]}))
+            .unwrap()["snapshot"]["installed"][0]
+            .clone();
+        let old = std::path::PathBuf::from(installed["directory"].as_str().unwrap());
+        assert!(old.starts_with(directory.path().join("extensions")));
+
+        // The store is never asked about a package that did not come from it.
+        let update = core
+            .update_extensions_from(&update_operation(), None, |_, _| panic!("asked the store"))
+            .unwrap();
+        assert_eq!(update["update"]["failedIds"], json!([]));
+
+        // An older file is accepted too: the person chose it.
+        let lease = invoke(json!({"type":"acquire","roleId":role})).unwrap()["lease"].clone();
+        let (operation, package) = import("1.0").unwrap();
+        assert_eq!(package["id"], installed["id"]);
+        assert_eq!(package["enabledRoleIds"], json!([role]));
+        let replaced = invoke(json!({"type":"install","operationId":operation,"roleIds":[role]}))
+            .unwrap()["snapshot"]["installed"]
+            .clone();
+        assert_eq!(replaced.as_array().unwrap().len(), 1);
+        assert_eq!(replaced[0]["version"], "1.0");
+        assert!(old.is_dir(), "a running role still uses the earlier files");
+        invoke(json!({"type":"release","roleId":role,"leaseId":lease["leaseId"]})).unwrap();
+        assert!(!old.exists());
+        assert!(std::path::Path::new(replaced[0]["directory"].as_str().unwrap()).is_dir());
+
+        // Neither a pending removal nor a store package is overwritten.
+        invoke(json!({"type":"acquire","roleId":role})).unwrap();
+        invoke(json!({"type":"remove","id":installed["id"]})).unwrap();
+        assert_eq!(import("3.0").unwrap_err().code(), "EXTENSIONS_IMPORT_CONFLICT");
+        let id = installed["id"].as_str().unwrap().to_owned();
+        seed_extension_packages(&core, directory.path(), &role, &[id]);
+        assert_eq!(import("3.0").unwrap_err().code(), "EXTENSIONS_IMPORT_CONFLICT");
+        assert!(core.extensions.lock().unwrap().prepared.is_empty());
+        core.shutdown();
+    }
 }

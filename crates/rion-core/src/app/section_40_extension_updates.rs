@@ -70,7 +70,7 @@ impl AppCore {
                 .extensions_snapshot(&runtime)?
                 .installed
                 .into_iter()
-                .filter(|package| !package.removed)
+                .filter(|package| !package.removed && !package.imported)
                 .filter(|package| approved_id.is_none_or(|id| id == package.id))
                 .collect();
             runtime.updating = true;

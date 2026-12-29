@@ -1,5 +1,6 @@
 export const desktopE2eSpecByPhase: Readonly<Record<string, string>> = {
   "chromium-extension-filtering": "e2e/desktop/specs/chromium-extension-filtering.e2e.ts",
+  "chromium-extension-import": "e2e/desktop/specs/chromium-extension-import.e2e.ts",
   "chromium-chrome-profile-import-seed": "e2e/desktop/specs/chromium-chrome-profile-import.e2e.ts",
   "chromium-chrome-profile-import-restart": "e2e/desktop/specs/chromium-chrome-profile-import.e2e.ts",
   "chromium-background-frame-rate-seed": "e2e/desktop/specs/chromium-background-frame-rate.e2e.ts",

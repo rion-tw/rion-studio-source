@@ -308,6 +308,7 @@ const extensionPackageRequired = {
 } satisfies Record<Exclude<keyof ExtensionPackageRecord, OptionalKeys<ExtensionPackageRecord>>, FieldCheck>;
 const extensionPackageOptional = {
   description: check.text, iconDataUrl: check.text, sizeBytes: check.nonnegativeInteger,
+  imported: (v: unknown) => typeof v === "boolean",
   requiredApiPermissions: check.arrayOf(check.text),
   supersededDirectories: check.arrayOf(check.text),
   pages: (pages: unknown) => check.closed(pages, {

@@ -18,6 +18,8 @@ import { formatExtensionBytes } from "./extensionSize";
 interface Props {
   packageRecord: ExtensionPackageRecord;
   installing: boolean;
+  /** The installed version that confirming this imported file replaces. */
+  replacedVersion?: string;
   /**
    * The package left the catalogue entirely while this editor was open. Distinct
    * from `packageRecord.removed`, which is the soft tombstone whose confirmation
@@ -41,7 +43,7 @@ interface Props {
 
 const sameIds = (left: string[], right: string[]) => left.length === right.length && left.every(id => right.includes(id));
 
-export function ExtensionEditor({ packageRecord, installing, missing = false, roles, runtimeRoles, busy, error, language, onCancel, onSave, onRemove, onApproveUpdate, onOpenPage, t }: Props) {
+export function ExtensionEditor({ packageRecord, installing, replacedVersion, missing = false, roles, runtimeRoles, busy, error, language, onCancel, onSave, onRemove, onApproveUpdate, onOpenPage, t }: Props) {
   const navigate = useNavigate();
   const [allRoles, setAllRoles] = useState(packageRecord.applyToAllRoles);
   const [selectedIds, setSelectedIds] = useState(() => packageRecord.applyToAllRoles ? roles.map(role => role.id) : packageRecord.enabledRoleIds);
@@ -89,6 +91,10 @@ export function ExtensionEditor({ packageRecord, installing, missing = false, ro
         </ul>
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onApproveUpdate}>{t("extensions.approveUpdate")}</Button>
       </StatusCallout>}
+      {installing && packageRecord.imported && <StatusCallout tone="warning">{t("extensions.importWarning")}</StatusCallout>}
+      {installing && replacedVersion !== undefined && <StatusCallout>
+        {t("extensions.importReplaces").replace("{installed}", () => replacedVersion).replace("{version}", () => packageRecord.version)}
+      </StatusCallout>}
       {installing && <StatusCallout>{t("extensions.compatibility")}</StatusCallout>}
       {removed ? <StatusCallout tone="warning">{t("extensions.removeDescription")}</StatusCallout>
         : <Surface className="grid gap-3 p-4" variant="inset">
@@ -122,6 +128,7 @@ export function ExtensionEditor({ packageRecord, installing, missing = false, ro
             <dd className="min-w-0 flex-1 break-all text-right font-mono text-micro text-foreground">{packageRecord.id}</dd>
           </div>
         </dl>
+        {!installing && packageRecord.imported && <p className="text-caption text-muted-foreground">{t("extensions.importedDescription")}</p>}
         <details open={installing} className="rounded-md border border-border px-3 py-2">
           <summary className="cursor-pointer text-control font-medium">{t("extensions.permissions")}</summary>
           {packageRecord.permissions.length ? <ul className="mt-2 grid list-disc gap-1 pl-4 text-caption text-muted-foreground">

@@ -15,6 +15,8 @@ pub(crate) const MAX_UNPACKED: u64 = 512 * 1024 * 1024;
 const MAX_ICON_BYTES: u64 = 512 * 1024;
 const MAX_DISPLAY_TEXT_CHARS: usize = 400;
 const MANAGEMENT_ICON_SIZE: u32 = 48;
+/// Chromium hashes the manifest key into the extension ID without parsing it.
+const IMPORTED_KEY_PREFIX: &[u8] = b"rion-studio-imported-extension\0";
 
 #[derive(Debug)]
 pub(super) struct PackageDisplayMetadata {
@@ -22,6 +24,9 @@ pub(super) struct PackageDisplayMetadata {
     pub icon_data_url: Option<String>,
     pub size_bytes: u64,
 }
+
+/// The manifest, the digest of the original file and the display metadata.
+pub(super) type UnpackedPackage = (serde_json::Value, String, PackageDisplayMetadata);
 
 pub(crate) fn valid_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|c| (b'a'..=b'p').contains(&c))
@@ -166,7 +171,7 @@ pub(crate) fn unpack(
     id: &str,
     destination: &Path,
     cancelled: &AtomicBool,
-) -> Result<(serde_json::Value, String, PackageDisplayMetadata)> {
+) -> Result<UnpackedPackage> {
     if cancelled.load(Ordering::Acquire) {
         return Err(ExtensionPackageError::Cancelled);
     }
@@ -181,8 +186,151 @@ fn unpack_verified(
     cancelled: &AtomicBool,
     verified: crx::VerifiedCrx<'_>,
     maximum_unpacked: u64,
-) -> Result<(serde_json::Value, String, PackageDisplayMetadata)> {
-    let mut zip = zip::ZipArchive::new(Cursor::new(verified.archive))
+) -> Result<UnpackedPackage> {
+    extract(
+        verified.archive,
+        destination,
+        cancelled,
+        maximum_unpacked,
+        ArchiveLayout::Exact,
+    )?;
+    let manifest = read_manifest(destination)?;
+    if let Some(key) = manifest.get("key") {
+        let key = STANDARD
+            .decode(
+                key.as_str()
+                    .ok_or(ExtensionPackageError::SignatureInvalid)?,
+            )
+            .map_err(|_| ExtensionPackageError::SignatureInvalid)?;
+        if crx::extension_id(&key) != id {
+            return Err(ExtensionPackageError::SignatureInvalid);
+        }
+    }
+    finish_unpacked(bytes, manifest, verified.key, destination)
+}
+
+/// Unpacks a `.crx` or `.zip` file the user chose and returns the extension ID
+/// it will keep. A ZIP is unsigned, so its ID comes from the manifest `key` or,
+/// without one, from the extension's name: importing it again replaces it.
+pub(super) fn unpack_imported(
+    bytes: &[u8],
+    destination: &Path,
+    cancelled: &AtomicBool,
+) -> Result<(String, UnpackedPackage)> {
+    let (id, unpacked) = if bytes.starts_with(b"Cr24") {
+        let verified = crx::verify_imported(bytes)?;
+        let id = crx::extension_id(verified.key);
+        let unpacked = unpack_verified(bytes, &id, destination, cancelled, verified, MAX_UNPACKED)?;
+        (id, unpacked)
+    } else {
+        extract(
+            bytes,
+            destination,
+            cancelled,
+            MAX_UNPACKED,
+            ArchiveLayout::UserZip,
+        )?;
+        let manifest = read_manifest(destination)?;
+        let key = match manifest.get("key") {
+            Some(key) => STANDARD
+                .decode(
+                    key.as_str()
+                        .ok_or(ExtensionPackageError::ManifestUnsupported)?
+                        .split_ascii_whitespace()
+                        .collect::<String>(),
+                )
+                .ok()
+                .filter(|key| !key.is_empty())
+                .ok_or(ExtensionPackageError::ManifestUnsupported)?,
+            None => {
+                let name = manifest["name"].as_str().unwrap_or_default();
+                [
+                    IMPORTED_KEY_PREFIX,
+                    display_name(&manifest, destination, name).as_bytes(),
+                ]
+                .concat()
+            }
+        };
+        let id = crx::extension_id(&key);
+        (id, finish_unpacked(bytes, manifest, &key, destination)?)
+    };
+    // Chromium refuses to load any other version, which would surface only later.
+    if !unpacked.0["version"]
+        .as_str()
+        .is_some_and(super::update::valid_version)
+    {
+        return Err(ExtensionPackageError::ManifestUnsupported);
+    }
+    Ok((id, unpacked))
+}
+
+/// Reads a file the user chose, within the same bound as a store download.
+pub(super) fn read_imported(path: &Path) -> Result<Vec<u8>> {
+    let metadata = fs::metadata(path)?;
+    if !path.is_absolute() || !metadata.is_file() {
+        return Err(ExtensionPackageError::PackageInvalid);
+    }
+    if metadata.len() > MAX_PACKAGE {
+        return Err(ExtensionPackageError::PackageTooLarge);
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(MAX_PACKAGE + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_PACKAGE {
+        return Err(ExtensionPackageError::PackageTooLarge);
+    }
+    Ok(bytes)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ArchiveLayout {
+    /// A signed package: every entry is extracted where the archive places it.
+    Exact,
+    /// A ZIP someone made by hand: Finder metadata is dropped, and one folder
+    /// around the whole extension is removed.
+    UserZip,
+}
+
+fn is_finder_metadata(name: &str) -> bool {
+    name.starts_with("__MACOSX/") || name.rsplit('/').next() == Some(".DS_Store")
+}
+
+/// The folder that wraps the whole extension, or an empty string without one.
+fn wrapping_folder(zip: &mut zip::ZipArchive<Cursor<&[u8]>>) -> Result<String> {
+    let mut names = Vec::new();
+    for index in 0..zip.len() {
+        let file = zip
+            .by_index_raw(index)
+            .map_err(|_| ExtensionPackageError::PackageInvalid)?;
+        let name = file
+            .name()
+            .map_err(|_| ExtensionPackageError::PackageInvalid)?;
+        if !is_finder_metadata(&name) {
+            names.push(name.to_string());
+        }
+    }
+    if names.iter().any(|name| name == "manifest.json") {
+        return Ok(String::new());
+    }
+    let folder = names
+        .iter()
+        .find_map(|name| name.strip_suffix("manifest.json"))
+        .filter(|folder| folder.matches('/').count() == 1)
+        .filter(|folder| names.iter().all(|name| name.starts_with(*folder)));
+    folder
+        .map(str::to_owned)
+        .ok_or(ExtensionPackageError::ManifestUnsupported)
+}
+
+fn extract(
+    archive: &[u8],
+    destination: &Path,
+    cancelled: &AtomicBool,
+    maximum_unpacked: u64,
+    layout: ArchiveLayout,
+) -> Result<()> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(archive))
         .map_err(|_| ExtensionPackageError::PackageInvalid)?;
     if zip.len() > 20000 {
         return Err(ExtensionPackageError::PackageInvalid);
@@ -202,6 +350,10 @@ fn unpack_verified(
             return Err(ExtensionPackageError::UnpackedTooLarge);
         }
     }
+    let folder = match layout {
+        ArchiveLayout::Exact => String::new(),
+        ArchiveLayout::UserZip => wrapping_folder(&mut zip)?,
+    };
     let mut names = HashSet::new();
     for index in 0..zip.len() {
         if cancelled.load(Ordering::Acquire) {
@@ -213,6 +365,9 @@ fn unpack_verified(
         let name = file
             .name()
             .map_err(|_| ExtensionPackageError::PackageInvalid)?;
+        if layout == ArchiveLayout::UserZip && is_finder_metadata(&name) {
+            continue;
+        }
         let parts: Vec<_> = name.trim_end_matches('/').split('/').collect();
         if name.is_empty()
             || name.contains(['\\', ':', '\0'])
@@ -262,6 +417,9 @@ fn unpack_verified(
         let relative = file
             .enclosed_name()
             .ok_or(ExtensionPackageError::PackageInvalid)?;
+        let relative = relative
+            .strip_prefix(&folder)
+            .map_err(|_| ExtensionPackageError::PackageInvalid)?;
         let target = destination.join(relative);
         if file.is_dir() {
             fs::create_dir_all(&target)?;
@@ -286,13 +444,17 @@ fn unpack_verified(
     if cancelled.load(Ordering::Acquire) {
         return Err(ExtensionPackageError::Cancelled);
     }
+    Ok(())
+}
+
+fn read_manifest(destination: &Path) -> Result<serde_json::Value> {
     let manifest_path = destination.join("manifest.json");
     let manifest_metadata =
         fs::metadata(&manifest_path).map_err(|_| ExtensionPackageError::ManifestUnsupported)?;
     if manifest_metadata.len() > 1024 * 1024 {
         return Err(ExtensionPackageError::ManifestUnsupported);
     }
-    let mut manifest = parse_json(&fs::read(&manifest_path)?)
+    let manifest = parse_json(&fs::read(&manifest_path)?)
         .map_err(|_| ExtensionPackageError::ManifestUnsupported)?;
     if manifest["manifest_version"] != 3
         || manifest["name"].as_str().is_none()
@@ -300,21 +462,19 @@ fn unpack_verified(
     {
         return Err(ExtensionPackageError::ManifestUnsupported);
     }
-    if let Some(key) = manifest.get("key") {
-        let key = STANDARD
-            .decode(
-                key.as_str()
-                    .ok_or(ExtensionPackageError::SignatureInvalid)?,
-            )
-            .map_err(|_| ExtensionPackageError::SignatureInvalid)?;
-        if crx::extension_id(&key) != id {
-            return Err(ExtensionPackageError::SignatureInvalid);
-        }
-    }
-    // Preserve the publisher key so unpacked loading keeps the store identity across versions/paths.
-    manifest["key"] = STANDARD.encode(verified.key).into();
+    Ok(manifest)
+}
+
+fn finish_unpacked(
+    bytes: &[u8],
+    mut manifest: serde_json::Value,
+    key: &[u8],
+    destination: &Path,
+) -> Result<UnpackedPackage> {
+    // Preserve the key so unpacked loading keeps the same identity across versions/paths.
+    manifest["key"] = STANDARD.encode(key).into();
     fs::write(
-        manifest_path,
+        destination.join("manifest.json"),
         serde_json::to_vec(&manifest).map_err(|_| ExtensionPackageError::ManifestUnsupported)?,
     )?;
     let digest = Sha256::digest(bytes)
@@ -474,7 +634,7 @@ pub(super) fn unpack_with_test_publisher(
     cancelled: &AtomicBool,
     publisher_key_hash: [u8; 32],
     maximum_unpacked: u64,
-) -> Result<(serde_json::Value, String, PackageDisplayMetadata)> {
+) -> Result<UnpackedPackage> {
     let verified = crx::verify_with_publisher_key_hash(bytes, id, publisher_key_hash)?;
     unpack_verified(
         bytes,

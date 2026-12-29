@@ -402,6 +402,9 @@ page from the Extensions editor and again from the in-game menu. The separate
 `BACKGROUND-FRAME-RATE-102` verdict. They count frames in two visible game pages
 through Electron main, because selecting a WebDriver target can move the keyboard
 focus that decides the rate.
+`chromium-extension-import` owns the paired P1 `EXTENSION-IMPORT-103` verdict. It
+chooses a ZIP in the real file dialog, proves that its content script runs in a
+Role, then cancels and confirms a newer file. It needs no network.
 
 Three further paired Workspace groups replace `WORKSPACE-WEB-ONLY-006`,
 `WORKSPACE-SHARED-ROLE-003`, and `WORKSPACES-RECOVERY-002`. Their primary

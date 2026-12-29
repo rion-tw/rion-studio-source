@@ -60,6 +60,7 @@ export function workspaceWebStatus(state: { loading: boolean; errorCode?: number
 const englishNativeDialogTitles = {
   chromeProfile: "Choose Chrome User Data",
   diagnosticsExport: "Export Rion Studio Diagnostics",
+  extensionImport: "Choose an extension file",
   portableExport: "Export Rion Studio JSON",
   portableImport: "Import Rion Studio JSON",
   webDownload: "Save download"
@@ -68,6 +69,7 @@ const englishNativeDialogTitles = {
 const nativeDialogTitleKeys = {
   chromeProfile: "settings.chromeImportChooseFolder",
   diagnosticsExport: "settings.logsExport",
+  extensionImport: "extensions.importChoose",
   portableExport: "settings.exportJson",
   portableImport: "settings.importJson",
   webDownload: "workspaces.webDownloadSave"

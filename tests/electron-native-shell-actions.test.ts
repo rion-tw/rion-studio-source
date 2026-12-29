@@ -46,6 +46,20 @@ function harness() {
 }
 
 describe("Electron native shell actions", () => {
+  it("sends Core only the extension file chosen in the dialog", async () => {
+    const { actions, chooseFile, invoke } = harness();
+    chooseFile.mockResolvedValueOnce("/Users/test/mine.zip");
+    await actions.importExtension("operation");
+    expect(chooseFile).toHaveBeenCalledWith({
+      title: "Choose an extension file",
+      extensions: ["zip", "crx"]
+    });
+    expect(invoke).toHaveBeenCalledWith({
+      type: "extensions",
+      command: { type: "import", operationId: "operation", path: "/Users/test/mine.zip" }
+    });
+  });
+
   it("keeps portable file selection in the shell and data authority in Core", async () => {
     const { actions, invoke, saveFile } = harness();
     const result = await actions.exportPortableData();
@@ -95,6 +109,8 @@ describe("Electron native shell actions", () => {
 
     await expect(state.actions.exportPortableData()).resolves.toBeNull();
     await expect(state.actions.previewPortableImport()).resolves.toBeNull();
+    state.chooseFile.mockResolvedValueOnce(null);
+    await expect(state.actions.importExtension("operation")).resolves.toBeNull();
     await expect(state.actions.previewChromeProfileImport()).resolves.toBeNull();
     expect(state.invoke).toHaveBeenCalledOnce();
     expect(state.invoke).toHaveBeenCalledWith({ type: "chromeProfileDefaultPath" });

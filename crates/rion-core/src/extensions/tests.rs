@@ -599,3 +599,168 @@ fn live_adblock_download_signature_and_unpack() {
         id
     );
 }
+
+fn user_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, data) in entries {
+        zip.start_file(*name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(data).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+fn import(
+    bytes: &[u8],
+) -> error::Result<(crate::model::ExtensionPackageRecord, tempfile::TempDir)> {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("package.bin");
+    fs::write(&file, bytes).unwrap();
+    let (prepared, staging) =
+        prepare_imported(root.path(), &file, "operation", &AtomicBool::new(false))?;
+    // The staged package lives inside `root`, so read what the test needs first.
+    let copy = tempfile::tempdir().unwrap();
+    fs::copy(
+        staging.path().join("manifest.json"),
+        copy.path().join("manifest.json"),
+    )
+    .unwrap();
+    let mut names: Vec<_> = fs::read_dir(staging.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    fs::write(copy.path().join("names"), names.join(",")).unwrap();
+    Ok((prepared.package, copy))
+}
+
+#[test]
+fn a_zip_without_a_key_keeps_one_identity_across_versions() {
+    let manifest = |name: &str, version: &str| {
+        serde_json::to_vec(&serde_json::json!({
+            "manifest_version": 3, "name": name, "version": version, "permissions": ["storage"]
+        }))
+        .unwrap()
+    };
+    let (first, directory) =
+        import(&user_zip(&[("manifest.json", &manifest("Mine", "1.0"))])).unwrap();
+    let (second, _) = import(&user_zip(&[("manifest.json", &manifest("Mine", "2.0"))])).unwrap();
+    let (other, _) = import(&user_zip(&[("manifest.json", &manifest("Other", "1.0"))])).unwrap();
+    assert!(first.imported);
+    assert!(package::valid_id(&first.id));
+    assert_eq!(first.permissions, ["storage"]);
+    assert_eq!(first.id, second.id);
+    assert_ne!(first.id, other.id);
+    // Chromium derives the loaded ID from this key, so both must agree.
+    let written: serde_json::Value =
+        serde_json::from_slice(&fs::read(directory.path().join("manifest.json")).unwrap()).unwrap();
+    let key = STANDARD.decode(written["key"].as_str().unwrap()).unwrap();
+    assert_eq!(crx::extension_id(&key), first.id);
+}
+
+#[test]
+fn a_zip_keeps_the_identity_of_its_manifest_key() {
+    let key = b"developer key";
+    let encoded = STANDARD.encode(key);
+    let (left, right) = encoded.split_at(6);
+    let manifest = serde_json::to_vec(&serde_json::json!({
+        "manifest_version": 3, "name": "Keyed", "version": "1.0", "key": format!("{left}\n{right}")
+    }))
+    .unwrap();
+    let (package, _) = import(&user_zip(&[("manifest.json", &manifest)])).unwrap();
+    assert_eq!(package.id, crx::extension_id(key));
+}
+
+#[test]
+fn a_zip_may_wrap_the_extension_in_one_folder_and_carry_finder_metadata() {
+    let (package, directory) = import(&user_zip(&[
+        ("__MACOSX/fixture/._manifest.json", b"finder"),
+        ("fixture/.DS_Store", b"finder"),
+        ("fixture/manifest.json", LEGACY_MANIFEST),
+        ("fixture/background.js", b""),
+    ]))
+    .unwrap();
+    assert_eq!(package.name, "Legacy fixture");
+    assert_eq!(
+        fs::read_to_string(directory.path().join("names")).unwrap(),
+        "background.js,manifest.json"
+    );
+}
+
+#[test]
+fn unusable_import_files_are_classified() {
+    let manifest = |body: &str| user_zip(&[("manifest.json", body.as_bytes())]);
+    for (bytes, code) in [
+        (b"not an archive".to_vec(), "EXTENSIONS_PACKAGE_FAILED"),
+        (
+            user_zip(&[("readme.txt", b"")]),
+            "EXTENSIONS_MANIFEST_UNSUPPORTED",
+        ),
+        (
+            user_zip(&[
+                ("a/manifest.json", LEGACY_MANIFEST),
+                ("b/manifest.json", LEGACY_MANIFEST),
+            ]),
+            "EXTENSIONS_MANIFEST_UNSUPPORTED",
+        ),
+        (
+            manifest(r#"{"manifest_version":2,"name":"Old","version":"1"}"#),
+            "EXTENSIONS_MANIFEST_UNSUPPORTED",
+        ),
+        (
+            manifest(r#"{"manifest_version":3,"name":"Bad","version":"1.70000"}"#),
+            "EXTENSIONS_MANIFEST_UNSUPPORTED",
+        ),
+        (
+            manifest(r#"{"manifest_version":3,"name":"Bad","version":"1","key":"?"}"#),
+            "EXTENSIONS_MANIFEST_UNSUPPORTED",
+        ),
+        (
+            user_zip(&[("manifest.json", LEGACY_MANIFEST), ("../escape", b"")]),
+            "EXTENSIONS_PACKAGE_FAILED",
+        ),
+    ] {
+        assert_eq!(import(&bytes).unwrap_err().code(), code);
+    }
+}
+
+#[test]
+fn an_import_reads_only_one_bounded_regular_file() {
+    let root = tempfile::tempdir().unwrap();
+    assert!(package::read_imported(root.path()).is_err());
+    assert!(package::read_imported(&root.path().join("missing.zip")).is_err());
+    let large = root.path().join("large.zip");
+    fs::File::create(&large)
+        .unwrap()
+        .set_len(package::MAX_PACKAGE + 1)
+        .unwrap();
+    assert_eq!(
+        package::read_imported(&large).unwrap_err().code(),
+        "EXTENSIONS_PACKAGE_TOO_LARGE"
+    );
+}
+
+#[test]
+fn an_imported_crx_needs_its_developer_signature_but_not_the_store_publisher() {
+    let developer_only =
+        signed_package("manifest.json", LEGACY_MANIFEST, PackageOptions::default());
+    let (package, _) = import(&developer_only.bytes).unwrap();
+    assert_eq!(package.id, developer_only.id);
+
+    let mut modified = developer_only.bytes.clone();
+    *modified.last_mut().unwrap() ^= 1;
+    let legacy = signed_package(
+        "manifest.json",
+        LEGACY_MANIFEST,
+        PackageOptions {
+            legacy_developer: true,
+            ..PackageOptions::default()
+        },
+    );
+    for bytes in [modified, legacy.bytes] {
+        assert_eq!(
+            import(&bytes).unwrap_err().code(),
+            "EXTENSIONS_SIGNATURE_INVALID"
+        );
+    }
+}
